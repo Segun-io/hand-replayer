@@ -313,10 +313,15 @@ const inkOf = (text: string) => Array.from(text.replace(/\s+/g, "")).length;
 
 /**
  * Breaks `text` into pages of at most `maxLines` lines, for a bubble that
- * shows one page at a time. The first page is exactly what `wrapText` draws.
- * A page that doesn't hold the rest ends with an ellipsis, and the next one
- * starts with one and carries on where it was cut. Each page comes with how
- * much of the text it shows, so it can be given its share of the time.
+ * shows one page at a time. Lines break between words as `wrapText` breaks
+ * them, so a note that fits one page is exactly what `wrapText` draws. A page
+ * that doesn't hold the rest ends with an ellipsis after the last whole word
+ * that fits beside it, and the next page starts with one and carries on from
+ * the next word; only a word that is wider than a line by itself, such as a
+ * link, is cut, where its line ends. Nothing is cut while the rest fits, so an
+ * ellipsis always stands for text on a later page. Past `maxPages` the last
+ * page is cut as `wrapText` cuts. Each page comes with how many characters of
+ * the text it shows, so it can be given its share of the time.
  */
 export function pageText(
 	ctx: Ctx,
@@ -326,30 +331,86 @@ export function pageText(
 	maxLines: number,
 	maxPages = 20,
 ): { lines: string[]; ink: number }[] {
+	const fits = (t: string) => textWidth(ctx, t, style) <= maxWidth;
 	const pages: { lines: string[]; ink: number }[] = [];
-	let rest = text.trim().replace(/\s+/g, " ");
-	while (rest && pages.length < maxPages) {
-		const lead = pages.length ? "…" : "";
-		const lines = wrapText(ctx, `${lead}${rest}`, style, maxWidth, maxLines);
-		const total = inkOf(rest);
-		const drawn = inkOf(lines.join("")) - lead.length;
-		// Everything left fits on this page.
-		if (drawn >= total) {
-			pages.push({ lines, ink: total });
-			break;
+	// The words still to show. A word wider than a line leaves its rest here.
+	const words = text.split(/\s+/).filter(Boolean);
+	let i = 0;
+	while (i < words.length && pages.length < maxPages) {
+		// A later page starts with an ellipsis, unless the word it starts with
+		// would then have to be cut although it fits a line by itself.
+		const lead =
+			pages.length > 0 && (fits(`…${words[i]}`) || !fits(words[i])) ? "…" : "";
+		const lines: string[] = [];
+		let body = "";
+		let ink = 0;
+		const lineOf = (b: string) => (lines.length ? "" : lead) + b;
+		const withWord = (word: string) => lineOf(body ? `${body} ${word}` : word);
+		const place = (word: string) => {
+			body = body ? `${body} ${word}` : word;
+			ink += inkOf(word);
+		};
+		/**
+		 * Puts the longest start of the next word that fits a line ending in
+		 * `end` on the line (at least one character), and leaves the rest of
+		 * the word to come next.
+		 */
+		const cutWord = (end: string) => {
+			const chars = Array.from(words[i]);
+			let cut = 1;
+			while (
+				cut < chars.length &&
+				fits(lineOf(chars.slice(0, cut + 1).join("")) + end)
+			)
+				cut++;
+			place(chars.slice(0, cut).join(""));
+			if (cut < chars.length) words[i] = chars.slice(cut).join("");
+			else i++;
+		};
+		while (i < words.length) {
+			if (lines.length === maxLines - 1) {
+				const rest = withWord(words.slice(i).join(" "));
+				// Everything left fits: this is the last page.
+				if (fits(rest)) {
+					for (; i < words.length; i++) place(words[i]);
+					break;
+				}
+				if (pages.length === maxPages - 1) {
+					// The last page there is room for, cut as `wrapText` cuts.
+					const line = fitText(ctx, rest, style, maxWidth);
+					lines.push(line);
+					ink = inkOf(lines.join("")) - inkOf(lead) - 1;
+					body = "";
+					i = words.length;
+					break;
+				}
+				while (i < words.length && fits(`${withWord(words[i])}…`))
+					place(words[i++]);
+				if (!body) {
+					// A word too wide to end the line beside the ellipsis.
+					cutWord("…");
+				}
+				lines.push(`${lineOf(body)}…`);
+				body = "";
+				break;
+			}
+			if (fits(withWord(words[i]))) {
+				place(words[i++]);
+				continue;
+			}
+			if (body) {
+				lines.push(lineOf(body));
+				body = "";
+				continue;
+			}
+			// A word wider than a line by itself starts a line and is broken
+			// wherever the line ends.
+			cutWord("");
+			lines.push(lineOf(body));
+			body = "";
 		}
-		// The page was cut, and its last character is the ellipsis.
-		const shown = Math.max(1, drawn - 1);
-		pages.push({ lines, ink: shown });
-		// Skip the characters this page showed, and the spaces between them.
-		let seen = 0;
-		let at = 0;
-		const chars = Array.from(rest);
-		while (at < chars.length && seen < shown) {
-			if (!/\s/.test(chars[at])) seen++;
-			at++;
-		}
-		rest = chars.slice(at).join("").trim();
+		if (body) lines.push(lineOf(body));
+		pages.push({ lines, ink });
 	}
 	return pages;
 }

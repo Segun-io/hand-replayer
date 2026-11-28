@@ -12,6 +12,7 @@ import {
 	sceneAt,
 	stepAt,
 	timelineTimeAt,
+	withoutNotes,
 } from "./timeline";
 
 const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
@@ -605,6 +606,16 @@ describe("reading time", () => {
 		expect(readingTime("x".repeat(5000))).toBe(15000);
 	});
 
+	it("is nothing for a note of only white space, which has nothing to read", () => {
+		expect(readingTime("   ")).toBe(0);
+		expect(readingTime(" \n\t ")).toBe(0);
+		const record = { ...headsUpCash, notes: { 2: "   " } };
+		const blank = buildTimeline(record);
+		expect(blank.frames.every((f) => f.read === 0)).toBe(true);
+		for (const speed of [0.5, 1, 2, 4])
+			expect(playLength(blank, speed)).toBeCloseTo(blank.duration / speed, 6);
+	});
+
 	const timeline = buildTimeline(sidePotShowdown);
 	const noted = timeline.frames.filter((f) => f.note);
 
@@ -682,5 +693,41 @@ describe("reading time", () => {
 		expect(mid).toMatchObject({ step: f.step, progress: 1, note: f.note });
 		expect(mid.noteRead).toBeCloseTo(0.5, 6);
 		expect(sceneAt(timeline, f.settled).noteRead).toBe(0);
+	});
+
+	it("is not spent where the notes aren't shown", () => {
+		const plain = withoutNotes(timeline);
+		expect(plain.frames.every((f) => f.note === null && f.read === 0)).toBe(
+			true,
+		);
+		// The same steps at the same times, played at the timeline's length.
+		expect(plain.frames.map((f) => [f.start, f.settled, f.end])).toEqual(
+			timeline.frames.map((f) => [f.start, f.settled, f.end]),
+		);
+		for (const speed of [0.5, 1, 2, 4])
+			expect(playLength(plain, speed)).toBeCloseTo(
+				timeline.duration / speed,
+				6,
+			);
+		// And the scenes are the same apart from the note.
+		for (const f of timeline.frames) {
+			const {
+				note: _a,
+				noteRead: _b,
+				hasNotes: _c,
+				...rest
+			} = sceneAt(plain, f.settled);
+			const {
+				note: _d,
+				noteRead: _e,
+				hasNotes: _f,
+				...with_
+			} = sceneAt(timeline, f.settled);
+			expect(rest).toEqual(with_);
+			expect(sceneAt(plain, f.settled)).toMatchObject({
+				note: null,
+				hasNotes: false,
+			});
+		}
 	});
 });

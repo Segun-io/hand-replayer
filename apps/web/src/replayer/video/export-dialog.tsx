@@ -1,6 +1,5 @@
 import {
 	loadTableFonts,
-	playLength,
 	type ThemeName,
 	type Timeline,
 	type Units,
@@ -42,6 +41,7 @@ import {
 	type Ratio,
 	RUN_TWICE_CAPTION,
 	videoFileName,
+	videoLength,
 	videoPlan,
 } from "./frames";
 
@@ -118,7 +118,8 @@ function ExportDialog(props: {
 	const downloadRef = useRef<HTMLAnchorElement>(null);
 
 	const { width, height } = RATIOS[ratio];
-	const duration = playLength(timeline, speed);
+	// With Notes off no step waits for a note, so the video is shorter.
+	const duration = videoLength(timeline, { notes, speed });
 	// Steps where the video says that equity counts only the known hands.
 	const knownOnly = useMemo(
 		() => timeline.frames.some((f) => leavesOutHands(timeline, f.step)),

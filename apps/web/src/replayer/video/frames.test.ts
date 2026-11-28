@@ -18,6 +18,7 @@ import {
 	frameTime,
 	KNOWN_HANDS_CAPTION,
 	type VideoOptions,
+	videoLength,
 	videoPlan,
 } from "./frames";
 
@@ -94,6 +95,35 @@ describe("frames of a video", () => {
 				);
 			}
 		}
+	});
+});
+
+describe("a video with Notes off", () => {
+	it("is as long as the same hand without notes, at every speed", () => {
+		const { notes: _, ...bare } = sidePotShowdown;
+		const long = { ...sidePotShowdown, notes: { 4: "x".repeat(280) } };
+		for (const record of [sidePotShowdown, long])
+			for (const speed of SPEEDS) {
+				const timeline = buildTimeline(record, { showCards: "known" });
+				const plain = buildTimeline(bare, { showCards: "known" });
+				const off = { ...options(speed), notes: false };
+				const plan = videoPlan(timeline, off, namesOf(timeline, true));
+				const without = videoPlan(plain, options(speed), namesOf(plain, true));
+				expect(plan.duration).toBe(without.duration);
+				expect(plan.duration).toBeCloseTo(timeline.duration / speed, 6);
+				expect(plan.frameCount).toBe(without.frameCount);
+				for (let i = 0; i < plan.frameCount; i++)
+					expect(frameTime(plan, i)).toBe(frameTime(without, i));
+				// The length the dialog shows is the video's.
+				expect(videoLength(timeline, off)).toBe(plan.duration);
+				expect(videoLength(timeline, options(speed))).toBe(
+					playLength(timeline, speed),
+				);
+				// No frame has a note, and no step stands still for one.
+				expect(plan.timeline.frames.every((f) => !f.note && !f.read)).toBe(
+					true,
+				);
+			}
 	});
 });
 

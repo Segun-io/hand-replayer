@@ -155,6 +155,14 @@ test("a saved hand with a note exports as a 9:16 H.264 MP4 of the replay's lengt
 	await expect(
 		dialog.getByRole("switch", { name: "Stats and equity" }),
 	).toBeChecked();
+	// The length the dialog gives follows the Notes switch: 24.85 s with the
+	// note held, 23.0 s without it.
+	const plan = dialog.locator("[data-video-plan]");
+	await expect(plan).toContainText("1080 × 1920 · 30 fps · 0:25");
+	await dialog.getByRole("switch", { name: "Notes" }).click();
+	await expect(plan).toContainText("1080 × 1920 · 30 fps · 0:23");
+	await dialog.getByRole("switch", { name: "Notes" }).click();
+	await expect(plan).toContainText("1080 × 1920 · 30 fps · 0:25");
 	const video = await exportVideo(page);
 	// The replay's length at normal speed, with the note's step held for its
 	// reading time instead of an action's hold.
@@ -181,9 +189,33 @@ test("a saved hand with a note exports as a 9:16 H.264 MP4 of the replay's lengt
 	);
 	expect(Math.abs(video.frames - video.duration * 30)).toBeLessThanOrEqual(1);
 	expect(video.frames).toBe(Math.ceil(expected * 30));
-	// 23.0 s of hand and 1.85 s more for the note: 24.85 s, 745.5 frames.
+	// 2.6 s is between the rule's floor of 2 s and its cap of 15 s, and a
+	// whole tenth of a second, so the rule keeps it as it is. 23.0 s of hand
+	// and 2.6 − 0.75 = 1.85 s more for the note: 24.85 s, 745.5 frames.
+	expect(NOTE_READ).toBe(2600);
 	expect(expected).toBeCloseTo(24.85, 6);
 	expect(video.frames).toBe(746);
+
+	// The same hand with Notes off: no bubble, so no step waits for the
+	// note, and the video is the hand without its note, here at 4×.
+	// The dialog is named for its state ("The video is ready"), so it is
+	// found by its role here.
+	await page
+		.getByRole("dialog")
+		.getByRole("button", { name: "Make another" })
+		.click();
+	const again = page.getByRole("dialog", { name: "Export video" });
+	await again.getByRole("switch", { name: "Notes" }).click();
+	await expect(again.getByRole("switch", { name: "Notes" })).not.toBeChecked();
+	await again.getByLabel("Speed").selectOption("4");
+	await expect(again.locator("[data-video-plan]")).toContainText(
+		"1080 × 1920 · 30 fps · 0:06",
+	);
+	const off = await exportVideo(page);
+	// 23.0 s over 4 is 5.75 s, 172.5 frames.
+	expect(lengthAt(mtt, 4)).toBeCloseTo(5.75, 6);
+	expect(off.frames).toBe(Math.ceil(lengthAt(mtt, 4) * 30));
+	expect(off.frames).toBe(173);
 });
 
 // The square is exported in the test after this one, which reads its frames.

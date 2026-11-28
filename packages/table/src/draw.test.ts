@@ -71,17 +71,38 @@ describe("wrapText", () => {
 describe("pageText", () => {
 	const ink = (text: string) => text.replace(/[\s…]+/g, "");
 	const words = Array.from({ length: 60 }, (_, i) => `w${i}`).join(" ");
+	/** The words each page shows, without the ellipses it adds. */
+	const wordsOf = (pages: { lines: string[] }[]) =>
+		pages.map((p) =>
+			p.lines.join(" ").replace(/^…|…$/g, "").split(" ").filter(Boolean),
+		);
 
 	it("gives a note that fits one page, the lines wrapText draws", () => {
 		expect(pageText(ctx, "A short note.", style, 300, 3)).toEqual([
 			{ lines: ["A short note."], ink: 11 },
 		]);
+		const link = `see https://example.com/${"a".repeat(40)} ok`;
+		for (const text of [
+			"one two three four five six seven eight nine ten",
+			words.slice(0, 80),
+			link,
+		])
+			expect(pageText(ctx, text, style, 300, 3)[0].lines).toEqual(wrap(text));
 	});
 
-	it("starts with what wrapText draws and carries on where each page is cut", () => {
+	it("has no page for a note of only white space", () => {
+		expect(pageText(ctx, "  \n ", style, 300, 3)).toEqual([]);
+	});
+
+	it("turns each page between two words, and carries on where it was cut", () => {
 		const pages = pageText(ctx, words, style, 300, 3);
 		expect(pages.length).toBeGreaterThan(1);
-		expect(pages[0].lines).toEqual(wrap(words));
+		expect(pages[0].lines).toEqual([
+			"w0 w1 w2 w3 w4 w5 w6 w7 w8 w9",
+			"w10 w11 w12 w13 w14 w15 w16",
+			"w17 w18 w19 w20 w21 w22 w23…",
+		]);
+		expect(pages[1].lines[0].startsWith("…w24 ")).toBe(true);
 		for (const [i, page] of pages.entries()) {
 			expect(page.lines.length).toBeLessThanOrEqual(3);
 			expect(widest(page.lines)).toBeLessThanOrEqual(300);
@@ -89,17 +110,47 @@ describe("pageText", () => {
 			if (i < pages.length - 1)
 				expect(page.lines.at(-1)?.endsWith("…")).toBe(true);
 		}
-		// Every character of the note is on exactly one page, in order.
-		expect(pages.map((p) => ink(p.lines.join(""))).join("")).toBe(ink(words));
+		// Every word of the note is on exactly one page, whole and in order.
+		expect(wordsOf(pages).flat()).toEqual(words.split(" "));
 		expect(pages.reduce((n, p) => n + p.ink, 0)).toBe(ink(words).length);
+		expect(pages.at(-1)?.lines.at(-1)?.endsWith("w59")).toBe(true);
 	});
 
-	it("pages a word too wide for a line", () => {
+	it("cuts only a word too wide for a line", () => {
 		const link = `https://example.com/${"a".repeat(200)}`;
-		const pages = pageText(ctx, `${link} then words`, style, 300, 3);
-		expect(pages.map((p) => ink(p.lines.join(""))).join("")).toBe(
-			ink(`${link}thenwords`),
-		);
+		const text = `Look at ${link} then words`;
+		const pages = pageText(ctx, text, style, 300, 3);
+		expect(pages.map((p) => ink(p.lines.join(""))).join("")).toBe(ink(text));
+		expect(pages.reduce((n, p) => n + p.ink, 0)).toBe(ink(text).length);
+		// The words around the link are whole.
+		expect(pages[0].lines[0]).toBe("Look at");
+		expect(pages.at(-1)?.lines.at(-1)?.endsWith(" then words")).toBe(true);
+	});
+
+	it("never cuts the end of a note to make room for an ellipsis", () => {
+		// "…" is 6px and the card 20px, so the last line without its card and
+		// with an ellipsis is narrower than the line itself.
+		const narrow = {
+			font: "",
+			letterSpacing: "0px",
+			measureText: (text: string) => ({
+				width: Array.from(text).reduce(
+					(w, c) => w + (c === "…" ? 6 : c === "🂡" ? 20 : 10),
+					0,
+				),
+			}),
+		} as unknown as Ctx;
+		const text = `${"a".repeat(29)} ${"b".repeat(29)} ${"c".repeat(29)}🂡`;
+		const pages = pageText(narrow, text, style, 300, 3);
+		expect(pages.map((p) => ink(p.lines.join(""))).join("")).toBe(ink(text));
+		// By whole characters: the card is one.
+		expect(pages.reduce((n, p) => n + p.ink, 0)).toBe(88);
+		expect(pages.at(-1)?.lines).toEqual(["…🂡"]);
+		// And a note that just fits is shown whole, with no ellipsis.
+		const fits = `${"a".repeat(29)} ${"b".repeat(29)} ${"c".repeat(28)}🂡`;
+		expect(pageText(narrow, fits, style, 300, 3)).toEqual([
+			{ lines: fits.split(" "), ink: 87 },
+		]);
 	});
 
 	it("shows each page for its share of the text", () => {

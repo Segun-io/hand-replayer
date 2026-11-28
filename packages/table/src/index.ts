@@ -51,4 +51,5 @@ export {
 	type TimelineOptions,
 	type Tween,
 	timelineTimeAt,
+	withoutNotes,
 } from "./timeline";

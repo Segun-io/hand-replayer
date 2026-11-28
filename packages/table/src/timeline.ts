@@ -171,8 +171,9 @@ export const READING = { floor: 2000, base: 1000, perChar: 50, cap: 15000 };
  * It is the viewer's time to read, so the replay's speed does not shorten it.
  */
 export function readingTime(note: string | null): number {
-	if (!note) return 0;
-	const chars = Array.from(note.trim()).length;
+	const chars = Array.from(note?.trim() ?? "").length;
+	// A note of only white space has nothing to read, and isn't drawn.
+	if (!chars) return 0;
 	const ms = READING.base + READING.perChar * chars;
 	return (
 		Math.ceil(Math.min(READING.cap, Math.max(READING.floor, ms)) / 100) * 100
@@ -706,6 +707,17 @@ export function stepAt(timeline: Timeline, t: number): number {
  */
 export const holdLength = (frame: Frame, speed: number) =>
 	Math.max((frame.end - frame.settled) / speed, frame.read);
+
+/**
+ * The timeline as it plays where its notes aren't shown, such as a video made
+ * with Notes off: the same steps at the same times, with no note and so no
+ * step held to read one. A step's time goes to a note only where it can be
+ * read.
+ */
+export const withoutNotes = (timeline: Timeline): Timeline => ({
+	...timeline,
+	frames: timeline.frames.map((f) => ({ ...f, note: null, read: 0 })),
+});
 
 /** How long the hand plays at `speed`, in ms of real time. */
 export function playLength(timeline: Timeline, speed: number): number {

@@ -11,6 +11,7 @@ import {
 	themes,
 	timelineTimeAt,
 	type Units,
+	withoutNotes,
 } from "@hand-replayer/table";
 import { KNOWN_HANDS_ONLY, leavesOutHands } from "../equity";
 import type { Names } from "../hand-text";
@@ -79,12 +80,26 @@ export const KNOWN_HANDS_CAPTION = KNOWN_HANDS_ONLY.replace(
 	"",
 ).toUpperCase();
 
-export function videoPlan(
+/**
+ * The timeline a video plays. With Notes off no note is drawn, so no step is
+ * held for one: the video is as long as the same hand without notes.
+ */
+export const videoTimeline = (timeline: Timeline, notes: boolean) =>
+	notes ? timeline : withoutNotes(timeline);
+
+/** How long a video of `timeline` is, in ms. */
+export const videoLength = (
 	timeline: Timeline,
+	options: Pick<VideoOptions, "notes" | "speed">,
+) => playLength(videoTimeline(timeline, options.notes), options.speed);
+
+export function videoPlan(
+	source: Timeline,
 	options: VideoOptions,
 	names: Names,
 	equity: VideoPlan["equity"] = [],
 ): VideoPlan {
+	const timeline = videoTimeline(source, options.notes);
 	const { width, height } = RATIOS[options.ratio];
 	const duration = playLength(timeline, options.speed);
 	const steps = timeline.frames.map((f) => f.step);
