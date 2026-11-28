@@ -1,4 +1,16 @@
+import { readFileSync } from "node:fs";
+import { type HandRecord, parsePokerStars } from "@hand-replayer/engine";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+
+const read = (path: string) =>
+	readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
+/** A GGPoker hand whose straddle comes from the button, not the usual seat. */
+const straddleFromButton = read(
+	"packages/engine/src/ggpoker/fixtures/straddle_button.txt",
+);
+const mtt: HandRecord = parsePokerStars(
+	read("docs/research/samples/pokerstars_mtt.txt"),
+).hands[0];
 
 // The hand editor, at /new and /h/<id>/edit. These tests save hands in the
 // local Convex backend that Playwright starts.
@@ -503,6 +515,264 @@ test("a saved hand can be edited only in the browser that saved it", async ({
 	await expect(
 		page.getByRole("heading", { name: "Hand not found" }),
 	).toBeVisible();
+});
+
+/** Types into a field key by key, as a person does, after emptying it. */
+async function type(input: Locator, text: string) {
+	await input.fill("");
+	await input.pressSequentially(text);
+}
+
+/** Opens the editor on a saved hand, on its setup. */
+async function openSaved(page: Page, path: string) {
+	await page.goto(`${path}/edit`);
+	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+	await tab(page, "Setup").click();
+}
+
+const problemCounts = (page: Page) =>
+	page.getByRole("tablist").getByText(/problem/);
+
+test("the unit a stack or a bet is typed in never changes the chips", async ({
+	page,
+}) => {
+	await openEditor(page);
+	await page.getByRole("radio", { name: "Tournament" }).check();
+	await field(page, "Small blind").fill("300");
+	await field(page, "Big blind").fill("600");
+	const chips = page.getByRole("radio", { name: "Chips" });
+	const bigBlinds = page.getByRole("radio", { name: "Big blinds" });
+	const stack = field(page, "Stack of Player 1");
+	const exact = page.locator('li[data-seat="1"] [data-exact]');
+	await chips.check();
+	await stack.fill("12345");
+	await expect(exact).toHaveCount(0);
+
+	// In big blinds the field is rounded, and the row says the stack.
+	await bigBlinds.check();
+	await expect(stack).toHaveValue("20.58");
+	await expect(exact).toHaveText("Exactly 12,345 chips.");
+	await expect(stack).toHaveAccessibleDescription("Exactly 12,345 chips.");
+	// Typing the same number again is still the same stack.
+	await type(stack, "20.58");
+	await expect(exact).toHaveText("Exactly 12,345 chips.");
+	await chips.check();
+	await expect(stack).toHaveValue("12345");
+
+	// Big blinds that aren't a whole chip are rounded where they are typed.
+	await bigBlinds.check();
+	await type(stack, "20.581");
+	await expect(exact).toHaveText("Exactly 12,349 chips.");
+	await chips.check();
+	await expect(stack).toHaveValue("12349");
+	await bigBlinds.check();
+	await expect(stack).toHaveValue("20.581");
+	// A whole number of chips needs no second line.
+	await type(stack, "20.5");
+	await expect(exact).toHaveCount(0);
+	await chips.check();
+	await expect(stack).toHaveValue("12300");
+
+	// A comma is a thousands separator only where one can stand.
+	await stack.fill("12,300");
+	await expect(stack).not.toHaveAttribute("aria-invalid", "true");
+	await stack.fill("12,30");
+	await expect(stack).toHaveAttribute("aria-invalid", "true");
+	await expect(page.locator('li[data-seat="1"]')).toContainText(
+		"A comma only separates thousands, as in 1,500.",
+	);
+	await stack.fill("12300");
+	await expect(problemCounts(page)).toHaveCount(0);
+
+	// A bet typed in big blinds or percent: the form says what it comes to.
+	await tab(page, "Actions").click();
+	await expect(next(page)).toHaveText("To actUTGPlayer 4");
+	const raise = field(page, "Raise to");
+	const comesTo = composer(page).locator("[data-exact]");
+	await composer(page).getByRole("radio", { name: "BB" }).check();
+	await raise.fill("2.501");
+	await expect(comesTo).toHaveText("· Exactly 1,501");
+	await expect(
+		composer(page).getByRole("button", { name: "Raise to 1,501" }),
+	).toBeVisible();
+	await raise.fill("2.5");
+	await expect(comesTo).toHaveCount(0);
+	// A quick size keeps its amount in any unit, and when typed again.
+	await composer(page)
+		.getByRole("button", { name: "Pot", exact: true })
+		.click();
+	await expect(raise).toHaveValue("3.5");
+	await composer(page).getByRole("radio", { name: "% pot" }).check();
+	await expect(raise).toHaveValue("100");
+	// A third of 1,500 on top of the 600 to call: 1,099.5, so 1,100.
+	await raise.fill("33.3");
+	await expect(composer(page)).toContainText(
+		"The minimum raise is to 1,200. This comes to 1,100.",
+	);
+	await raise.fill("45.5");
+	await expect(comesTo).toHaveText("· Exactly 1,283");
+	await composer(page).getByRole("radio", { name: "Chips" }).check();
+	await expect(raise).toHaveValue("1283");
+	await composer(page).getByRole("button", { name: "Raise to 1,283" }).click();
+	await expect(
+		log(page).getByRole("button", { name: "Player 4 raises to 1,283" }),
+	).toBeVisible();
+});
+
+test("an imported hand keeps its own blinds through an edit, and gets them back after a change that replaces them", async ({
+	page,
+}) => {
+	await page.goto("/");
+	const box = page.getByLabel("Hand history");
+	await expect(box).toHaveAttribute("data-ready", "true");
+	await box.fill(straddleFromButton);
+	await page.getByRole("button", { name: "Replay hand" }).click();
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await page.getByRole("button", { name: "Save & share" }).click();
+	const link = await page
+		.getByRole("dialog")
+		.getByRole("textbox", { name: "Link" })
+		.inputValue();
+	const path = new URL(link).pathname;
+	await openSaved(page, path);
+
+	const setup = page.locator("#editor-panel-setup");
+	await expect(setup).toContainText(
+		"Blinds and antes are kept as they were posted, which is not the usual way",
+	);
+	await expect(problemCounts(page)).toHaveCount(0);
+	// Typing a stack again, and changing one, leaves the hand as it is.
+	const stack = page.locator('li[data-seat="1"] input[aria-label^="Stack of"]');
+	await expect(stack).toHaveValue("5");
+	await type(stack, "5");
+	await expect(problemCounts(page)).toHaveCount(0);
+	await type(stack, "6.50");
+	await expect(problemCounts(page)).toHaveCount(0);
+	await expect(setup).toContainText("Blinds and antes are kept");
+	await tab(page, "Actions").click();
+	await expect(next(page)).toHaveText("Showdown");
+	await expect(composer(page).locator("[data-result] li")).toHaveCount(1);
+
+	// Moving the button posts the blinds the usual way, and the page says so.
+	await tab(page, "Setup").click();
+	await field(page, "Button").selectOption({ label: "Seat 1 · 1f2e3d4c" });
+	const notice = setup.getByRole("status");
+	await expect(notice).toContainText(
+		"Blinds and antes are now posted the usual way, because the button changed.",
+	);
+	await expect(notice).toContainText(
+		"Putting them back also puts the button back.",
+	);
+	await setup
+		.getByRole("button", { name: "Put them back as they were" })
+		.click();
+	await expect(field(page, "Button")).toHaveValue("4");
+	await expect(setup).toContainText("Blinds and antes are kept");
+	await expect(problemCounts(page)).toHaveCount(0);
+	await expect(stack).toHaveValue("6.50");
+
+	// Saved, it is the hand it was, with the one stack changed.
+	await page.getByRole("button", { name: "Save changes" }).click();
+	await page.waitForURL(new RegExp(`${path}$`));
+	await expect(cell(page, 1, "stack")).toHaveText("$6.50");
+	await openSaved(page, path);
+	await expect(setup).toContainText("Blinds and antes are kept");
+	await expect(field(page, "Straddle")).toHaveValue("0.10");
+	await expect(problemCounts(page)).toHaveCount(0);
+});
+
+test("a note longer than the editor allows is kept whole, and can only get shorter", async ({
+	page,
+	request,
+}) => {
+	// Another program saves a hand with a 5,000-character note.
+	const posts = mtt.actions.findIndex((a) => a.type !== "post");
+	const record = { ...mtt, notes: { [posts]: "n".repeat(5000) } };
+	const response = await request.post("http://127.0.0.1:3210/api/action", {
+		data: { path: "hands:create", args: { record }, format: "json" },
+	});
+	const { value } = (await response.json()) as {
+		value: { publicId: string; editToken: string };
+	};
+	await page.addInitScript(
+		(tokens) =>
+			localStorage.setItem("hand-replayer.editTokens", JSON.stringify(tokens)),
+		{ [value.publicId]: value.editToken },
+	);
+	await page.goto(`/h/${value.publicId}/edit`);
+	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+	await log(page)
+		.getByRole("button", { name: /nnnnnnnn/ })
+		.click();
+	const note = field(page, "Note");
+	const editor = log(page).locator("li", { has: note });
+	await expect(note).toHaveValue("n".repeat(5000));
+	await expect(editor).toContainText("5000 / 280");
+	await expect(editor).toContainText(
+		"This note is longer than the editor's 280 characters. It is kept whole as it is. A change here can only make it shorter.",
+	);
+	// A key that adds does nothing; a backspace takes one character.
+	await note.focus();
+	await note.evaluate((box: HTMLTextAreaElement) =>
+		box.setSelectionRange(box.value.length, box.value.length),
+	);
+	await page.keyboard.press("x");
+	await expect(editor).toContainText("5000 / 280");
+	await page.keyboard.press("Backspace");
+	await expect(editor).toContainText("4999 / 280");
+	await expect(note).toHaveValue("n".repeat(4999));
+});
+
+test("an open editor keeps its work when the hand is saved again or deleted somewhere else", async ({
+	page,
+	context,
+}) => {
+	await openEditor(page);
+	await tab(page, "Actions").click();
+	for (const _ of [4, 5, 6, 1, 2]) await act(page, "Fold");
+	const path = await saveNewHand(page);
+	await openSaved(page, path);
+	await field(page, "Name of seat 2").fill("Somebody");
+
+	// Another tab saves the hand again.
+	const second = await context.newPage();
+	await openSaved(second, path);
+	await field(second, "Name of seat 3").fill("Other");
+	await second.getByRole("button", { name: "Save changes" }).click();
+	await second.waitForURL(new RegExp(`${path}$`));
+	const notice = page.getByRole("alert");
+	await expect(notice).toContainText(
+		"This hand was saved again somewhere else while you were editing it. Your work is still here.",
+	);
+	await expect(field(page, "Name of seat 2")).toHaveValue("Somebody");
+
+	// Then deletes it: the editor stays, with the work in it.
+	await second.getByRole("button", { name: "Delete" }).click();
+	await second
+		.getByRole("dialog", { name: "Delete this hand?" })
+		.getByRole("button", { name: "Delete hand" })
+		.click();
+	await expect(
+		second.getByRole("heading", { name: "Hand not found" }),
+	).toBeVisible();
+	await expect(notice).toContainText(
+		"This hand was deleted while you were editing it. Your work is still here.",
+	);
+	await expect(field(page, "Name of seat 2")).toHaveValue("Somebody");
+	await expect(tab(page, "Setup")).toBeVisible();
+
+	// The work is saved as a new hand, under a new link.
+	await notice.getByRole("button", { name: "Save as a new hand" }).click();
+	await page.waitForURL(
+		(url) =>
+			/^\/h\/[0-9A-Za-z]{16}$/.test(url.pathname) && url.pathname !== path,
+	);
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.getByRole("textbox", { name: "Link" })).toHaveValue(
+		page.url(),
+	);
+	await openSaved(page, new URL(page.url()).pathname);
+	await expect(field(page, "Name of seat 2")).toHaveValue("Somebody");
 });
 
 test.describe("at 360px", () => {

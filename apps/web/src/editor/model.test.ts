@@ -5,6 +5,7 @@ import {
 	fingerprint,
 	type HandRecord,
 	legalActions,
+	migrate,
 	parseGGPoker,
 	parsePokerStars,
 	replay,
@@ -18,18 +19,25 @@ import {
 	amountText,
 	bbText,
 	type Compiled,
+	commaProblem,
 	compile,
 	type Draft,
 	draftFromRecord,
+	NOTE_LENGTH,
 	newDraft,
 	type PlayAction,
 	parseAmount,
 	parseBb,
 	percentOfPot,
 	potSized,
+	potTotal,
+	readBb,
+	readPercent,
 	recordToSave,
 	removeFrom,
 	removeSeat,
+	repost,
+	restorePosts,
 	setAmount,
 	setButton,
 	setCards,
@@ -42,6 +50,8 @@ import {
 	setStackUnit,
 	setStreet,
 	setTableSize,
+	stackRounded,
+	stackText,
 	standardPosts,
 	undo,
 	undoTarget,
@@ -67,6 +77,13 @@ const imported: { name: string; record: HandRecord }[] = [
 		record,
 	}));
 });
+
+/** The record of one imported hand, by the name of its file. */
+function hand(file: string): HandRecord {
+	const found = imported.find(({ name }) => name.startsWith(file));
+	if (!found) throw new Error(`No imported hand from ${file}`);
+	return found.record;
+}
 
 /** Plays the next action the way the page does: only what the engine lists. */
 function act(draft: Draft, type: PlayAction["type"], amount?: number): Draft {
@@ -219,9 +236,20 @@ describe("a new hand", () => {
 	test("stacks typed in big blinds follow the big blind", () => {
 		const d = setField(newDraft(), "bb", "2");
 		expect(compile(d).record?.seats[0].stack).toBe(20000);
+		// Shown in dollars they read 200, and are the same stacks.
 		const chips = setStackUnit(d, "chips");
-		expect(chips.seats[0].stack).toBe("200");
-		expect(setStackUnit(chips, "bb").seats[0].stack).toBe("100");
+		expect(stackText(chips, chips.seats[0])).toBe("200");
+		expect(compile(chips).record).toEqual(compile(d).record);
+		const back = setStackUnit(chips, "bb");
+		expect(stackText(back, back.seats[0])).toBe("100");
+		// A stack typed in dollars is that many dollars at any big blind.
+		const typed = setSeat(chips, 1, { stack: "150" });
+		const stacks = (draft: Draft) =>
+			compile(draft)
+				.record?.seats.slice(0, 2)
+				.map((seat) => seat.stack);
+		expect(stacks(typed)).toEqual([15000, 20000]);
+		expect(stacks(setField(typed, "bb", "5"))).toEqual([15000, 50000]);
 	});
 });
 
@@ -597,6 +625,29 @@ describe("a saved hand opened in the editor", () => {
 		expect(replay(again).at(-1)).toEqual(replay(record).at(-1));
 	});
 
+	test.each(imported)(
+		"$name: its version 1 form compiles to the same hand",
+		({ record }) => {
+			// Version 1 had no table name, header time or rake parts of its own:
+			// `migrate` reads them back from the original text.
+			const { tableName: _t, deductions: _d, ...rest } = record;
+			const { headerTime: _h, ...source } = record.source ?? {};
+			const migrated = migrate({
+				...rest,
+				version: 1,
+				schemaVersion: 1,
+				...(record.source ? { source } : {}),
+			});
+			const c = compile(draftFromRecord(migrated));
+			expect(c.problems).toEqual([]);
+			expect(c.record).toEqual({
+				...migrated,
+				seats: [...migrated.seats].sort((a, b) => a.seat - b.seat),
+			});
+			expect(recordToSave(c.record as HandRecord)).toBe(c.record);
+		},
+	);
+
 	test("there are imported hands of every kind to check", () => {
 		expect(imported.length).toBeGreaterThan(25);
 		expect(imported.some(({ record }) => record.secondBoard)).toBe(true);
@@ -632,18 +683,26 @@ describe("a saved hand opened in the editor", () => {
 		expect(JSON.stringify(saved)).not.toContain(mtt.record.seats[0].name);
 	});
 
-	test("posts the editor would not make are kept until the setup posts them again", () => {
+	test("posts the editor would not make are kept while the setup they were made for stands", () => {
 		const odd = imported.find(({ record }) =>
 			record.actions.some((a) => a.type === "post" && a.kind === "dead"),
 		);
 		if (!odd) throw new Error("No hand with a dead blind");
 		const draft = draftFromRecord(odd.record);
-		expect(draft.kept.posts?.some((p) => p.kind === "dead")).toBe(true);
-		// A name is not part of the posts.
+		const posts = (d: Draft) =>
+			compile(d).shown?.actions.filter((a) => a.type === "post");
+		expect(posts(draft)?.some((p) => p.kind === "dead")).toBe(true);
+		expect(compile(draft).posts).toEqual({ kind: "kept" });
+		// A name is not part of the posts, and nor is a blind typed as it was.
 		const renamed = setSeat(draft, draft.seats[0].seat, { name: "Renamed" });
-		expect(renamed.kept.posts).toBe(draft.kept.posts);
-		// The blinds are.
-		expect(setField(draft, "sb", draft.sb).kept.posts).toBeNull();
+		expect(posts(renamed)).toEqual(posts(draft));
+		expect(posts(setField(draft, "sb", draft.sb))).toEqual(posts(draft));
+		// Another blind is.
+		const other = setField(draft, "sb", `${draft.sb}0`);
+		expect(compile(other).posts).toEqual({
+			kind: "replaced",
+			by: ["the small blind"],
+		});
 	});
 
 	test("a name is kept as the record has it, spaces and all", () => {
@@ -660,12 +719,19 @@ describe("a saved hand opened in the editor", () => {
 		expect(fingerprint(c.record as HandRecord)).toBe(fingerprint(spaced));
 	});
 
-	test("a note on a forced post stays while the posts do", () => {
-		const noted: HandRecord = { ...mtt.record, notes: { 0: "On a post." } };
+	test("a note on a forced post is in the hand while its posts are", () => {
+		const straddled = hand("straddle_button");
+		const noted: HandRecord = { ...straddled, notes: { 0: "On a post." } };
 		const draft = draftFromRecord(noted);
 		expect(compile(draft).record?.notes).toEqual({ 0: "On a post." });
-		const reposted = setField(draft, "sb", draft.sb);
-		expect(compile(reposted).record?.notes).toBeUndefined();
+		expect(compile(setField(draft, "sb", draft.sb)).record?.notes).toEqual({
+			0: "On a post.",
+		});
+		// Other posts take its place, and it comes back with its own.
+		const other = setButton(draft, draft.seats[0].seat);
+		expect(compile(other).posts.kind).toBe("replaced");
+		expect(compile(other).shown?.notes).toBeUndefined();
+		expect(compile(restorePosts(other)).record).toEqual(compile(draft).record);
 	});
 
 	test("a shown hand's cards are on its seat, and showing needs them", () => {
@@ -688,5 +754,566 @@ describe("a saved hand opened in the editor", () => {
 		expect(used.sort()).toEqual(
 			["Ah", "Ad", "Qs", "Qh", "Kc", "Kd", "Ks", "7d", "2c", "9h", "3s"].sort(),
 		);
+	});
+});
+
+describe("the unit a stack is shown in never changes the stack (review R1)", () => {
+	/**
+	 * The review's hand: a tournament at 300/600 with stacks 12,345, 20,000 and
+	 * 20,000. Seat 1 raises all in to 12,345, seat 2 calls and seat 3 folds.
+	 */
+	function allIn(): Draft {
+		let d = setGame(newDraft(), "tournament");
+		d = setTableSize(d, 3);
+		d = setStackUnit(d, "chips");
+		d = setField(d, "sb", "300");
+		d = setField(d, "bb", "600");
+		d = setSeat(d, 1, { stack: "12345" });
+		d = setSeat(d, 2, { stack: "20000" });
+		d = setSeat(d, 3, { stack: "20000" });
+		d = act(d, "raise", 12345);
+		d = act(d, "call");
+		return act(d, "fold");
+	}
+	const stacks = (d: Draft) => compile(d).record?.seats.map((s) => s.stack);
+
+	test("switching to big blinds and back leaves every stack as it was", () => {
+		const d = allIn();
+		const before = compile(d);
+		expect(before.problems).toEqual([]);
+		expect(stacks(d)).toEqual([12345, 20000, 20000]);
+		expect(before.next).toEqual({ kind: "deal", street: "flop" });
+
+		const inBb = setStackUnit(d, "bb");
+		expect(stacks(inBb)).toEqual([12345, 20000, 20000]);
+		expect(compile(inBb).record).toEqual(before.record);
+		// The all-in player is still all in: nothing is left behind.
+		const state = replay(compile(inBb).record as HandRecord).at(-1);
+		expect(state?.players.find((p) => p.seat === 1)?.stack).toBe(0);
+
+		const back = setStackUnit(inBb, "chips");
+		expect(stacks(back)).toEqual([12345, 20000, 20000]);
+		expect(compile(back).record).toEqual(before.record);
+	});
+
+	test("a stack shown in big blinds stands for its chips, also when typed again", () => {
+		const d = setStackUnit(allIn(), "bb");
+		const [short, deep] = d.seats;
+		// The fields show rounded numbers, and the form is told the exact stack.
+		expect(stackText(d, short)).toBe("20.58");
+		expect(stackRounded(d, short)).toBe(12345);
+		expect(stackText(d, deep)).toBe("33.33");
+		expect(stackRounded(d, deep)).toBe(20000);
+		// Typing the same number again, key by key, changes nothing.
+		let typed = d;
+		for (const text of ["2", "20", "20.", "20.5", "20.58"])
+			typed = setSeat(typed, 1, { stack: text });
+		expect(stacks(typed)).toEqual([12345, 20000, 20000]);
+		expect(compile(typed).record).toEqual(compile(d).record);
+		// Another number is another stack: 20.5 big blinds are 12,300.
+		const other = setSeat(d, 1, { stack: "20.5" });
+		expect(compile(other).shown?.seats[0].stack).toBe(12300);
+		expect(stackRounded(other, other.seats[0])).toBeNull();
+	});
+
+	test("big blinds that aren't a whole chip are rounded where they are typed, and it shows", () => {
+		expect(readBb("20.58", 600)).toEqual({ amount: 12348, exact: true });
+		expect(readBb("20.581", 600)).toEqual({ amount: 12349, exact: false });
+		expect(readBb("0.005", 100)).toEqual({ amount: 1, exact: false });
+		expect(readBb("33.33", 600)).toEqual({ amount: 19998, exact: true });
+		const d = setSeat(setStackUnit(allIn(), "bb"), 3, { stack: "20.581" });
+		expect(stackRounded(d, d.seats[2])).toBe(12349);
+		expect(compile(d).shown?.seats[2].stack).toBe(12349);
+		// In chips the field says the same 12,349, and the stack stays it.
+		const chips = setStackUnit(d, "chips");
+		expect(stackText(chips, chips.seats[2])).toBe("12349");
+		expect(stackRounded(chips, chips.seats[2])).toBeNull();
+		expect(compile(chips).shown?.seats[2].stack).toBe(12349);
+		expect(stackText(setStackUnit(chips, "bb"), d.seats[2])).toBe("20.581");
+	});
+
+	test("a currency and chips write the same amounts, whichever way the game is switched", () => {
+		let d = newDraft();
+		d = setField(d, "rake", "0.25");
+		d = setSeat(setStackUnit(d, "chips"), 2, { stack: "87.50" });
+		d = act(d, "raise", 300);
+		const before = compile(d).record as HandRecord;
+		const amounts = (r: HandRecord | null) =>
+			r && [r.sb, r.bb, r.rake, ...r.seats.map((seat) => seat.stack)];
+		expect(amounts(before)).toEqual([
+			50,
+			100,
+			25,
+			10000,
+			8750,
+			...Array(4).fill(10000),
+		]);
+		const chips = setField(d, "currency", "chips");
+		expect([chips.sb, chips.bb, chips.rake]).toEqual(["50", "100", "25"]);
+		expect(compile(chips).problems).toEqual([]);
+		expect(amounts(compile(chips).record)).toEqual(amounts(before));
+		expect(compile(chips).record?.actions).toEqual(before.actions);
+		const euros = setField(chips, "currency", "EUR");
+		expect([euros.sb, euros.bb, euros.rake]).toEqual(["0.50", "1", "0.25"]);
+		expect(compile(euros).record).toEqual({ ...before, currency: "EUR" });
+		const tournament = setGame(d, "tournament");
+		expect(compile(tournament).record?.seats[1].stack).toBe(8750);
+		expect(compile(setGame(tournament, "cash")).record).toEqual(before);
+	});
+
+	test("a percent of the pot is rounded to a whole chip where it is typed", () => {
+		// Under the gun at $0.50/$1.00: $1.50 in the pot and $1.00 to call.
+		const c = compile(newDraft());
+		if (c.next.kind !== "act") throw new Error("nobody to act");
+		const { state } = c.next;
+		expect(readPercent("100", state)).toEqual({ amount: 350, exact: true });
+		expect(readPercent("33", state)).toEqual({ amount: 183, exact: false });
+		expect(readPercent("33.3", state)).toEqual({ amount: 183, exact: false });
+		expect(readPercent("x", state)).toBeNull();
+		for (const percent of [0, 1, 33, 50, 66, 75, 100, 150, 250])
+			expect(readPercent(String(percent), state)?.amount).toBe(
+				potSized(state, percent),
+			);
+	});
+
+	test("a saved hand opened and switched to big blinds is the same hand", () => {
+		for (const { name, record } of imported) {
+			const d = draftFromRecord(record);
+			const toggled = setStackUnit(setStackUnit(d, "bb"), "chips");
+			expect(compile(setStackUnit(d, "bb")).record, name).toEqual(
+				compile(d).record,
+			);
+			expect(compile(toggled).record, name).toEqual(compile(d).record);
+		}
+	});
+});
+
+describe("an edit changes only what was changed (review R2)", () => {
+	const unusual = [
+		"straddle_button",
+		"straddle_cutoff",
+		"straddle_big_blind",
+		"restraddle",
+		"dead_blind_sitting_out",
+	];
+
+	test.each(unusual)(
+		"%s: retyping a stack unchanged leaves the hand as it was",
+		(file) => {
+			const record = hand(file);
+			const d = draftFromRecord(record);
+			const before = compile(d);
+			expect(before.problems).toEqual([]);
+			for (const seat of d.seats) {
+				// As the field does it: every keystroke of the same number.
+				let typed = d;
+				for (let n = 1; n <= seat.stack.length; n++)
+					typed = setSeat(typed, seat.seat, { stack: seat.stack.slice(0, n) });
+				const after = compile(typed);
+				expect(after.problems, `seat ${seat.seat}`).toEqual([]);
+				expect(after.record).toEqual(before.record);
+				expect(recordToSave(after.record as HandRecord)).toEqual(record);
+			}
+		},
+	);
+
+	test.each(unusual)(
+		"%s: a changed stack leaves the posts as they were",
+		(file) => {
+			const record = hand(file);
+			const d = draftFromRecord(record);
+			const posts = record.actions.filter((a) => a.type === "post");
+			// A player who folded before putting anything in beyond a post: more
+			// chips behind change nothing that was played.
+			const folder = record.actions.find(
+				(a) =>
+					a.type === "fold" &&
+					!record.actions.some((o) => o.seat === a.seat && o.type !== "fold"),
+			);
+			if (!folder) throw new Error("Nobody only folds");
+			const seat = d.seats.find((s) => s.seat === folder.seat);
+			const more = String(Number(seat?.stack.replace(".", "")) + 1000);
+			const c = compile(setSeat(d, folder.seat, { stack: more }));
+			expect(c.problems).toEqual([]);
+			expect(c.record?.actions.filter((a) => a.type === "post")).toEqual(posts);
+			expect(c.record?.actions).toEqual(record.actions);
+		},
+	);
+
+	test.each(imported)(
+		"$name: typing every setup value again changes nothing",
+		({ record }) => {
+			const d = draftFromRecord(record);
+			const before = compile(d).record;
+			/** Types `text` into a field key by key, as the form does. */
+			const keys = (
+				text: string,
+				type: (draft: Draft, text: string) => Draft,
+			) => {
+				let typed = d;
+				for (let n = 0; n <= text.length; n++)
+					typed = type(typed, text.slice(0, n));
+				return typed;
+			};
+			const again: Draft[] = [
+				keys(d.sb, (x, t) => setField(x, "sb", t)),
+				keys(d.bb, (x, t) => setField(x, "bb", t)),
+				keys(d.ante, (x, t) => setField(x, "ante", t)),
+				keys(d.straddle, (x, t) => setField(x, "straddle", t)),
+				keys(d.rake, (x, t) => setField(x, "rake", t)),
+				setField(setField(d, "anteType", "each"), "anteType", d.anteType),
+				setButton(setButton(d, d.seats[0].seat), d.buttonSeat),
+				setStackUnit(setStackUnit(d, "bb"), "chips"),
+				...d.seats.map((seat) =>
+					keys(seat.stack, (x, t) => setSeat(x, seat.seat, { stack: t })),
+				),
+				// In big blinds, the number the field shows.
+				...d.seats.map((seat) => {
+					const inBb = setStackUnit(d, "bb");
+					const shown = stackText(inBb, seat);
+					let typed = inBb;
+					for (let n = 0; n <= shown.length; n++)
+						typed = setSeat(typed, seat.seat, { stack: shown.slice(0, n) });
+					return typed;
+				}),
+			];
+			for (const [i, typed] of again.entries()) {
+				// The rake's parts go when the rake is typed, though it is the same.
+				const expected =
+					i === 4 && before?.deductions
+						? (({ deductions: _parts, ...rest }) => rest)(before)
+						: before;
+				expect(compile(typed).record, `change ${i}`).toEqual(expected);
+			}
+		},
+	);
+
+	test.each(unusual)(
+		"%s: a changed setup posts the usual way, says so, and can be put back exactly",
+		(file) => {
+			const record = hand(file);
+			const d = draftFromRecord(record);
+			const before = compile(d);
+			expect(before.posts).toEqual({ kind: "kept" });
+			const other = d.seats.find((s) => s.seat !== d.buttonSeat)?.seat ?? 0;
+			const changes: [by: string, change: (draft: Draft) => Draft][] = [
+				["the big blind", (x) => setField(x, "bb", `${x.bb}0`)],
+				["the small blind", (x) => setField(x, "sb", "")],
+				[
+					"the ante",
+					(x) => setField(setField(x, "anteType", "each"), "ante", x.sb),
+				],
+				[
+					"the straddle",
+					(x) => setField(x, "straddle", x.straddle ? "" : "99"),
+				],
+				["the button", (x) => setButton(x, other)],
+				["the players at the table", (x) => removeSeat(x, other)],
+				["the players at the table", (x) => setTableSize(x, 9)],
+			];
+			for (const [by, change] of changes) {
+				const changed = change(d);
+				const c = compile(changed);
+				expect(c.posts, by).toEqual({ kind: "replaced", by: [by] });
+				// The hand that can be played now has the usual posts.
+				if (c.base) expect(c.base.actions).toEqual(standardPosts(c.base));
+				// Nothing of the record's own posts is lost.
+				const back = compile(restorePosts(changed));
+				expect(back.posts, by).toEqual({ kind: "kept" });
+				expect(back.problems, by).toEqual([]);
+				expect(back.record, by).toEqual(before.record);
+				expect(recordToSave(back.record as HandRecord), by).toEqual(record);
+			}
+			// Several changes at once, and each typed back by hand.
+			let many = setField(setButton(d, other), "bb", `${d.bb}5`);
+			expect(compile(many).posts).toEqual({
+				kind: "replaced",
+				by: ["the big blind", "the button"],
+			});
+			many = setField(setButton(many, d.buttonSeat), "bb", d.bb);
+			expect(compile(many).record).toEqual(before.record);
+		},
+	);
+
+	test("a player taken from the table comes back as they were: cards, hero and showdown", () => {
+		const record = hand("straddle_button");
+		const d = draftFromRecord(record);
+		const hero = d.heroSeat as number;
+		expect(d.showdown.length).toBeGreaterThan(0);
+		for (const seat of d.seats.map((s) => s.seat)) {
+			const without = removeSeat(d, seat);
+			if (seat === hero) expect(without.heroSeat).toBeNull();
+			expect(
+				compile(without).shown?.showdown?.some((e) => e.seat === seat),
+			).not.toBe(true);
+			expect(compile(restorePosts(without)).record).toEqual(compile(d).record);
+		}
+		// The usual posts on request, for a stack the record's posts don't fit.
+		const straddler = record.actions.find(
+			(a) => a.type === "post" && a.kind === "straddle",
+		);
+		const short = setSeat(d, straddler?.seat ?? 0, { stack: "0.03" });
+		expect(compile(short).problems).toEqual([
+			{
+				at: { tab: "setup", id: "posts" },
+				message: "The blinds and antes don't fit these stacks.",
+			},
+		]);
+		const usual = repost(short);
+		expect(compile(usual).posts).toEqual({ kind: "replaced", by: [] });
+		expect(compile(usual).base?.actions).toEqual(
+			standardPosts(compile(usual).base as HandRecord),
+		);
+		// Asked back, the record's own posts return; the stack stays as typed.
+		expect(compile(restorePosts(usual)).posts).toEqual({ kind: "kept" });
+		expect(restorePosts(usual).seats).toEqual(short.seats);
+	});
+
+	test("the usual posts of a loaded hand follow a changed stack, in the record's order while they are the same", () => {
+		const record = hand("mtt_bb_ante");
+		const d = draftFromRecord(record);
+		expect(compile(d).posts).toEqual({ kind: "usual" });
+		const bb = record.actions.find((a) => a.type === "post" && a.kind === "bb");
+		const short = compile(setSeat(d, bb?.seat ?? 0, { stack: "1000" }));
+		expect(short.base?.actions).toMatchObject([
+			{ kind: "ante", amount: 800 },
+			{ kind: "sb", amount: 400 },
+			{ kind: "bb", amount: 200 },
+		]);
+		expect(short.base && validate(short.base)).toEqual([]);
+	});
+
+	/**
+	 * The review's hand: posts `2sb1 3bb2 1extraBb2 4dead1`, then seat 4 raises
+	 * to 6, seat 1 calls 4, and the blinds fold.
+	 */
+	const odd: HandRecord = {
+		version: 2,
+		schemaVersion: 2,
+		game: "NLHE",
+		tableSize: 4,
+		sb: 1,
+		bb: 2,
+		ante: 0,
+		anteType: "none",
+		currency: "chips",
+		seats: [1, 2, 3, 4].map((seat) => ({
+			seat,
+			name: `P${seat}`,
+			stack: 200,
+		})),
+		buttonSeat: 1,
+		actions: [
+			{ seat: 2, street: "preflop", type: "post", kind: "sb", amount: 1 },
+			{ seat: 3, street: "preflop", type: "post", kind: "bb", amount: 2 },
+			{ seat: 1, street: "preflop", type: "post", kind: "extraBb", amount: 2 },
+			{ seat: 4, street: "preflop", type: "post", kind: "dead", amount: 1 },
+			{ seat: 4, street: "preflop", type: "raise", amount: 6 },
+			{ seat: 1, street: "preflop", type: "call", amount: 4 },
+			{ seat: 2, street: "preflop", type: "fold" },
+			{ seat: 3, street: "preflop", type: "fold" },
+		],
+		board: {},
+		rake: 0,
+	};
+
+	test("a dead blind and an extra blind survive a changed stack, and the call stays 4", () => {
+		expect(validate(odd)).toEqual([]);
+		const d = draftFromRecord(odd);
+		const c = compile(setSeat(d, 3, { stack: "100" }));
+		expect(c.problems).toEqual([]);
+		expect(c.record?.actions).toEqual(odd.actions);
+		expect(c.record?.seats.map((s) => s.stack)).toEqual([200, 200, 100, 200]);
+		expect(potTotal(replay(c.record as HandRecord).at(-1)?.pots ?? [])).toBe(
+			16,
+		);
+	});
+});
+
+describe("the smaller findings of the review", () => {
+	const places = (c: Compiled) =>
+		c.problems.map((p) => `${p.at.tab}:${p.at.id}`);
+
+	test("R3: a big blind ante is posted before the blinds, as both sites write it", () => {
+		const c = compile(tournamentSetup());
+		expect(c.base?.actions).toMatchObject([
+			{ seat: 3, kind: "ante", amount: 200 },
+			{ seat: 2, kind: "sb", amount: 100 },
+			{ seat: 3, kind: "bb", amount: 200 },
+		]);
+		// So the editor's posts are an imported hand's, order and all.
+		for (const file of ["mtt_bb_ante", "ends_preflop"]) {
+			const record = hand(file);
+			expect(standardPosts(record)).toEqual(
+				record.actions.filter((a) => a.type === "post"),
+			);
+			// Typing the small blind again leaves the hand and its text alone.
+			const d = draftFromRecord(record);
+			const again = setField(setField(d, "sb", ""), "sb", d.sb);
+			const saved = recordToSave(compile(again).record as HandRecord);
+			expect(saved).toEqual(record);
+			expect(saved.source?.rawText).toBe(record.source?.rawText);
+		}
+	});
+
+	test("R3, R4: the usual posts are accepted by the engine for short stacks, and never leave the hand stuck", () => {
+		const flop = ["2c", "3d", "4h"] as const;
+		let stuck = 0;
+		let checked = 0;
+		for (const size of [2, 3, 4, 6])
+			for (let button = 1; button <= size; button += size > 4 ? 2 : 1)
+				for (const anteType of ["none", "bb", "each"] as const)
+					for (const straddle of size > 2 ? ["", "200"] : [""])
+						for (let seat = 1; seat <= size; seat++)
+							for (const stack of ["30", "70", "100", "150", "250", "450"]) {
+								let d = setGame(newDraft(), "tournament");
+								d = setTableSize(d, size);
+								d = setStackUnit(d, "chips");
+								d = setField(d, "sb", "50");
+								d = setField(d, "bb", "100");
+								d = setField(d, "anteType", anteType);
+								d = setField(d, "ante", "100");
+								d = setField(d, "straddle", straddle);
+								d = setButton(d, button);
+								for (const s of d.seats)
+									d = setSeat(d, s.seat, { stack: "10000" });
+								d = setSeat(d, seat, { stack });
+								// A second short stack beside it.
+								d = setSeat(d, (seat % size) + 1, { stack: "70" });
+								const c = compile(d);
+								const name = `${size} seats, button ${button}, ${anteType}, straddle ${straddle}, seat ${seat} has ${stack}`;
+								checked++;
+								if (c.problems.length) {
+									// The one hand that can't be: nothing left to straddle with.
+									expect(places(c), name).toEqual(["setup:straddle"]);
+									expect(c.problems[0].message, name).toMatch(
+										/^Seat \d would straddle, but the ante takes its whole stack\./,
+									);
+									stuck++;
+									continue;
+								}
+								expect(validate(c.record as HandRecord), name).toEqual([]);
+								// Somebody acts, or everyone is all in and the flop can come.
+								if (c.next.kind === "act") continue;
+								expect(c.next.kind, name).toBe("deal");
+								const dealt = compile(setStreet(d, "flop", [...flop]));
+								expect(dealt.problems, name).toEqual([]);
+							}
+		expect(checked).toBeGreaterThan(1500);
+		expect(stuck).toBeGreaterThan(0);
+	});
+
+	test("R4: an ante that takes the straddler's whole stack is a problem at the straddle", () => {
+		// The review's hand: stacks 30, 70, 10,000 and 10,000, the button on
+		// seat 2, everyone antes 100, and a straddle of 200.
+		let d = setGame(newDraft(), "tournament");
+		d = setTableSize(d, 4);
+		d = setStackUnit(d, "chips");
+		d = setField(d, "sb", "50");
+		d = setField(d, "bb", "100");
+		d = setField(d, "anteType", "each");
+		d = setField(d, "ante", "100");
+		d = setField(d, "straddle", "200");
+		d = setButton(d, 2);
+		for (const [seat, stack] of [30, 70, 10000, 10000].entries())
+			d = setSeat(d, seat + 1, { stack: String(stack) });
+		const c = compile(d);
+		expect(c.problems).toEqual([
+			{
+				at: { tab: "setup", id: "straddle" },
+				message:
+					"Seat 1 would straddle, but the ante takes its whole stack. Leave the straddle empty, or give the seat more chips.",
+			},
+		]);
+		expect(c.next.kind).toBe("setup");
+		expect(c.record).toBeNull();
+		// Either way out works.
+		expect(compile(setField(d, "straddle", "")).next.kind).toBe("act");
+		expect(compile(setSeat(d, 1, { stack: "130" })).next.kind).toBe("act");
+	});
+
+	test("R5: a comma is a thousands separator only where one can stand", () => {
+		for (const money of [true, false]) {
+			expect(parseAmount("1,500", money)).toBe(money ? 150000 : 1500);
+			expect(parseAmount("12,345,678", money)).toBe(
+				money ? 1234567800 : 12345678,
+			);
+			for (const bad of [
+				"1,50",
+				"0,50",
+				"1,00",
+				"1,5000",
+				"15,00",
+				",500",
+				"1,,500",
+				"0,500",
+				"1.500,00",
+				"1,5",
+			])
+				expect(parseAmount(bad, money), bad).toBeNull();
+		}
+		expect(parseAmount("1,234.50", true)).toBe(123450);
+		expect(parseBb("1,50", 200)).toBeNull();
+		expect(parseBb("1,000", 200)).toBe(200000);
+		expect(commaProblem("1,50", true)).toMatch(
+			/^A comma only separates thousands/,
+		);
+		expect(commaProblem("1,500", true)).toBeNull();
+		expect(commaProblem("abc", true)).toBeNull();
+		// The form says why instead of reading it as 150 or as 1.50.
+		const c = compile(setField(newDraft(), "sb", "0,50"));
+		expect(c.problems).toEqual([
+			{
+				at: { tab: "setup", id: "sb" },
+				message:
+					"A comma only separates thousands, as in 1,500. Write decimals after a point, as in 1.50.",
+			},
+		]);
+		const stack = compile(setSeat(newDraft(), 2, { stack: "99,5" }));
+		expect(stack.problems[0]).toMatchObject({
+			at: { id: "seat-2-stack" },
+			message: expect.stringMatching(/^A comma only separates thousands/),
+		});
+	});
+
+	test("R6: the rake has to fit in the pot of an unfinished hand too", () => {
+		// The review's hand: a new hand with a rake of 500 and a raise to $3.
+		const d = act(setField(newDraft(), "rake", "500"), "raise", 300);
+		const c = compile(d);
+		expect(c.next.kind).toBe("act");
+		expect(c.problems).toEqual([
+			{
+				at: { tab: "setup", id: "rake" },
+				message: "The rake can't be more than the pot, which is $4.50 so far.",
+			},
+		]);
+		expect(c.record).toBeNull();
+		const fits = compile(setField(d, "rake", "4.50"));
+		expect(fits.problems).toEqual([]);
+		expect(fits.record?.rake).toBe(450);
+	});
+
+	test("R7: a note longer than the editor's limit is never cut", () => {
+		const long = "n".repeat(5000);
+		const mtt = hand("pokerstars_mtt");
+		const d = draftFromRecord({ ...mtt, notes: { 12: long } });
+		const index = Number(Object.keys(d.notes)[0]);
+		// Untouched, it is saved as it is.
+		expect(Object.values(compile(d).record?.notes ?? {})).toEqual([long]);
+		// A key that would make it longer, or leave it as long, does nothing.
+		expect(setNote(d, index, `${long}x`)).toBe(d);
+		expect(setNote(d, index, `x${long.slice(1)}`)).toBe(d);
+		// A backspace takes one character, not 4,720.
+		const shorter = setNote(d, index, long.slice(0, -1));
+		expect(shorter.notes[index]).toHaveLength(4999);
+		expect(setNote(shorter, index, "Short now.").notes[index]).toBe(
+			"Short now.",
+		);
+		// The editor's own notes stop at the limit, on a whole character.
+		const fresh = setNote(newDraft(), 0, "x".repeat(NOTE_LENGTH + 20));
+		expect(fresh.notes[0]).toHaveLength(NOTE_LENGTH);
+		const emoji = setNote(newDraft(), 0, `${"x".repeat(NOTE_LENGTH - 1)}🂡`);
+		expect(emoji.notes[0]).toBe("x".repeat(NOTE_LENGTH - 1));
+		expect(setNote(fresh, 0, "").notes).toEqual({});
 	});
 });

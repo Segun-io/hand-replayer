@@ -1,4 +1,4 @@
-import type { Card } from "@hand-replayer/engine";
+import { type Card, formatAmount } from "@hand-replayer/engine";
 import { Button } from "@hand-replayer/ui/components/button";
 import { cardText } from "@/replayer/hand-text";
 import { CardFace, field, label } from "@/replayer/ui";
@@ -17,8 +17,9 @@ import {
 	cardsInUse,
 	type Draft,
 	isMoney,
-	postsAreStandard,
 	removeSeat,
+	repost,
+	restorePosts,
 	setButton,
 	setCards,
 	setField,
@@ -28,6 +29,8 @@ import {
 	setStackUnit,
 	setTableSize,
 	setTournament,
+	stackRounded,
+	stackText,
 } from "./model";
 
 const CURRENCIES = [
@@ -84,10 +87,9 @@ export function Setup(props: {
 		value: String(s.seat),
 		label: `Seat ${s.seat} · ${s.name.trim() || "no name"}`,
 	}));
-	const customPosts =
-		draft.kept.posts !== null &&
-		compiled.base !== null &&
-		!postsAreStandard(draft.kept.posts, compiled.base);
+	const { posts } = compiled;
+	const exactly = (amount: number) =>
+		`${formatAmount(amount, { currency: cash ? draft.currency : "chips", bb: 1 })}${money ? "" : " chips"}`;
 
 	return (
 		<form
@@ -204,8 +206,76 @@ export function Setup(props: {
 				</div>
 				{money && (
 					<p className="text-[15px] leading-[1.4] text-muted-foreground">
-						Amounts are in {draft.currency}, with cents after a point: 0.50.
+						Amounts are in {draft.currency}, with cents after a point: 0.50. A
+						comma only separates thousands: 1,500.
 					</p>
+				)}
+				{(posts.kind !== "usual" || problem("posts")) && (
+					<div
+						id={placeId("posts")}
+						tabIndex={-1}
+						className="flex flex-col gap-2 outline-none"
+					>
+						{problem("posts") && (
+							<ProblemText>
+								<span className="font-bold">Blinds and antes.</span>{" "}
+								{problem("posts")}
+							</ProblemText>
+						)}
+						{posts.kind === "kept" && (
+							<>
+								<p className="text-[15px] leading-[1.4] text-muted-foreground">
+									<span className="font-bold text-foreground">
+										Blinds and antes are kept as they were posted,
+									</span>{" "}
+									which is not the usual way (a dead blind, say, or a straddle
+									from another seat). A changed stack leaves them as they are.
+									Changing the blinds, the ante, the straddle, the button or the
+									players at the table posts them the usual way, and they can be
+									put back.
+								</p>
+								{problem("posts") && (
+									<Button
+										type="button"
+										variant="outline"
+										size="touch"
+										className="self-start"
+										onClick={() => change(repost)}
+									>
+										Post them the usual way
+									</Button>
+								)}
+							</>
+						)}
+						{posts.kind === "replaced" && (
+							<>
+								<p
+									role="status"
+									className="text-[15px] leading-[1.4] text-muted-foreground"
+								>
+									<span className="font-bold text-foreground">
+										Blinds and antes are now posted the usual way,
+									</span>{" "}
+									{posts.by.length
+										? `because ${list(posts.by)} changed.`
+										: "as you asked."}{" "}
+									This hand had them posted another way (a dead blind, say, or a
+									straddle from another seat).
+									{posts.by.length > 0 &&
+										` Putting them back also puts ${list(posts.by)} back.`}
+								</p>
+								<Button
+									type="button"
+									variant="outline"
+									size="touch"
+									className="self-start"
+									onClick={() => change(restorePosts)}
+								>
+									Put them back as they were
+								</Button>
+							</>
+						)}
+					</div>
 				)}
 			</Section>
 
@@ -304,30 +374,10 @@ export function Setup(props: {
 						{ value: "bb", label: "Big blinds" },
 					]}
 				/>
-				{(customPosts || problem("posts")) && (
-					<div
-						id={placeId("posts")}
-						tabIndex={-1}
-						className="flex flex-col gap-2 outline-none"
-					>
-						{problem("posts") && (
-							<ProblemText>
-								<span className="font-bold">Blinds and antes.</span>{" "}
-								{problem("posts")}
-							</ProblemText>
-						)}
-						{customPosts && (
-							<p className="text-[15px] leading-[1.4] text-muted-foreground">
-								<span className="font-bold text-foreground">
-									Blinds and antes are kept as they were posted,
-								</span>{" "}
-								which is not the usual way (a dead blind, say, or a straddle
-								from another seat). Changing the blinds, the ante, the straddle,
-								the button, a stack or the seats posts them again the usual way.
-							</p>
-						)}
-					</div>
-				)}
+				<p className="text-[15px] leading-[1.4] text-muted-foreground">
+					Switching changes no stack. One typed in big blinds follows the big
+					blind.
+				</p>
 
 				<div>
 					<div
@@ -370,6 +420,9 @@ export function Setup(props: {
 								const problems = ["name", "stack", "cards"]
 									.map((part) => problem(`seat-${number}-${part}`))
 									.filter(Boolean);
+								// The stack itself, when the field's big blinds are rounded.
+								const exact = stackRounded(draft, seat);
+								const exactId = `${placeId(`seat-${number}-stack`)}-exact`;
 								return (
 									<li
 										key={number}
@@ -421,9 +474,10 @@ export function Setup(props: {
 											aria-invalid={
 												problem(`seat-${number}-stack`) ? true : undefined
 											}
+											aria-describedby={exact === null ? undefined : exactId}
 											placeholder="Stack"
 											className={`${field} col-start-2 row-start-2 h-11 min-w-0 px-3 text-sm font-semibold tabular-nums aria-invalid:border-2 aria-invalid:border-destructive sm:col-start-auto sm:row-start-auto`}
-											value={seat.stack}
+											value={stackText(draft, seat)}
 											onChange={(event) =>
 												change((d) =>
 													setSeat(d, number, { stack: event.target.value }),
@@ -480,6 +534,15 @@ export function Setup(props: {
 												<path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
 											</svg>
 										</Button>
+										{exact !== null && (
+											<p
+												id={exactId}
+												data-exact
+												className="col-span-full text-[15px] leading-[1.4] text-muted-foreground tabular-nums"
+											>
+												Exactly {exactly(exact)}.
+											</p>
+										)}
 										{problems.length > 0 && (
 											<div className="col-span-full">
 												<ProblemText>{problems.join(" ")}</ProblemText>
@@ -504,6 +567,12 @@ export function Setup(props: {
 		</form>
 	);
 }
+
+/** A list in words: "the big blind", "the ante and the button". */
+const list = (items: readonly string[]) =>
+	items.length < 2
+		? (items[0] ?? "")
+		: `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 
 /** A card that isn't set: the outline of a small card face. */
 export function EmptyCard() {

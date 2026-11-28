@@ -8,11 +8,23 @@ import { useEditToken } from "@/replayer/saved-hands";
 import { Message, newer } from "@/replayer/saved-view";
 import { TopBar } from "@/replayer/ui";
 import { draftFromRecord } from "./model";
-import { EditorPage } from "./page";
+import { EditorPage, type Elsewhere } from "./page";
+
+/** The hand as the editor opened it, with this browser's token for it. */
+interface Opened {
+	record: HandRecord;
+	editToken: string;
+	updatedAt: number;
+}
 
 /**
  * The editor on a saved hand, at `/h/<id>/edit`. Only the browser that saved
  * the hand holds its edit token, so only there can it be edited.
+ *
+ * Once the editor is open it stays open, whatever the server says about the
+ * hand afterwards: what is being edited is only on this page. If the hand is
+ * deleted or saved again somewhere else meanwhile, the editor says so and
+ * offers to save the work as a new hand.
  */
 export function EditSavedHand({ publicId }: { publicId: string }) {
 	const hand = useQuery(convexQuery(api.hands.get, { publicId }));
@@ -21,8 +33,29 @@ export function EditSavedHand({ publicId }: { publicId: string }) {
 	const [alive, setAlive] = useState(false);
 	useEffect(() => setAlive(true), []);
 	const record = hand.data?.record as HandRecord | undefined;
+	const updatedAt = hand.data?.updatedAt;
+	const [opened, setOpened] = useState<Opened | null>(null);
+	const openable =
+		alive && record && !newer(record) && editToken && updatedAt !== undefined
+			? { record, editToken, updatedAt }
+			: null;
+	useEffect(() => {
+		if (openable) setOpened((was) => was ?? openable);
+	});
 
-	if (hand.isPending || !alive) return <Message title="Loading the hand…" />;
+	if (opened) {
+		// `null` is the server saying there is no such hand; while the answer
+		// is on its way, or the connection is down, nothing is known.
+		const elsewhere: Elsewhere | null =
+			hand.data === null
+				? "deleted"
+				: updatedAt !== undefined && updatedAt !== opened.updatedAt
+					? "changed"
+					: null;
+		return <Loaded opened={opened} publicId={publicId} elsewhere={elsewhere} />;
+	}
+	if (hand.isPending || !alive || openable)
+		return <Message title="Loading the hand…" />;
 	if (hand.isError)
 		return (
 			<Message
@@ -45,8 +78,7 @@ export function EditSavedHand({ publicId }: { publicId: string }) {
 				text="This hand was saved with a newer version of the replayer. Reload the page to edit it."
 			/>
 		);
-	if (!editToken) return <NotHere publicId={publicId} />;
-	return <Loaded record={record} publicId={publicId} editToken={editToken} />;
+	return <NotHere publicId={publicId} />;
 }
 
 /**
@@ -54,16 +86,18 @@ export function EditSavedHand({ publicId }: { publicId: string }) {
  * the server sends later doesn't replace what is being edited.
  */
 function Loaded(props: {
-	record: HandRecord;
+	opened: Opened;
 	publicId: string;
-	editToken: string;
+	elsewhere: Elsewhere | null;
 }) {
-	const [initial] = useState(() => draftFromRecord(props.record));
+	const [initial] = useState(() => draftFromRecord(props.opened.record));
 	const [saved] = useState(() => ({
 		publicId: props.publicId,
-		editToken: props.editToken,
+		editToken: props.opened.editToken,
 	}));
-	return <EditorPage initial={initial} saved={saved} />;
+	return (
+		<EditorPage initial={initial} saved={saved} elsewhere={props.elsewhere} />
+	);
 }
 
 function NotHere({ publicId }: { publicId: string }) {

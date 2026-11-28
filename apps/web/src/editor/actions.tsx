@@ -1,4 +1,9 @@
-import type { Card, LegalAction, State } from "@hand-replayer/engine";
+import {
+	type Card,
+	formatAmount,
+	type LegalAction,
+	type State,
+} from "@hand-replayer/engine";
 import type { Timeline } from "@hand-replayer/table";
 import { Button } from "@hand-replayer/ui/components/button";
 import {
@@ -26,6 +31,7 @@ import {
 	type Compiled,
 	cardsInUse,
 	clamp,
+	commaProblem,
 	type DealtStreet,
 	type Draft,
 	isMoney,
@@ -34,10 +40,12 @@ import {
 	NOTE_LENGTH,
 	type PlayAction,
 	parseAmount,
-	parseBb,
 	percentOfPot,
 	potSized,
 	potTotal,
+	type Read,
+	readBb,
+	readPercent,
 	removeFrom,
 	removeStreet,
 	setAmount,
@@ -322,6 +330,8 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 		sized ? amountText(action.amount, money) : "",
 	);
 	const note = draft.notes[index] ?? "";
+	// Only another program writes a note longer than the editor's own.
+	const tooLong = note.length > NOTE_LENGTH;
 	// What the engine allows where this action is made.
 	const legal = useMemo(() => {
 		if (!sized || !compiled.shown) return undefined;
@@ -359,6 +369,7 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 					id={noteId}
 					rows={3}
 					maxLength={NOTE_LENGTH}
+					aria-describedby={tooLong ? `${noteId}-long` : undefined}
 					placeholder="What to notice about this action"
 					className={`${field} w-full resize-y px-3 py-2 text-[15px] leading-[1.4] placeholder:text-muted-foreground`}
 					value={note}
@@ -366,6 +377,17 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 						change((d) => setNote(d, index, event.target.value))
 					}
 				/>
+				{tooLong && (
+					<p
+						id={`${noteId}-long`}
+						className="text-[15px] leading-[1.4] text-muted-foreground"
+					>
+						<span className="font-bold text-foreground">
+							This note is longer than the editor's {NOTE_LENGTH} characters.
+						</span>{" "}
+						It is kept whole as it is. A change here can only make it shorter.
+					</p>
+				)}
 			</div>
 
 			{sized && (
@@ -408,7 +430,8 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 							</p>
 						) : (
 							<ProblemText id={`${amountId}-range`}>
-								Enter an amount from {amount(legal.min)} to {amount(legal.max)}.
+								{(typed === null && commaProblem(text, money)) ||
+									`Enter an amount from ${amount(legal.min)} to ${amount(legal.max)}.`}
 							</ProblemText>
 						))}
 				</form>
@@ -732,21 +755,35 @@ function Act(
 			: as === "bb"
 				? bbText(chips, bb)
 				: String(Math.round((percentOfPot(state, chips) ?? 0) * 10) / 10);
-	const read = (text: string, as: BetUnit): number | null => {
-		if (as === "chips") return parseAmount(text, money);
-		if (as === "bb") return parseBb(text, bb);
-		const t = text.trim();
-		return /^\d*\.?\d*$/.test(t) && /\d/.test(t)
-			? potSized(state, Number(t))
-			: null;
+	// Big blinds and percent are rounded to a whole chip here, as they are
+	// typed, and the form says what they came to.
+	const read = (text: string, as: BetUnit): Read | null => {
+		if (as === "bb") return readBb(text, bb);
+		if (as === "pct") return readPercent(text, state);
+		const n = parseAmount(text, money);
+		return n === null ? null : { amount: n, exact: true };
 	};
-	// The amount as typed, and what it comes to. A quick size sets both, so
-	// that rounding the text never moves the amount off what was picked.
-	const [typed, setTyped] = useState(() => ({
-		text: size ? textFor(size.min, unit) : "",
-		chips: size ? size.min : (null as number | null),
-	}));
+	// The amount as typed, and what it comes to. A quick size or another unit
+	// sets both, and the field then stands for that amount (`shows`): its text
+	// may be rounded, and typing the same text again is still that amount.
+	const showing = (amount: number, as: BetUnit) => {
+		const shows = { text: textFor(amount, as), chips: amount };
+		return { ...shows, shows };
+	};
+	const [typed, setTyped] = useState<{
+		text: string;
+		chips: number | null;
+		shows: { text: string; chips: number } | null;
+	}>(() => (size ? showing(size.min, unit) : NOTHING_TYPED));
 	const chips = typed.chips;
+	const asTyped = read(typed.text, unit);
+	// What the amount is, when the field's number is not exactly it.
+	const exactly =
+		chips !== null &&
+		unit !== "chips" &&
+		!(asTyped?.exact && asTyped.amount === chips)
+			? formatAmount(chips, props.compiled.base ?? { currency: "chips", bb })
+			: null;
 	const allowed =
 		!!size && chips !== null && chips >= size.min && chips <= size.max;
 	const raising = size?.type === "raise";
@@ -792,8 +829,7 @@ function Act(
 
 	const quick = (target: number) => {
 		if (!size) return;
-		const to = clamp(target, size.min, size.max);
-		setTyped({ text: textFor(to, unit), chips: to });
+		setTyped(showing(clamp(target, size.min, size.max), unit));
 	};
 	const percent = chips === null ? null : percentOfPot(state, chips);
 	const toCall = call?.min ?? 0;
@@ -840,12 +876,17 @@ function Act(
 								aria-describedby={`${sizeId}-range`}
 								className={`${field} h-11 w-full min-w-0 px-3 text-sm font-semibold tabular-nums aria-invalid:border-2 aria-invalid:border-destructive`}
 								value={typed.text}
-								onChange={(event) =>
-									setTyped({
-										text: event.target.value,
-										chips: read(event.target.value, unit),
-									})
-								}
+								onChange={(event) => {
+									const text = event.target.value;
+									setTyped(({ shows }) => ({
+										text,
+										chips:
+											shows?.text === text
+												? shows.chips
+												: (read(text, unit)?.amount ?? null),
+										shows,
+									}));
+								}}
 							/>
 						</div>
 						<Segmented
@@ -855,8 +896,8 @@ function Act(
 							value={unit}
 							onValue={(next) => {
 								props.onUnit(next);
-								if (chips !== null)
-									setTyped({ text: textFor(chips, next), chips });
+								if (chips !== null) setTyped(showing(chips, next));
+								else setTyped((was) => ({ ...was, shows: null }));
 							}}
 							options={[
 								{
@@ -896,11 +937,17 @@ function Act(
 					</fieldset>
 					{allowed || chips === null ? (
 						chips === null ? (
-							<ProblemText id={`${sizeId}-range`}>Enter an amount.</ProblemText>
+							<ProblemText id={`${sizeId}-range`}>
+								{commaProblem(typed.text, money || unit !== "chips") ??
+									"Enter an amount."}
+							</ProblemText>
 						) : (
 							<p id={`${sizeId}-range`} className={`${label} tabular-nums`}>
 								Min {amount(size.min)} · Max {amount(size.max)}
 								{percent !== null && ` · ${Math.round(percent)}% of the pot`}
+								{exactly !== null && (
+									<span data-exact> · Exactly {exactly}</span>
+								)}
 							</p>
 						)
 					) : (
@@ -908,6 +955,7 @@ function Act(
 							{chips < size.min
 								? `The minimum ${raising ? "raise is to" : "bet is"} ${amount(size.min)}.`
 								: `The most this player can put in is ${amount(size.max)}.`}
+							{exactly !== null && ` This comes to ${exactly}.`}
 						</ProblemText>
 					)}
 					{/* Enter in the amount field makes the bet. */}
@@ -949,6 +997,8 @@ function Act(
 		</>
 	);
 }
+
+const NOTHING_TYPED = { text: "", chips: null, shows: null };
 
 function ActionButton(props: {
 	verb: string;

@@ -28,6 +28,12 @@ import {
  * from the table's timeline. The one thing the editor writes itself is the
  * forced posts of a hand built from nothing (`standardPosts`), and the engine
  * checks those like any others.
+ *
+ * Two rules hold for every change. A unit is only a way to show or to type a
+ * number: an amount is held exactly, and what is typed in big blinds or in
+ * percent of the pot is rounded to a whole chip where it is typed, in sight.
+ * And an edit changes only what was edited: a loaded hand's forced posts and
+ * its stacks stay as they were until the user changes them.
  */
 
 export type PostAction = Extract<Action, { type: "post" }>;
@@ -36,20 +42,58 @@ export type ShowdownEntry = NonNullable<HandRecord["showdown"]>[number];
 export type DealtStreet = Exclude<Street, "preflop">;
 
 export const STREETS: readonly Street[] = ["preflop", "flop", "turn", "river"];
-/** The longest note on an action. */
+/** The longest note the editor lets an action have. */
 export const NOTE_LENGTH = 280;
 
-export interface SeatDraft {
+/** Chips (or the currency), or big blinds. */
+export type StackUnit = "chips" | "bb";
+
+/** A stack as it was typed, and the unit it was typed in. */
+export interface HeldStack {
+	/** As typed. */
+	stack: string;
+	/**
+	 * The unit `stack` was typed in. The stack is held in it exactly: 12,345
+	 * chips stay 12,345 chips while they are shown as 20.58 big blinds, and
+	 * 100 big blinds stay 100 big blinds when the big blind changes. Only
+	 * typing in the field changes it; the unit the form shows stacks in
+	 * (`Draft.stackUnit`) never does.
+	 */
+	stackIn: StackUnit;
+}
+
+export interface SeatDraft extends HeldStack {
 	seat: number;
 	name: string;
-	/** As typed, in `stackUnit`. */
-	stack: string;
+	/**
+	 * What the stack was before typing began in the other unit. A field that
+	 * shows 20.58 for 12,345 chips stands for 12,345: typing 20.58 into it
+	 * again gives the 12,345 back, not 20.58 big blinds.
+	 */
+	stackWas?: HeldStack;
 	cards: readonly [Card, Card] | null;
+}
+
+/** The setup a record's forced posts were made for. */
+export interface PostSetup {
+	sb: number;
+	bb: number;
+	/** 0 with no ante. */
+	ante: number;
+	anteType: HandRecord["anteType"];
+	straddle: number | undefined;
+	buttonSeat: number;
+	/** The seats with a player, in seat order. */
+	seats: readonly number[];
+	tableSize: number;
+	/** Whether the posts are the ones the editor would make for it. */
+	usual: boolean;
 }
 
 /**
  * A hand as the form holds it. Amounts of the setup are the text in their
- * fields, so a half-typed number is a state the draft can be in. Actions are
+ * fields, so a half-typed number is a state the draft can be in. Each is in
+ * chips or the currency, except a stack, which says its own unit. Actions are
  * the engine's own, without the forced posts, which `compile` puts in front.
  */
 export interface Draft {
@@ -73,7 +117,8 @@ export interface Draft {
 		playersLeft: string;
 		payouts: string;
 	};
-	stackUnit: "chips" | "bb";
+	/** The unit the form shows stacks in, and reads a typed stack in. */
+	stackUnit: StackUnit;
 	/** The seats with a player, in seat order. */
 	seats: readonly SeatDraft[];
 	buttonSeat: number;
@@ -86,10 +131,19 @@ export interface Draft {
 	/** What a loaded record had that the form doesn't edit. */
 	kept: {
 		/**
-		 * The forced posts as the record had them, kept until the setup changes
-		 * in a way that posts them again.
+		 * The forced posts as the record had them. They are never dropped: the
+		 * hand has them whenever the setup is the one they were made for
+		 * (`postsFor`), so changing a blind and changing it back changes
+		 * nothing. See `compile`.
 		 */
 		posts: readonly PostAction[] | null;
+		postsFor?: PostSetup;
+		/** The user asked for the usual posts in place of the record's own. */
+		usualPosts?: true;
+		/** Players taken from their seats, so that they can be put back. */
+		unseated?: Readonly<Record<number, SeatDraft>>;
+		/** The hero, when the hero's seat was emptied. */
+		unseatedHero?: number;
 		secondBoard?: Board;
 		deductions?: HandRecord["deductions"];
 		tableName?: string;
@@ -119,6 +173,18 @@ export type Next =
 	/** One player is left: the hand is over without a showdown. */
 	| { kind: "over" };
 
+/** How the forced posts in front of the hand were made. */
+export type PostsState =
+	/** By the editor: the usual blinds and antes. */
+	| { kind: "usual" }
+	/** The record's own, which are not the usual ones. */
+	| { kind: "kept" }
+	/**
+	 * The usual ones, in place of the record's own. `by` names what changed in
+	 * the setup since they were posted; it is empty when the user asked.
+	 */
+	| { kind: "replaced"; by: string[] };
+
 export interface Compiled {
 	/** The setup with its forced posts and nothing played; null with a setup problem. */
 	base: HandRecord | null;
@@ -130,6 +196,7 @@ export interface Compiled {
 	problems: Problem[];
 	/** How many forced posts are in front of the draft's actions in the record. */
 	postCount: number;
+	posts: PostsState;
 	/** How many of the draft's actions are in `shown`. */
 	applied: number;
 	next: Next;
@@ -141,15 +208,47 @@ export interface Compiled {
 // decimals; chips are whole numbers.
 
 export const isMoney = (currency: string) => currency.toLowerCase() !== "chips";
+const moneyOf = (draft: Pick<Draft, "game" | "currency">) =>
+	draft.game === "cash" && isMoney(draft.currency);
+
+/**
+ * The digits of a number as typed. A comma is read only as a thousands
+ * separator, so it has to stand before groups of three digits (`1,500`,
+ * `12,345.50`). Any other comma, as in `1,50`, makes the text no number at
+ * all: read as a separator it would be a hundred times what a decimal comma
+ * means.
+ */
+function digits(
+	text: string,
+): { whole: string; decimals: string; point: boolean } | null {
+	const m = /^([1-9]\d{0,2}(?:,\d{3})+|\d*)(\.(\d*))?$/.exec(text.trim());
+	if (!m || !/\d/.test(m[0])) return null;
+	return {
+		whole: m[1].replaceAll(",", ""),
+		decimals: m[3] ?? "",
+		point: m[2] !== undefined,
+	};
+}
+
+/**
+ * What to say when a text isn't an amount because of where its comma is, or
+ * null when a comma isn't the reason.
+ */
+export function commaProblem(text: string, decimals: boolean): string | null {
+	if (!text.includes(",") || digits(text) || !/^[\d.,\s]+$/.test(text))
+		return null;
+	return decimals
+		? "A comma only separates thousands, as in 1,500. Write decimals after a point, as in 1.50."
+		: "A comma only separates thousands, as in 1,500.";
+}
 
 /** Reads an amount as typed, in minor units, or null when it isn't one. */
 export function parseAmount(text: string, money: boolean): number | null {
-	const t = text.trim().replaceAll(",", "");
-	const m = (money ? /^(\d*)(?:\.(\d{0,2}))?$/ : /^(\d+)$/).exec(t);
-	if (!m || !/\d/.test(t)) return null;
+	const d = digits(text);
+	if (!d || (money ? d.decimals.length > 2 : d.point)) return null;
 	const n = money
-		? Number(m[1] || 0) * 100 + Number((m[2] ?? "").padEnd(2, "0"))
-		: Number(m[1]);
+		? Number(d.whole || 0) * 100 + Number(d.decimals.padEnd(2, "0"))
+		: Number(d.whole);
 	return Number.isSafeInteger(n) ? n : null;
 }
 
@@ -160,15 +259,48 @@ export function amountText(n: number, money: boolean): string {
 	return `${Math.floor(n / 100)}${cents ? `.${String(cents).padStart(2, "0")}` : ""}`;
 }
 
-/** Reads a number of big blinds as typed, in minor units, or null. */
-export function parseBb(text: string, bb: number): number | null {
-	const t = text.trim().replaceAll(",", "");
-	if (!/^\d*\.?\d*$/.test(t) || !/\d/.test(t)) return null;
-	const n = Math.round(Number(t) * bb);
-	return Number.isSafeInteger(n) ? n : null;
+/** An amount read from a number in another unit. */
+export interface Read {
+	/** In minor units, rounded to the nearest one. */
+	amount: number;
+	/** Whether what was typed is that amount exactly, with no rounding. */
+	exact: boolean;
 }
 
-/** An amount as a number of big blinds, to two decimals: `100`, `12.5`. */
+/** The typed number times `by` over `per`, worked out in whole numbers. */
+function scaled(
+	d: { whole: string; decimals: string },
+	by: number,
+	per = 1n,
+): Read | null {
+	if (!Number.isSafeInteger(by) || by < 0) return null;
+	const scale = 10n ** BigInt(d.decimals.length) * per;
+	const product = BigInt(`${d.whole}${d.decimals}` || "0") * BigInt(by);
+	// Half a minor unit rounds up.
+	const amount = Number((product * 2n + scale) / (scale * 2n));
+	return Number.isSafeInteger(amount)
+		? { amount, exact: product % scale === 0n }
+		: null;
+}
+
+/**
+ * Reads a number of big blinds as typed. It is rounded to a whole minor unit
+ * here, where it is typed, and `exact` says whether it had to be, so that the
+ * form can show the amount it came to.
+ */
+export function readBb(text: string, bb: number): Read | null {
+	const d = digits(text);
+	return d ? scaled(d, bb) : null;
+}
+
+/** Reads a number of big blinds as typed, in minor units, or null. */
+export const parseBb = (text: string, bb: number): number | null =>
+	readBb(text, bb)?.amount ?? null;
+
+/**
+ * An amount as a number of big blinds, to two decimals: `100`, `12.5`. This
+ * is for showing: 12,345 at 600 is `20.58`, which read back is 12,348.
+ */
 export const bbText = (n: number, bb: number) =>
 	String(Math.round((n / bb) * 100) / 100);
 
@@ -184,19 +316,34 @@ function clockwise(seats: readonly number[], after: number): number[] {
 	];
 }
 
+type PostFields = Pick<
+	HandRecord,
+	"seats" | "buttonSeat" | "sb" | "bb" | "ante" | "anteType" | "straddle"
+>;
+
+/** Who posts what in a hand built in the editor. */
+function blindSeats(r: Pick<HandRecord, "seats" | "buttonSeat">) {
+	const order = clockwise(
+		r.seats.map((s) => s.seat),
+		r.buttonSeat,
+	);
+	const headsUp = order.length === 2;
+	const sb = headsUp ? r.buttonSeat : order[0];
+	const bb = headsUp ? order[0] : order[1];
+	return { sb, bb, straddle: headsUp ? null : clockwise(order, bb)[0] };
+}
+
 /**
- * The forced posts of a hand built in the editor: every ante, the small and
- * big blind on the two seats after the button (the button and the other seat
- * heads-up), a big blind ante after the blind, and a straddle from the seat
- * after the big blind. A short stack posts what it has. The engine checks
- * them: a hand they don't fit shows the engine's reason in the setup.
+ * The forced posts of a hand built in the editor, in the order PokerStars and
+ * GGPoker write them, which is the order both importers keep: the antes (each
+ * player's in seat order, or the big blind's ante), then the small and big
+ * blind on the two seats after the button (the button and the other seat
+ * heads-up), then a straddle from the seat after the big blind. A short stack
+ * posts what it has, in that order, so a short big blind pays the ante first.
+ * The engine checks them: a hand they don't fit shows the engine's reason in
+ * the setup.
  */
-export function standardPosts(
-	r: Pick<
-		HandRecord,
-		"seats" | "buttonSeat" | "sb" | "bb" | "ante" | "anteType" | "straddle"
-	>,
-): PostAction[] {
+export function standardPosts(r: PostFields): PostAction[] {
 	const left = new Map(r.seats.map((s) => [s.seat, s.stack]));
 	const posts: PostAction[] = [];
 	const post = (seat: number, kind: PostAction["kind"], owed: number) => {
@@ -205,35 +352,29 @@ export function standardPosts(
 		left.set(seat, (left.get(seat) ?? 0) - amount);
 		posts.push({ seat, street: "preflop", type: "post", kind, amount });
 	};
-	const order = clockwise([...left.keys()], r.buttonSeat);
-	const headsUp = order.length === 2;
-	const sbSeat = headsUp ? r.buttonSeat : order[0];
-	const bbSeat = headsUp ? order[0] : order[1];
+	const seats = blindSeats(r);
 	if (r.anteType === "each")
 		for (const seat of [...left.keys()].sort((a, b) => a - b))
 			post(seat, "ante", r.ante);
-	post(sbSeat, "sb", r.sb);
-	post(bbSeat, "bb", r.bb);
-	if (r.anteType === "bb") post(bbSeat, "ante", r.ante);
-	if (r.straddle !== undefined && !headsUp)
-		post(clockwise(order, bbSeat)[0], "straddle", r.straddle);
+	if (r.anteType === "bb") post(seats.bb, "ante", r.ante);
+	post(seats.sb, "sb", r.sb);
+	post(seats.bb, "bb", r.bb);
+	if (r.straddle !== undefined && seats.straddle !== null)
+		post(seats.straddle, "straddle", r.straddle);
 	return posts;
 }
 
 const sameAction = (a: Action, b: Action) =>
 	JSON.stringify(a) === JSON.stringify(b);
 
+const samePosts = (a: readonly PostAction[], b: readonly PostAction[]) =>
+	a.length === b.length && b.every((s) => a.some((p) => sameAction(p, s)));
+
 /** Whether the posts a record has are the standard ones, in any order. */
-export function postsAreStandard(
+const postsAreStandard = (
 	posts: readonly PostAction[],
-	record: HandRecord,
-): boolean {
-	const standard = standardPosts(record);
-	return (
-		posts.length === standard.length &&
-		standard.every((s) => posts.some((p) => sameAction(p, s)))
-	);
-}
+	record: PostFields,
+): boolean => samePosts(posts, standardPosts(record));
 
 /** A new hand: a six-handed cash game that is valid as it stands. */
 export function newDraft(): Draft {
@@ -260,6 +401,7 @@ export function newDraft(): Draft {
 			seat,
 			name: `Player ${seat}`,
 			stack: "100",
+			stackIn: "bb",
 			cards: null,
 		})),
 		buttonSeat: 1,
@@ -315,6 +457,7 @@ export function draftFromRecord(record: HandRecord): Draft {
 				seat: s.seat,
 				name: s.name,
 				stack: text(s.stack),
+				stackIn: "chips",
 				cards: s.cards ?? shown(s.seat) ?? null,
 			})),
 		buttonSeat: record.buttonSeat,
@@ -323,7 +466,7 @@ export function draftFromRecord(record: HandRecord): Draft {
 		board: record.board,
 		showdown: record.showdown ?? [],
 		// A note on a forced post, which only another program can have made,
-		// gets an index below zero and stays while the posts do.
+		// gets an index below zero and is in the hand while those posts are.
 		notes: Object.fromEntries(
 			Object.entries(record.notes ?? {}).map(
 				([k, v]) => [Number(k) - posts.length, v] as const,
@@ -331,6 +474,17 @@ export function draftFromRecord(record: HandRecord): Draft {
 		),
 		kept: {
 			posts,
+			postsFor: {
+				sb: record.sb,
+				bb: record.bb,
+				ante: record.anteType === "none" ? 0 : record.ante,
+				anteType: record.anteType,
+				straddle: record.straddle,
+				buttonSeat: record.buttonSeat,
+				seats: record.seats.map((s) => s.seat).sort((a, b) => a - b),
+				tableSize: record.tableSize,
+				usual: postsAreStandard(posts, record),
+			},
 			secondBoard: record.secondBoard,
 			deductions: record.deductions,
 			tableName: record.tableName,
@@ -428,6 +582,113 @@ const actionIndex = (path: string) => {
 	return m ? Number(m[1]) : null;
 };
 
+// Stacks. A stack is held in the unit it was typed in, and shown in the unit
+// the form shows stacks in.
+
+/** A held stack in minor units, or null when it isn't an amount. */
+function stackAmount(
+	held: HeldStack,
+	bb: number | null,
+	money: boolean,
+): number | null {
+	if (held.stackIn === "chips") return parseAmount(held.stack, money);
+	return bb ? parseBb(held.stack, bb) : null;
+}
+
+/** A held stack as text in `unit`, or null when it can't be worked out. */
+function stackIn(draft: Draft, held: HeldStack, unit: StackUnit) {
+	if (held.stackIn === unit) return held.stack;
+	const money = moneyOf(draft);
+	const bb = parseAmount(draft.bb, money);
+	const amount = stackAmount(held, bb, money);
+	if (!bb || amount === null) return null;
+	return unit === "bb" ? bbText(amount, bb) : amountText(amount, money);
+}
+
+/**
+ * What a seat's stack field shows: the stack in the unit the form shows
+ * stacks in. Showing changes nothing: 12,345 chips shown as `20.58` are still
+ * 12,345 chips.
+ */
+export const stackText = (draft: Draft, seat: SeatDraft): string =>
+	stackIn(draft, seat, draft.stackUnit) ?? seat.stack;
+
+/**
+ * The seat's stack in minor units, when its field doesn't say it exactly:
+ * the field is in big blinds and either shows a rounded number (`20.58` for
+ * 12,345 at 600) or holds one that isn't a whole number of chips (`20.581`,
+ * which is rounded to 12,349). Null when the field is exact, so the form
+ * shows the exact stack only where there is something to say.
+ */
+export function stackRounded(draft: Draft, seat: SeatDraft): number | null {
+	if (draft.stackUnit !== "bb") return null;
+	const money = moneyOf(draft);
+	const bb = parseAmount(draft.bb, money);
+	const amount = stackAmount(seat, bb, money);
+	if (!bb || amount === null) return null;
+	const read = readBb(stackText(draft, seat), bb);
+	return read?.exact && read.amount === amount ? null : amount;
+}
+
+// The forced posts. A hand built here has the usual ones (`standardPosts`).
+// A loaded hand has its own, which stay for as long as the setup they were
+// made for does.
+
+const sameSeats = (a: readonly number[], b: readonly number[]) =>
+	a.length === b.length && a.every((n, i) => n === b[i]);
+
+/** What differs in the setup from the one the record's posts were made for, in words. */
+function postChanges(draft: Draft): string[] {
+	const made = draft.kept.postsFor;
+	if (!made) return [];
+	const money = moneyOf(draft);
+	const amount = (text: string) => parseAmount(text, money);
+	const ante = draft.anteType === "none" ? 0 : amount(draft.ante);
+	const straddle = draft.straddle.trim() ? amount(draft.straddle) : undefined;
+	const seats = draft.seats.map((s) => s.seat);
+	return [
+		...(amount(draft.sb) === made.sb ? [] : ["the small blind"]),
+		...(amount(draft.bb) === made.bb ? [] : ["the big blind"]),
+		...(draft.anteType === made.anteType && ante === made.ante
+			? []
+			: ["the ante"]),
+		...(straddle === made.straddle ? [] : ["the straddle"]),
+		...(draft.buttonSeat === made.buttonSeat ? [] : ["the button"]),
+		...(sameSeats(seats, made.seats) ? [] : ["the players at the table"]),
+	];
+}
+
+/** How the draft's forced posts are made (see `PostsState`). */
+function postsState(draft: Draft): PostsState {
+	const { posts, postsFor, usualPosts } = draft.kept;
+	if (!posts || !postsFor || postsFor.usual) return { kind: "usual" };
+	if (usualPosts) return { kind: "replaced", by: [] };
+	const by = postChanges(draft);
+	return by.length ? { kind: "replaced", by } : { kind: "kept" };
+}
+
+/**
+ * The forced posts of the draft's hand. The record's own are used whenever
+ * the setup is the one they were made for. When they are the usual posts,
+ * they follow a changed stack as the usual posts do; when they are not (a
+ * dead blind, a straddle from another seat), they stay as they are and the
+ * engine says if a changed stack no longer fits them.
+ */
+function postsOf(
+	draft: Draft,
+	setup: HandRecord,
+	state: PostsState,
+): readonly PostAction[] {
+	const { posts, postsFor } = draft.kept;
+	if (!posts || !postsFor || state.kind === "replaced")
+		return standardPosts(setup);
+	if (state.kind === "kept") return posts;
+	if (postChanges(draft).length) return standardPosts(setup);
+	const standard = standardPosts(setup);
+	// The same posts: the record's order, which its fingerprint covers.
+	return samePosts(posts, standard) ? posts : standard;
+}
+
 /**
  * Turns the draft into a record and asks the engine about it.
  *
@@ -440,10 +701,14 @@ export function compile(draft: Draft): Compiled {
 	const problems: Problem[] = [];
 	const setup = (id: string, message: string) =>
 		problems.push(at("setup", id, message));
-	const money = draft.game === "cash" && isMoney(draft.currency);
+	const money = moneyOf(draft);
 	const currency = draft.game === "cash" ? draft.currency : "chips";
 	const amount = (text: string) => parseAmount(text, money);
+	/** What to say about a field that isn't an amount. */
+	const enter = (text: string, otherwise: string, decimals = money) =>
+		commaProblem(text, decimals) ?? otherwise;
 	const seatNumbers = draft.seats.map((s) => s.seat);
+	const postsHow = postsState(draft);
 	const minimal = {
 		seats: draft.seats.map((s) => ({ seat: s.seat, name: s.name, stack: 1 })),
 		buttonSeat: draft.buttonSeat,
@@ -456,6 +721,7 @@ export function compile(draft: Draft): Compiled {
 		timeline: null,
 		problems,
 		postCount: 0,
+		posts: postsHow,
 		applied: 0,
 		next: { kind: "setup" },
 		positions: positionNames(minimal),
@@ -464,24 +730,30 @@ export function compile(draft: Draft): Compiled {
 	// The setup's fields, as numbers.
 	const sb = amount(draft.sb);
 	const bb = amount(draft.bb);
-	if (!sb) setup("sb", "Enter the small blind.");
-	if (!bb) setup("bb", "Enter the big blind.");
+	if (!sb) setup("sb", enter(draft.sb, "Enter the small blind."));
+	if (!bb) setup("bb", enter(draft.bb, "Enter the big blind."));
 	let ante = 0;
 	if (draft.anteType !== "none") {
 		ante = amount(draft.ante) ?? 0;
-		if (!ante) setup("ante", "Enter the ante, or choose no ante.");
+		if (!ante)
+			setup("ante", enter(draft.ante, "Enter the ante, or choose no ante."));
 	}
 	let straddle: number | undefined;
 	if (draft.straddle.trim()) {
 		straddle = amount(draft.straddle) ?? undefined;
-		if (!straddle) setup("straddle", "Enter the straddle, or leave it empty.");
+		if (!straddle)
+			setup(
+				"straddle",
+				enter(draft.straddle, "Enter the straddle, or leave it empty."),
+			);
 		else if (draft.seats.length === 2)
 			setup("straddle", "There is no straddle heads-up.");
 	}
 	let rake = 0;
 	if (draft.game === "cash" && draft.rake.trim()) {
 		const n = amount(draft.rake);
-		if (n === null) setup("rake", "Enter the rake, or leave it empty.");
+		if (n === null)
+			setup("rake", enter(draft.rake, "Enter the rake, or leave it empty."));
 		else rake = n;
 	}
 	const names = new Set<string>();
@@ -493,15 +765,19 @@ export function compile(draft: Draft): Compiled {
 		else if (names.has(name))
 			setup(`seat-${s.seat}-name`, "Two players can't have the same name.");
 		names.add(name);
+		// The stack is the amount it was typed as, in the unit it was typed in.
+		// Without a big blind, a stack in big blinds waits for it.
 		const stack =
-			draft.stackUnit === "bb"
-				? bb
-					? parseBb(s.stack, bb)
-					: /\d/.test(s.stack)
-						? 1
-						: null
-				: amount(s.stack);
-		if (!stack) setup(`seat-${s.seat}-stack`, "Enter a stack.");
+			s.stackIn === "bb" && !bb
+				? /\d/.test(s.stack)
+					? 1
+					: null
+				: stackAmount(s, bb, money);
+		if (!stack)
+			setup(
+				`seat-${s.seat}-stack`,
+				enter(s.stack, "Enter a stack.", money || s.stackIn === "bb"),
+			);
 		return {
 			seat: s.seat,
 			name,
@@ -568,8 +844,20 @@ export function compile(draft: Draft): Compiled {
 		...(tournament ? { tournament } : {}),
 		...(draft.kept.source ? { source: draft.kept.source } : {}),
 	};
-	const posts = draft.kept.posts ?? standardPosts(setupRecord);
+	const posts = postsOf(draft, setupRecord, postsHow);
 	const postCount = posts.length;
+	// The engine waits for a straddle the record says there is. One that
+	// can't be posted would leave the hand with nobody to act.
+	if (straddle !== undefined && !posts.some((p) => p.kind === "straddle")) {
+		const seat = blindSeats(setupRecord).straddle;
+		setup(
+			"straddle",
+			posts === draft.kept.posts || seat === null
+				? "Nobody posts this straddle. Leave it empty."
+				: `Seat ${seat} would straddle, but the ante takes its whole stack. Leave the straddle empty, or give the seat more chips.`,
+		);
+		return failed();
+	}
 	const base: HandRecord = { ...setupRecord, actions: [...posts] };
 	const baseErrors = validate(base);
 	if (baseErrors.length) {
@@ -588,13 +876,17 @@ export function compile(draft: Draft): Compiled {
 	// The whole hand.
 	const play = (id: string, message: string) =>
 		problems.push(at("actions", id, message));
+	// A note on a forced post belongs to the record's own posts.
+	const firstNote = posts === draft.kept.posts ? -postCount : 0;
 	const notes = Object.entries(draft.notes).filter(
-		([k, v]) => v && Number(k) < draft.actions.length,
+		([k, v]) => v && Number(k) >= firstNote && Number(k) < draft.actions.length,
 	);
-	const showdown = draft.showdown.map((e) => {
-		const cards = draft.seats.find((s) => s.seat === e.seat)?.cards;
-		return e.type === "show" && cards ? { ...e, cards } : e;
-	});
+	const showdown = draft.showdown
+		.filter((e) => seatNumbers.includes(e.seat))
+		.map((e) => {
+			const cards = draft.seats.find((s) => s.seat === e.seat)?.cards;
+			return e.type === "show" && cards ? { ...e, cards } : e;
+		});
 	let candidate: HandRecord = {
 		...base,
 		actions: [...posts, ...draft.actions],
@@ -698,16 +990,19 @@ export function compile(draft: Draft): Compiled {
 		};
 	else next = { kind: "showdown", seats: clockwise(live, base.buttonSeat) };
 
-	// A hand that is over has to pay its pots: the rake fits in the pot, and
-	// the record says who showed and who mucked.
-	if (!blocked && (next.kind === "over" || next.kind === "showdown")) {
+	// The rake comes out of the pot, so it has to fit in it: in the pot so
+	// far while the hand isn't finished, since that is the hand that is saved.
+	// A hand that is over also has to pay its pots: the record says who showed
+	// and who mucked.
+	if (!blocked) {
+		const finished = next.kind === "over" || next.kind === "showdown";
 		const pot = potTotal(final.pots);
 		if (rake > pot)
 			setup(
 				"rake",
-				`The rake can't be more than the pot, which is ${formatAmount(pot, base)}.`,
+				`The rake can't be more than the pot, which is ${formatAmount(pot, base)}${finished ? "" : " so far"}.`,
 			);
-		else if (timeline.outcome.kind !== "awarded")
+		else if (finished && timeline.outcome.kind !== "awarded")
 			play(
 				"showdown",
 				"Say who shows and who mucks, so that the pots can be awarded.",
@@ -720,6 +1015,7 @@ export function compile(draft: Draft): Compiled {
 		timeline,
 		problems,
 		postCount,
+		posts: postsHow,
 		applied,
 		next,
 		positions,
@@ -754,20 +1050,10 @@ export function recordToSave(record: HandRecord): HandRecord {
 	return { ...record, source: rest };
 }
 
-// Changes to a draft. Each returns a new draft.
+// Changes to a draft. Each returns a new draft, and changes only what it is
+// asked to change: a hand's forced posts and the stacks nobody typed over
+// stay exactly what they were.
 
-/** Setup fields that decide the forced posts: changing one posts them again. */
-type PostField = "sb" | "bb" | "ante" | "anteType" | "straddle";
-const reposted = (draft: Draft): Draft =>
-	draft.kept.posts
-		? {
-				...draft,
-				notes: Object.fromEntries(
-					Object.entries(draft.notes).filter(([k]) => Number(k) >= 0),
-				),
-				kept: { ...draft.kept, posts: null },
-			}
-		: draft;
 /** A change to what was played: the showdown and a second board go with it. */
 const replayed = (draft: Draft): Draft => ({
 	...draft,
@@ -775,16 +1061,43 @@ const replayed = (draft: Draft): Draft => ({
 	kept: { ...draft.kept, secondBoard: undefined },
 });
 
+/**
+ * The setup's amounts as text in another kind of unit, a currency or chips.
+ * They stay what they are in minor units, so the hand as played stays valid:
+ * $0.50/$1.00 becomes 50/100 in chips, and back.
+ */
+function rescaled(draft: Draft, before: boolean, after: boolean): Draft {
+	if (before === after) return draft;
+	const again = (text: string) => {
+		const n = parseAmount(text, before);
+		return n === null ? text : amountText(n, after);
+	};
+	const held = <T extends HeldStack>(h: T): T =>
+		h.stackIn === "chips" ? { ...h, stack: again(h.stack) } : h;
+	return {
+		...draft,
+		sb: again(draft.sb),
+		bb: again(draft.bb),
+		ante: again(draft.ante),
+		straddle: again(draft.straddle),
+		rake: again(draft.rake),
+		seats: draft.seats.map(({ stackWas: _was, ...seat }) => held(seat)),
+	};
+}
+
 export function setField(
 	draft: Draft,
-	field: PostField | "rake" | "currency",
+	field: "sb" | "bb" | "ante" | "anteType" | "straddle" | "rake" | "currency",
 	value: string,
 ): Draft {
 	const next = { ...draft, [field]: value } as Draft;
 	if (field === "rake")
 		// The parts of the rake no longer add up to it.
 		return { ...next, kept: { ...next.kept, deductions: undefined } };
-	return field === "currency" ? next : reposted(next);
+	// A currency and chips write the same amounts differently.
+	return field === "currency"
+		? rescaled(next, moneyOf(draft), moneyOf(next))
+		: next;
 }
 
 export function setTournament(
@@ -795,53 +1108,53 @@ export function setTournament(
 	return { ...draft, tournament: { ...draft.tournament, [field]: value } };
 }
 
-/**
- * Cash or tournament. The amounts stay what they are in minor units, so the
- * hand as played stays valid: $0.50/$1.00 becomes 50/100 in chips.
- */
+/** Cash or tournament. The amounts stay what they are in minor units. */
 export function setGame(draft: Draft, game: Draft["game"]): Draft {
 	if (game === draft.game) return draft;
-	const before = draft.game === "cash" && isMoney(draft.currency);
 	const currency =
 		game === "cash" && !isMoney(draft.currency) ? "USD" : draft.currency;
-	const after = game === "cash" && isMoney(currency);
-	const again = (text: string) => {
-		const n = parseAmount(text, before);
-		return n === null ? text : amountText(n, after);
-	};
-	return {
-		...draft,
-		game,
-		currency,
-		sb: again(draft.sb),
-		bb: again(draft.bb),
-		ante: again(draft.ante),
-		straddle: again(draft.straddle),
-		rake: again(draft.rake),
-		seats:
-			draft.stackUnit === "bb"
-				? draft.seats
-				: draft.seats.map((s) => ({ ...s, stack: again(s.stack) })),
-	};
+	const next = { ...draft, game, currency };
+	return rescaled(next, moneyOf(draft), moneyOf(next));
 }
 
 const blankSeat = (draft: Draft, seat: number): SeatDraft => {
 	const taken = new Set(draft.seats.map((s) => s.name));
 	let name = `Player ${seat}`;
 	for (let n = 2; taken.has(name); n++) name = `Player ${seat} (${n})`;
-	return { seat, name, stack: draft.seats[0]?.stack ?? "", cards: null };
+	const first = draft.seats[0];
+	return {
+		seat,
+		name,
+		stack: first?.stack ?? "",
+		stackIn: first?.stackIn ?? draft.stackUnit,
+		cards: null,
+	};
 };
 
+/**
+ * Who is seated. A player taken from a seat is kept aside with what they said
+ * at the showdown, so that `restorePosts` can put the table back as it was.
+ */
 function withSeats(draft: Draft, seats: SeatDraft[]): Draft {
 	const sorted = [...seats].sort((a, b) => a.seat - b.seat);
 	const has = (seat: number | null) => sorted.some((s) => s.seat === seat);
-	return reposted({
+	const gone = draft.seats.filter((s) => !has(s.seat));
+	return {
 		...draft,
 		seats: sorted,
 		buttonSeat: has(draft.buttonSeat) ? draft.buttonSeat : sorted[0].seat,
 		heroSeat: has(draft.heroSeat) ? draft.heroSeat : null,
-		showdown: draft.showdown.filter((e) => has(e.seat)),
-	});
+		kept: {
+			...draft.kept,
+			unseated: {
+				...draft.kept.unseated,
+				...Object.fromEntries(gone.map((s) => [s.seat, s])),
+			},
+			...(draft.heroSeat !== null && !has(draft.heroSeat)
+				? { unseatedHero: draft.heroSeat }
+				: {}),
+		},
+	};
 }
 
 /** Seats at the table. New seats come with a player; seats past the size go. */
@@ -870,16 +1183,37 @@ export function removeSeat(draft: Draft, seat: number): Draft {
 	);
 }
 
+/**
+ * A seat's name, or its stack as typed into the field, which is in the unit
+ * the form shows stacks in. Typing back what the field showed for a stack
+ * held in the other unit gives that stack back as it was.
+ */
 export function setSeat(
 	draft: Draft,
 	seat: number,
 	change: Partial<Pick<SeatDraft, "name" | "stack">>,
 ): Draft {
-	const next = {
+	const { stack: typed, ...rest } = change;
+	const unit = draft.stackUnit;
+	return {
 		...draft,
-		seats: draft.seats.map((s) => (s.seat === seat ? { ...s, ...change } : s)),
+		seats: draft.seats.map((s) => {
+			if (s.seat !== seat) return s;
+			if (typed === undefined) return { ...s, ...rest };
+			const { stackWas, ...held } = s;
+			const was: HeldStack | undefined =
+				s.stackIn === unit ? stackWas : { stack: s.stack, stackIn: s.stackIn };
+			if (was && typed === stackIn(draft, was, unit))
+				return { ...held, ...rest, ...was };
+			return {
+				...held,
+				...rest,
+				stack: typed,
+				stackIn: unit,
+				...(was ? { stackWas: was } : {}),
+			};
+		}),
 	};
-	return change.stack === undefined ? next : reposted(next);
 }
 
 /** A seat's hole cards, or none. A hand that was shown can't lose its cards and stay shown. */
@@ -897,38 +1231,75 @@ export function setCards(
 	};
 }
 
-export const setButton = (draft: Draft, buttonSeat: number): Draft =>
-	reposted({ ...draft, buttonSeat });
+export const setButton = (draft: Draft, buttonSeat: number): Draft => ({
+	...draft,
+	buttonSeat,
+});
 
 export const setHero = (draft: Draft, heroSeat: number | null): Draft => ({
 	...draft,
 	heroSeat,
 });
 
-/** Stacks typed in chips or in big blinds; what is typed is converted. */
-export function setStackUnit(
-	draft: Draft,
-	stackUnit: Draft["stackUnit"],
-): Draft {
+/**
+ * The unit stacks are shown in, and read in when one is typed. It changes no
+ * stack: each stays the amount it was typed as, in the unit it was typed in.
+ */
+export function setStackUnit(draft: Draft, stackUnit: StackUnit): Draft {
 	if (stackUnit === draft.stackUnit) return draft;
-	const money = draft.game === "cash" && isMoney(draft.currency);
-	const bb = parseAmount(draft.bb, money);
 	return {
 		...draft,
 		stackUnit,
-		seats: draft.seats.map((s) => {
-			if (!bb) return s;
-			const chips =
-				draft.stackUnit === "bb"
-					? parseBb(s.stack, bb)
-					: parseAmount(s.stack, money);
-			if (chips === null) return s;
-			return {
-				...s,
-				stack:
-					stackUnit === "bb" ? bbText(chips, bb) : amountText(chips, money),
-			};
-		}),
+		seats: draft.seats.map(({ stackWas: _was, ...seat }) => seat),
+	};
+}
+
+/**
+ * Posts the usual blinds and antes in place of the record's own, for a hand
+ * whose own posts no longer fit what was changed.
+ */
+export const repost = (draft: Draft): Draft => ({
+	...draft,
+	kept: { ...draft.kept, usualPosts: true },
+});
+
+/**
+ * Puts the setup back to the one the record's posts were made for: its
+ * blinds, ante, straddle and button, and the players it had at the table.
+ * The hand then has those posts again, exactly as they were. Stacks, names
+ * and everything played stay as they are now.
+ */
+export function restorePosts(draft: Draft): Draft {
+	const made = draft.kept.postsFor;
+	if (!made) return draft;
+	const text = (n: number) => amountText(n, moneyOf(draft));
+	const seated = draft.seats.map((s) => s.seat);
+	const sized = sameSeats(seated, made.seats)
+		? draft
+		: { ...draft, tableSize: made.tableSize };
+	const back = withSeats(
+		sized,
+		made.seats.map(
+			(seat) =>
+				draft.seats.find((s) => s.seat === seat) ??
+				draft.kept.unseated?.[seat] ??
+				blankSeat(sized, seat),
+		),
+	);
+	const hero = draft.kept.unseatedHero;
+	const { usualPosts: _asked, ...kept } = back.kept;
+	return {
+		...back,
+		sb: text(made.sb),
+		bb: text(made.bb),
+		anteType: made.anteType,
+		ante: made.anteType === "none" ? draft.ante : text(made.ante),
+		straddle: made.straddle === undefined ? "" : text(made.straddle),
+		buttonSeat: made.buttonSeat,
+		heroSeat:
+			back.heroSeat ??
+			(hero !== undefined && made.seats.includes(hero) ? hero : null),
+		kept,
 	};
 }
 
@@ -985,7 +1356,9 @@ export function undoTarget(
 	| { kind: "street"; street: DealtStreet }
 	| { kind: "action"; index: number }
 	| null {
-	if (draft.showdown.length) return { kind: "showdown" };
+	// What an unseated player said waits aside and is not there to undo.
+	if (draft.showdown.some((e) => draft.seats.some((s) => s.seat === e.seat)))
+		return { kind: "showdown" };
 	const street = deepest(draft.board);
 	if (street !== "preflop" && !draft.actions.some((a) => a.street === street))
 		return { kind: "street", street };
@@ -1036,10 +1409,26 @@ export function setShowdown(
 	};
 }
 
+/**
+ * An action's note. The editor's own notes are at most `NOTE_LENGTH` long. A
+ * longer one, which only another program can have written, is never cut: it
+ * stays as it is, and a change to it is taken only when it makes the note
+ * shorter.
+ */
 export function setNote(draft: Draft, index: number, text: string): Draft {
-	const { [index]: _old, ...rest } = draft.notes;
-	const note = text.slice(0, NOTE_LENGTH);
-	return { ...draft, notes: note ? { ...rest, [index]: note } : rest };
+	const { [index]: old = "", ...rest } = draft.notes;
+	if (text.length > NOTE_LENGTH && text.length >= old.length) {
+		if (old.length > NOTE_LENGTH) return draft;
+		// By whole characters, so that an emoji is never cut in half.
+		const chars = Array.from(text);
+		let note = "";
+		for (const char of chars) {
+			if (note.length + char.length > NOTE_LENGTH) break;
+			note += char;
+		}
+		return { ...draft, notes: { ...rest, [index]: note } };
+	}
+	return { ...draft, notes: text ? { ...rest, [index]: text } : rest };
 }
 
 /** Every card the draft has somewhere: hole cards and the board. */
@@ -1061,18 +1450,29 @@ export function cardsInUse(draft: Draft): Card[] {
  * pot once the call is in. A pot-sized raise is 100.
  */
 export function potSized(state: State, percent: number): number {
+	return state.currentBet + Math.round((percent * potAfterCall(state)) / 100);
+}
+
+/** The pot once the player to act has called. */
+function potAfterCall(state: State): number {
 	const actor = state.players.find((p) => p.seat === state.toAct);
 	const toCall = Math.max(0, state.currentBet - (actor?.bet ?? 0));
-	return Math.round(
-		state.currentBet + (percent / 100) * (potTotal(state.pots) + toCall),
-	);
+	return potTotal(state.pots) + toCall;
+}
+
+/**
+ * Reads a percent of the pot as typed: the total the bet or raise is made
+ * to, rounded to a whole minor unit here, where it is typed.
+ */
+export function readPercent(text: string, state: State): Read | null {
+	const d = digits(text);
+	const read = d && scaled(d, potAfterCall(state), 100n);
+	return read ? { ...read, amount: state.currentBet + read.amount } : null;
 }
 
 /** The percent of the pot a bet or raise to `total` is; the inverse of `potSized`. */
 export function percentOfPot(state: State, total: number): number | null {
-	const actor = state.players.find((p) => p.seat === state.toAct);
-	const toCall = Math.max(0, state.currentBet - (actor?.bet ?? 0));
-	const pot = potTotal(state.pots) + toCall;
+	const pot = potAfterCall(state);
 	return pot > 0 ? ((total - state.currentBet) / pot) * 100 : null;
 }
 

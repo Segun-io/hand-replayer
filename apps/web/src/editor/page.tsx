@@ -70,6 +70,12 @@ declare module "@tanstack/react-router" {
 	}
 }
 
+/**
+ * What happened to the saved hand somewhere else while it was open here: it
+ * was deleted, or it was saved again (from another tab, say).
+ */
+export type Elsewhere = "deleted" | "changed";
+
 type Tab = "setup" | "actions" | "preview";
 const TABS: { id: Tab; name: string }[] = [
 	{ id: "setup", name: "Setup" },
@@ -89,12 +95,17 @@ const blankTimeline = () => {
  * The hand editor: the setup and the actions in a panel, and beside it a
  * preview of the hand as far as it has been built. `saved` is the hand being
  * edited, with this browser's token for it; without it the hand is new.
+ * `elsewhere` says the saved hand is no longer the one that was opened; the
+ * work on this page stays, and can be saved as a new hand.
  */
 export function EditorPage(props: {
 	initial: Draft;
 	saved?: { publicId: string; editToken: string };
+	elsewhere?: Elsewhere | null;
 }) {
 	const { saved } = props;
+	// A deleted hand can't be saved over: what is here becomes a new hand.
+	const gone = props.elsewhere === "deleted";
 	const [initial] = useState(props.initial);
 	const [draft, setDraft] = useState(initial);
 	const compiled = useMemo(() => compile(draft), [draft]);
@@ -186,7 +197,8 @@ export function EditorPage(props: {
 		});
 	};
 
-	const save = async () => {
+	const save = async (asNew = false) => {
+		const target = asNew || gone ? undefined : saved;
 		if (!compiled.record) {
 			setListed(true);
 			if (compiled.problems[0]) goToProblem(compiled.problems[0]);
@@ -200,22 +212,22 @@ export function EditorPage(props: {
 				state: shared ? { shared } : undefined,
 			});
 		};
-		if (saved && !dirty) return leave(saved.publicId);
+		if (target && !dirty && !props.elsewhere) return leave(target.publicId);
 		setSaving(true);
 		setFailure(null);
 		try {
 			const record = recordToSave(compiled.record);
-			if (saved) {
-				await update({ ...saved, record });
-				await leave(saved.publicId);
+			if (target) {
+				await update({ ...target, record });
+				await leave(target.publicId);
 			} else {
 				const publicId = await createHand(record);
 				const copied = await copy(absolute(handPath(publicId)));
 				await leave(publicId, copied ? "copied" : "saved");
 			}
+			// The page is leaving: it stays "Saving…" until it has.
 		} catch (error) {
 			setFailure(failureMessage(error, "Couldn't save the hand. Try again."));
-		} finally {
 			setSaving(false);
 		}
 	};
@@ -289,11 +301,22 @@ export function EditorPage(props: {
 					<Button
 						size="touch"
 						disabled={saving}
-						aria-label={saved ? "Save changes" : "Save & share"}
-						onClick={save}
+						aria-label={
+							gone
+								? "Save as a new hand"
+								: saved
+									? "Save changes"
+									: "Save & share"
+						}
+						onClick={() => save()}
 					>
 						{saving ? (
 							"Saving…"
+						) : gone ? (
+							<>
+								<span className="hidden sm:inline">Save as a new hand</span>
+								<span className="sm:hidden">Save</span>
+							</>
 						) : saved ? (
 							"Save changes"
 						) : (
@@ -310,6 +333,12 @@ export function EditorPage(props: {
 				{/* The panel comes first for the keyboard; from 1024px the preview is on its left. */}
 				<div className="flex flex-col border-border lg:w-[440px] lg:shrink-0 lg:border-l xl:w-[480px]">
 					<Tabs tab={tab} onTab={setTab} counts={counts} />
+					{props.elsewhere && !saving && (
+						<ElsewhereNotice
+							what={props.elsewhere}
+							onSaveAsNew={() => save(true)}
+						/>
+					)}
 					{listed && compiled.problems.length > 0 && (
 						<ProblemList problems={compiled.problems} onGo={goToProblem} />
 					)}
@@ -468,6 +497,39 @@ function Tabs(props: {
 					</button>
 				);
 			})}
+		</div>
+	);
+}
+
+/**
+ * Says that the saved hand was deleted or saved again somewhere else while
+ * it was open here, and offers to keep the work on this page as a new hand.
+ */
+function ElsewhereNotice(props: { what: Elsewhere; onSaveAsNew: () => void }) {
+	const deleted = props.what === "deleted";
+	return (
+		<div
+			role="alert"
+			className="mx-4 mt-3 flex flex-col gap-2 border-l-4 border-destructive bg-card px-3 py-2 text-[15px] leading-[1.4] sm:mx-6 lg:mx-4"
+		>
+			<p>
+				<span className="font-bold">
+					{deleted
+						? "This hand was deleted while you were editing it."
+						: "This hand was saved again somewhere else while you were editing it."}
+				</span>{" "}
+				{deleted
+					? "Your work is still here. Save it as a new hand to keep it; it gets a new link."
+					: "Your work is still here. “Save changes” replaces that other version with yours. To keep both, save yours as a new hand; it gets a new link."}
+			</p>
+			<Button
+				variant="outline"
+				size="touch"
+				className="self-start"
+				onClick={props.onSaveAsNew}
+			>
+				Save as a new hand
+			</Button>
 		</div>
 	);
 }
