@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { type HandRecord, parsePokerStars } from "@hand-replayer/engine";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { CLOUDFLARE_WAIT, saveInDialog, TEST_TOKEN } from "./person-check";
 
 const read = (path: string) =>
 	readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
@@ -125,10 +126,14 @@ async function shows(page: Page, seat: number, cards?: string[]) {
 	await expect(row.getByRole("radio", { name: "Shows" })).toBeChecked();
 }
 
-/** Saves the new hand, and returns its link from the share dialog it lands on. */
+/**
+ * Saves the new hand through the save dialog's person check, and returns its
+ * link from the share dialog it lands on.
+ */
 async function saveNewHand(page: Page) {
 	await page.getByRole("button", { name: "Save & share" }).click();
-	await page.waitForURL(/\/h\/[0-9A-Za-z]{16}$/);
+	await saveInDialog(page.getByRole("dialog"));
+	await page.waitForURL(/\/h\/[0-9A-Za-z]{16}$/, { timeout: CLOUDFLARE_WAIT });
 	const dialog = page.getByRole("dialog");
 	const link = await dialog.getByRole("textbox", { name: "Link" }).inputValue();
 	expect(link).toBe(page.url());
@@ -245,9 +250,14 @@ test("a tournament hand with a side pot is built, noted, saved and shared, then 
 
 		// The share link now shows the changed hand, also where it was open.
 		for (const reader of [page, viewer]) {
-			await toTheEnd(reader);
 			const text = reader.getByRole("region", { name: "Action log" });
-			await expect(text).toContainText("Hero bets 5,000");
+			// The changed hand arrives by the live query, maybe after the page
+			// has drawn the one it had, which starts the replay again: go to
+			// the end until it is the changed hand that is there.
+			await expect(async () => {
+				await toTheEnd(reader);
+				await expect(text).toContainText("Hero bets 5,000", { timeout: 1000 });
+			}).toPass({ timeout: 15_000 });
 			await expect(text).toContainText(
 				"Villain UTG wins 9,300 · Hero wins 22,000",
 			);
@@ -629,6 +639,7 @@ test("an imported hand keeps its own blinds through an edit, and gets them back 
 	await page.getByRole("button", { name: "Replay hand" }).click();
 	await expect(table(page)).toHaveAttribute("data-step", "0");
 	await page.getByRole("button", { name: "Save & share" }).click();
+	await saveInDialog(page.getByRole("dialog"));
 	const link = await page
 		.getByRole("dialog")
 		.getByRole("textbox", { name: "Link" })
@@ -689,7 +700,11 @@ test("a note longer than the editor allows is kept whole, and can only get short
 	const posts = mtt.actions.findIndex((a) => a.type !== "post");
 	const record = { ...mtt, notes: { [posts]: "n".repeat(5000) } };
 	const response = await request.post("http://127.0.0.1:3210/api/action", {
-		data: { path: "hands:create", args: { record }, format: "json" },
+		data: {
+			path: "hands:create",
+			args: { record, turnstileToken: TEST_TOKEN },
+			format: "json",
+		},
 	});
 	const { value } = (await response.json()) as {
 		value: { publicId: string; editToken: string };
@@ -763,9 +778,11 @@ test("an open editor keeps its work when the hand is saved again or deleted some
 
 	// The work is saved as a new hand, under a new link.
 	await notice.getByRole("button", { name: "Save as a new hand" }).click();
+	await saveInDialog(page.getByRole("dialog"));
 	await page.waitForURL(
 		(url) =>
 			/^\/h\/[0-9A-Za-z]{16}$/.test(url.pathname) && url.pathname !== path,
+		{ timeout: CLOUDFLARE_WAIT },
 	);
 	const dialog = page.getByRole("dialog");
 	await expect(dialog.getByRole("textbox", { name: "Link" })).toHaveValue(
@@ -773,6 +790,52 @@ test("an open editor keeps its work when the hand is saved again or deleted some
 	);
 	await openSaved(page, new URL(page.url()).pathname);
 	await expect(field(page, "Name of seat 2")).toHaveValue("Somebody");
+});
+
+test("the editor makes no request to Cloudflare until its save dialog opens", async ({
+	page,
+	request,
+}) => {
+	const response = await request.post("http://127.0.0.1:3210/api/action", {
+		data: {
+			path: "hands:create",
+			args: { record: mtt, turnstileToken: TEST_TOKEN },
+			format: "json",
+		},
+	});
+	const { value } = (await response.json()) as {
+		value: { publicId: string; editToken: string };
+	};
+	await page.addInitScript(
+		(tokens) =>
+			localStorage.setItem("hand-replayer.editTokens", JSON.stringify(tokens)),
+		{ [value.publicId]: value.editToken },
+	);
+	const requests: string[] = [];
+	page.on("request", (r) => {
+		if (/^https:\/\/challenges\.cloudflare\.com\//.test(r.url()))
+			requests.push(r.url());
+	});
+	// A saved hand edited and saved over: `update` needs only the edit token.
+	await openSaved(page, `/h/${value.publicId}`);
+	await field(page, "Name of seat 2").fill("Somebody");
+	await page.getByRole("button", { name: "Save changes" }).click();
+	await page.waitForURL(new RegExp(`/h/${value.publicId}$`));
+	// A new hand built and previewed, up to its save.
+	await openEditor(page);
+	await tab(page, "Actions").click();
+	for (const _ of [4, 5, 6, 1, 2]) await act(page, "Fold");
+	await page.waitForLoadState("networkidle");
+	expect(requests).toEqual([]);
+	expect(await page.evaluate(() => "turnstile" in window)).toBe(false);
+	// The save dialog is what loads it.
+	await page.getByRole("button", { name: "Save & share" }).click();
+	await expect(
+		page.getByRole("dialog", { name: "Save this hand" }),
+	).toBeVisible();
+	await expect
+		.poll(() => requests.some((url) => url.includes("/turnstile/v0/api.js")))
+		.toBe(true);
 });
 
 test.describe("at 360px", () => {

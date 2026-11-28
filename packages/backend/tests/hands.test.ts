@@ -8,16 +8,29 @@ import {
 	validate,
 } from "@hand-replayer/engine";
 import { convexTest } from "convex-test";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vitest";
 import { api } from "../convex/_generated/api";
 import {
 	BUSY,
+	CHECK_MISCONFIGURED,
+	CHECK_UNAVAILABLE,
 	FULL,
 	MAX_ACTIONS,
 	MAX_RECORD_BYTES,
 	MAX_SAVES_PER_HOUR,
 	MAX_TOTAL_BYTES,
+	MAX_TURNSTILE_TOKEN_LENGTH,
+	SITEVERIFY_TIMEOUT_MS,
 	sha256,
+	UNVERIFIED,
 } from "../convex/hands";
 import schema from "../convex/schema";
 
@@ -28,7 +41,75 @@ vi.mock("@hand-replayer/engine", async (original) => {
 });
 beforeEach(() => {
 	vi.mocked(migrate).mockClear();
+	// Cloudflare's published test secret that always passes. A stand-in for
+	// siteverify answers as Cloudflare does for it (below); the real endpoint
+	// is called by the Playwright tests, through the local backend.
+	vi.stubEnv("TURNSTILE_SECRET_KEY", PASS_SECRET);
+	siteverify.mockImplementation(cloudflare);
+	vi.stubGlobal("fetch", siteverify);
 });
+afterEach(() => {
+	vi.unstubAllEnvs();
+	vi.unstubAllGlobals();
+	siteverify.mockReset();
+});
+
+/** Cloudflare's published Turnstile test keys (developers.cloudflare.com/turnstile/troubleshooting/testing/). */
+const PASS_SECRET = "1x0000000000000000000000000000000AA";
+const FAIL_SECRET = "2x0000000000000000000000000000000AA";
+const SPENT_SECRET = "3x0000000000000000000000000000000AA";
+/** The token the test site keys give. */
+const PASS = "XXXX.DUMMY.TOKEN.XXXX";
+const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+
+const answer = (body: unknown, status = 200) =>
+	new Response(JSON.stringify(body), {
+		status,
+		headers: { "content-type": "application/json" },
+	});
+/**
+ * siteverify as it answers for the three test secrets. Measured on
+ * 2026-11-28: the always-pass secret accepts any token, not only the dummy
+ * one as the docs say, and an unknown secret gets HTTP 400 with
+ * `invalid-input-secret`.
+ */
+async function cloudflare(url: string | URL | Request, init?: RequestInit) {
+	expect(String(url)).toBe(SITEVERIFY);
+	const secret = new URLSearchParams(String(init?.body)).get("secret");
+	if (secret === PASS_SECRET)
+		return answer({
+			challenge_ts: "2026-11-28T20:16:01.869Z",
+			"error-codes": [],
+			hostname: "example.com",
+			metadata: { result_with_testing_key: true },
+			success: true,
+		});
+	if (secret === FAIL_SECRET)
+		return answer({
+			"error-codes": ["invalid-input-response"],
+			success: false,
+		});
+	if (secret === SPENT_SECRET)
+		return answer({ "error-codes": ["timeout-or-duplicate"], success: false });
+	return answer(
+		{
+			"error-codes": [secret ? "invalid-input-secret" : "missing-input-secret"],
+			success: false,
+		},
+		400,
+	);
+}
+const siteverify = vi.fn(cloudflare);
+
+// Vite's `import.meta.glob`, which reads the backend's source below.
+declare global {
+	interface ImportMeta {
+		glob(
+			pattern: string,
+			options: { query: "?raw"; import: "default"; eager: true },
+		): Record<string, unknown>;
+	}
+}
 
 const modules = {
 	"../convex/_generated/api.js": () => import("../convex/_generated/api"),
@@ -114,6 +195,7 @@ describe("hands", () => {
 	it("creates a hand and gets it back by its public id", async () => {
 		const t = setup();
 		const { publicId, editToken } = await t.action(api.hands.create, {
+			turnstileToken: PASS,
 			record: mtt,
 		});
 		expect(publicId).toMatch(/^[0-9A-Za-z]{16}$/);
@@ -133,7 +215,10 @@ describe("hands", () => {
 
 	it("stores the query fields", async () => {
 		const t = setup();
-		const { publicId } = await t.action(api.hands.create, { record: mtt });
+		const { publicId } = await t.action(api.hands.create, {
+			turnstileToken: PASS,
+			record: mtt,
+		});
 		const [doc] = await t.run((ctx) => ctx.db.query("hands").collect());
 		expect(doc).toMatchObject({
 			publicId,
@@ -152,7 +237,10 @@ describe("hands", () => {
 
 	it("never stores the plain edit token, only its SHA-256", async () => {
 		const t = setup();
-		const { editToken } = await t.action(api.hands.create, { record: mtt });
+		const { editToken } = await t.action(api.hands.create, {
+			turnstileToken: PASS,
+			record: mtt,
+		});
 		const docs = await t.run((ctx) => ctx.db.query("hands").collect());
 		expect(docs).toHaveLength(1);
 		expect(JSON.stringify(docs)).not.toContain(editToken);
@@ -161,8 +249,14 @@ describe("hands", () => {
 
 	it("gives every hand its own id and token", async () => {
 		const t = setup();
-		const a = await t.action(api.hands.create, { record: mtt });
-		const b = await t.action(api.hands.create, { record: mtt });
+		const a = await t.action(api.hands.create, {
+			turnstileToken: PASS,
+			record: mtt,
+		});
+		const b = await t.action(api.hands.create, {
+			turnstileToken: PASS,
+			record: mtt,
+		});
 		expect(a.publicId).not.toBe(b.publicId);
 		expect(a.editToken).not.toBe(b.editToken);
 	});
@@ -170,9 +264,13 @@ describe("hands", () => {
 	it("updates with the right token and refuses a wrong one", async () => {
 		const t = setup();
 		const { publicId, editToken } = await t.action(api.hands.create, {
+			turnstileToken: PASS,
 			record: mtt,
 		});
-		const other = await t.action(api.hands.create, { record: mtt });
+		const other = await t.action(api.hands.create, {
+			turnstileToken: PASS,
+			record: mtt,
+		});
 
 		// Another hand's token, a made-up one, and junk are all refused alike.
 		for (const wrong of [other.editToken, "A".repeat(43), "", "x".repeat(5000)])
@@ -204,9 +302,13 @@ describe("hands", () => {
 	it("removes with the right token and refuses a wrong one", async () => {
 		const t = setup();
 		const { publicId, editToken } = await t.action(api.hands.create, {
+			turnstileToken: PASS,
 			record: mtt,
 		});
-		const other = await t.action(api.hands.create, { record: mtt });
+		const other = await t.action(api.hands.create, {
+			turnstileToken: PASS,
+			record: mtt,
+		});
 		expect(
 			await failure(
 				t.mutation(api.hands.remove, {
@@ -232,6 +334,7 @@ describe("hands", () => {
 	it("says the same for a deleted id, an unknown one and a malformed one", async () => {
 		const t = setup();
 		const { publicId, editToken } = await t.action(api.hands.create, {
+			turnstileToken: PASS,
 			record: mtt,
 		});
 		await t.mutation(api.hands.remove, { publicId, editToken });
@@ -253,9 +356,12 @@ describe("hands", () => {
 		];
 		for (const record of invalid)
 			expect(
-				await failure(t.action(api.hands.create, { record })),
+				await failure(
+					t.action(api.hands.create, { turnstileToken: PASS, record }),
+				),
 			).toMatchObject({ code: "invalid" });
 		const { publicId, editToken } = await t.action(api.hands.create, {
+			turnstileToken: PASS,
 			record: mtt,
 		});
 		expect(
@@ -281,7 +387,9 @@ describe("hands", () => {
 			source: { ...source, rawText: "x".repeat(MAX_RECORD_BYTES) },
 		};
 		expect(
-			await failure(t.action(api.hands.create, { record: big })),
+			await failure(
+				t.action(api.hands.create, { turnstileToken: PASS, record: big }),
+			),
 		).toMatchObject({ code: "too_large" });
 		// Measured in UTF-8 bytes, not characters.
 		const wide = {
@@ -289,7 +397,9 @@ describe("hands", () => {
 			source: { ...source, rawText: "é".repeat(MAX_RECORD_BYTES / 2) },
 		};
 		expect(
-			await failure(t.action(api.hands.create, { record: wide })),
+			await failure(
+				t.action(api.hands.create, { turnstileToken: PASS, record: wide }),
+			),
 		).toMatchObject({ code: "too_large" });
 		expect(await t.run((ctx) => ctx.db.query("hands").collect())).toHaveLength(
 			0,
@@ -304,7 +414,10 @@ describe("hands", () => {
 			type: "check",
 		}));
 		const data = await failure(
-			t.action(api.hands.create, { record: { ...mtt, actions: checks } }),
+			t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record: { ...mtt, actions: checks },
+			}),
 		);
 		expect(data).toMatchObject({ code: "invalid" });
 		expect((data as { message: string }).message).toContain(
@@ -314,11 +427,16 @@ describe("hands", () => {
 
 	it("checks an untrusted record only inside the time-capped mutation", async () => {
 		const t = setup();
-		await t.action(api.hands.create, { record: mtt });
+		await t.action(api.hands.create, { turnstileToken: PASS, record: mtt });
 		// Once, in `insert`; the action itself never runs the engine.
 		expect(migrate).toHaveBeenCalledTimes(1);
 		vi.mocked(migrate).mockClear();
-		await failure(t.action(api.hands.create, { record: { ...mtt, bb: -1 } }));
+		await failure(
+			t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record: { ...mtt, bb: -1 },
+			}),
+		);
 		expect(migrate).toHaveBeenCalledTimes(1);
 	});
 
@@ -347,7 +465,10 @@ describe("hands", () => {
 				}),
 				source: { ...source, junk: 1 },
 			};
-			const { publicId } = await t.action(api.hands.create, { record: junk });
+			const { publicId } = await t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record: junk,
+			});
 			const hand = await t.query(api.hands.get, { publicId });
 			expect(hand?.record).toEqual(record);
 			expect(JSON.stringify(hand)).not.toContain("junk");
@@ -361,7 +482,10 @@ describe("hands", () => {
 
 	it("saves and serves a GGPoker hand with a second board and the rake's parts", async () => {
 		const t = setup();
-		const { publicId } = await t.action(api.hands.create, { record: twice });
+		const { publicId } = await t.action(api.hands.create, {
+			turnstileToken: PASS,
+			record: twice,
+		});
 		expect((await t.query(api.hands.get, { publicId }))?.record).toEqual(twice);
 	});
 
@@ -369,7 +493,10 @@ describe("hands", () => {
 		const t = setup();
 		for (const record of [mtt, twice]) {
 			const old = asVersion1(record);
-			const { publicId } = await t.action(api.hands.create, { record: old });
+			const { publicId } = await t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record: old,
+			});
 			const [doc] = await t.run((ctx) =>
 				ctx.db
 					.query("hands")
@@ -393,7 +520,10 @@ describe("hands", () => {
 	it("saves, serves and updates a record without the original text", async () => {
 		const t = setup();
 		for (const record of [withoutRawText(mtt), withoutRawText(twice)]) {
-			const saved = await t.action(api.hands.create, { record });
+			const saved = await t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record,
+			});
 			const served = (
 				await t.query(api.hands.get, { publicId: saved.publicId })
 			)?.record;
@@ -408,6 +538,7 @@ describe("hands", () => {
 		}
 		// A version 1 record without it is still read, with nothing to copy out.
 		const { publicId } = await t.action(api.hands.create, {
+			turnstileToken: PASS,
 			record: asVersion1(mtt, null),
 		});
 		const served = (await t.query(api.hands.get, { publicId }))?.record;
@@ -434,7 +565,11 @@ describe("hands", () => {
 		// As stored it would be over: the pad three times.
 		expect(bytes(migrate(old))).toBeGreaterThan(MAX_RECORD_BYTES);
 		vi.mocked(migrate).mockClear();
-		expect(await failure(t.action(api.hands.create, { record: old }))).toEqual({
+		expect(
+			await failure(
+				t.action(api.hands.create, { turnstileToken: PASS, record: old }),
+			),
+		).toEqual({
 			code: "too_large",
 			message: `The hand is larger than ${MAX_RECORD_BYTES / 1024} KiB, so it can't be saved.`,
 		});
@@ -446,7 +581,10 @@ describe("hands", () => {
 			mtt,
 			[`${first}${pad}`, second, ...rest].join("\n"),
 		);
-		const { publicId } = await t.action(api.hands.create, { record: smaller });
+		const { publicId } = await t.action(api.hands.create, {
+			turnstileToken: PASS,
+			record: smaller,
+		});
 		expect(
 			(await t.query(api.hands.get, { publicId }))?.record.source?.headerTime,
 		).toContain(pad);
@@ -457,6 +595,7 @@ describe("hands", () => {
 		const seats = Array.from({ length: 8192 }, () => ({}));
 		const data = await failure(
 			t.action(api.hands.create, {
+				turnstileToken: PASS,
 				record: { ...mtt, seats, showdown: seats },
 			}),
 		);
@@ -470,7 +609,9 @@ describe("hands", () => {
 		vi.mocked(migrate).mockImplementationOnce(() => {
 			throw new Error(`a: ${"x".repeat(5000)}; b: short`);
 		});
-		const data = await failure(t.action(api.hands.create, { record: mtt }));
+		const data = await failure(
+			t.action(api.hands.create, { turnstileToken: PASS, record: mtt }),
+		);
 		expect(data).toEqual({
 			code: "invalid",
 			message: `The hand is not a valid record: a: ${"x".repeat(76)}…; b: short`,
@@ -479,8 +620,14 @@ describe("hands", () => {
 
 	it("says the same for every miss, in update and remove alike", async () => {
 		const t = setup();
-		const mine = await t.action(api.hands.create, { record: mtt });
-		const other = await t.action(api.hands.create, { record: mtt });
+		const mine = await t.action(api.hands.create, {
+			turnstileToken: PASS,
+			record: mtt,
+		});
+		const other = await t.action(api.hands.create, {
+			turnstileToken: PASS,
+			record: mtt,
+		});
 		const misses = [
 			{ publicId: "0123456789abcdef", editToken: mine.editToken },
 			{ publicId: "../../etc", editToken: mine.editToken },
@@ -503,8 +650,14 @@ describe("hands", () => {
 	describe("the guard", () => {
 		it("counts the bytes stored, and gives them back on remove", async () => {
 			const t = setup();
-			const a = await t.action(api.hands.create, { record: mtt });
-			const b = await t.action(api.hands.create, { record: cash });
+			const a = await t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record: mtt,
+			});
+			const b = await t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record: cash,
+			});
 			expect(await usage(t)).toMatchObject({
 				savesThisHour: 2,
 				bytes: bytes(mtt) + bytes(cash),
@@ -520,7 +673,10 @@ describe("hands", () => {
 
 		it("accounts for a change of size in update", async () => {
 			const t = setup();
-			const saved = await t.action(api.hands.create, { record: mtt });
+			const saved = await t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record: mtt,
+			});
 			await t.action(api.hands.update, { ...saved, record: cash });
 			expect(await usage(t)).toMatchObject({
 				savesThisHour: 2,
@@ -532,12 +688,17 @@ describe("hands", () => {
 
 		it(`refuses a save past ${MAX_SAVES_PER_HOUR} an hour, and keeps links working`, async () => {
 			const t = setup();
-			const saved = await t.action(api.hands.create, { record: mtt });
+			const saved = await t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record: mtt,
+			});
 			await setUsage(t, {
 				savesThisHour: MAX_SAVES_PER_HOUR,
 				bytes: bytes(mtt),
 			});
-			const data = await failure(t.action(api.hands.create, { record: cash }));
+			const data = await failure(
+				t.action(api.hands.create, { turnstileToken: PASS, record: cash }),
+			);
 			expect(data).toEqual(BUSY);
 			expect(BUSY.message).toContain("within the hour");
 			expect(
@@ -561,14 +722,24 @@ describe("hands", () => {
 				hourStart: now - (now % HOUR) - HOUR,
 				savesThisHour: MAX_SAVES_PER_HOUR,
 			});
-			await t.action(api.hands.create, { record: mtt });
+			await t.action(api.hands.create, { turnstileToken: PASS, record: mtt });
 			expect((await usage(t))?.savesThisHour).toBe(1);
 		});
 
 		it("counts an invalid record against the hour, and stores nothing", async () => {
 			const t = setup();
-			await failure(t.action(api.hands.create, { record: { ...mtt, bb: -1 } }));
-			await failure(t.action(api.hands.create, { record: "x".repeat(70_000) }));
+			await failure(
+				t.action(api.hands.create, {
+					turnstileToken: PASS,
+					record: { ...mtt, bb: -1 },
+				}),
+			);
+			await failure(
+				t.action(api.hands.create, {
+					turnstileToken: PASS,
+					record: "x".repeat(70_000),
+				}),
+			);
 			expect(await usage(t)).toMatchObject({ savesThisHour: 2, bytes: 0 });
 			expect(
 				await t.run((ctx) => ctx.db.query("hands").collect()),
@@ -579,7 +750,9 @@ describe("hands", () => {
 			const t = setup();
 			await setUsage(t, { bytes: MAX_TOTAL_BYTES - bytes(mtt) + 1 });
 			expect(
-				await failure(t.action(api.hands.create, { record: mtt })),
+				await failure(
+					t.action(api.hands.create, { turnstileToken: PASS, record: mtt }),
+				),
 			).toEqual(FULL);
 			// Waiting doesn't help, so the message doesn't say to try again.
 			expect(FULL.message).not.toMatch(/try again/i);
@@ -593,7 +766,10 @@ describe("hands", () => {
 			});
 			// Exactly at the ceiling is allowed.
 			await setUsage(t, { bytes: MAX_TOTAL_BYTES - bytes(mtt) });
-			const saved = await t.action(api.hands.create, { record: mtt });
+			const saved = await t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record: mtt,
+			});
 			expect((await usage(t))?.bytes).toBe(MAX_TOTAL_BYTES);
 			// An update that grows the hand is refused at the ceiling too.
 			expect(
@@ -619,6 +795,317 @@ describe("hands", () => {
 			expect(MAX_SAVES_PER_HOUR).toBe(300);
 			// 200 MiB, by the owner's decision on issue #51.
 			expect(MAX_TOTAL_BYTES).toBe(209_715_200);
+		});
+	});
+	describe("the person check (Turnstile)", () => {
+		const hands = (t: ReturnType<typeof setup>) =>
+			t.run((ctx) => ctx.db.query("hands").collect());
+
+		/** Refused with `expected`, and nothing stored or counted. */
+		async function refusedUncounted(
+			t: ReturnType<typeof setup>,
+			args: Record<string, unknown>,
+			expected: unknown,
+		) {
+			expect(
+				await failure(
+					t.action(api.hands.create, { record: mtt, ...args } as never),
+				),
+			).toEqual(expected);
+			expect(await hands(t)).toHaveLength(0);
+			// Not even the usage document is made: no attempt was counted.
+			expect(await usage(t)).toBeNull();
+			// The record was never looked at.
+			expect(migrate).not.toHaveBeenCalled();
+		}
+
+		it("saves with a token siteverify accepts, and sends it as the docs say", async () => {
+			const t = setup();
+			const saved = await t.action(api.hands.create, {
+				record: mtt,
+				turnstileToken: PASS,
+			});
+			expect(
+				await t.query(api.hands.get, { publicId: saved.publicId }),
+			).toMatchObject({
+				record: mtt,
+			});
+			expect((await usage(t))?.savesThisHour).toBe(1);
+			expect(siteverify).toHaveBeenCalledTimes(1);
+			const [, init] = siteverify.mock.calls[0];
+			expect(init?.method).toBe("POST");
+			expect(init?.signal).toBeInstanceOf(AbortSignal);
+			// Only the secret and the token: no invented `remoteip`.
+			expect([...new URLSearchParams(String(init?.body)).keys()]).toEqual([
+				"secret",
+				"response",
+			]);
+		});
+
+		it("refuses a save without a token, without asking Cloudflare or counting it", async () => {
+			const t = setup();
+			await refusedUncounted(t, {}, UNVERIFIED);
+			await refusedUncounted(t, { turnstileToken: "" }, UNVERIFIED);
+			expect(siteverify).not.toHaveBeenCalled();
+		});
+
+		it("refuses a token that isn't a string or is too long, without asking Cloudflare", async () => {
+			const t = setup();
+			for (const turnstileToken of [
+				42,
+				null,
+				[PASS],
+				{ token: PASS },
+				"x".repeat(MAX_TURNSTILE_TOKEN_LENGTH + 1),
+			])
+				await refusedUncounted(t, { turnstileToken }, UNVERIFIED);
+			expect(siteverify).not.toHaveBeenCalled();
+		});
+
+		it("refuses a token siteverify rejects, and doesn't count it", async () => {
+			const t = setup();
+			// The always-fail secret.
+			vi.stubEnv("TURNSTILE_SECRET_KEY", FAIL_SECRET);
+			await refusedUncounted(t, { turnstileToken: PASS }, UNVERIFIED);
+			// An expired or already used token.
+			vi.stubEnv("TURNSTILE_SECRET_KEY", SPENT_SECRET);
+			await refusedUncounted(t, { turnstileToken: PASS }, UNVERIFIED);
+			expect(siteverify).toHaveBeenCalledTimes(2);
+		});
+
+		it("refuses the save, uncounted, when the hour is used up and the token is bad", async () => {
+			const t = setup();
+			await setUsage(t, { savesThisHour: MAX_SAVES_PER_HOUR });
+			vi.stubEnv("TURNSTILE_SECRET_KEY", FAIL_SECRET);
+			expect(
+				await failure(
+					t.action(api.hands.create, { record: mtt, turnstileToken: PASS }),
+				),
+			).toEqual(UNVERIFIED);
+		});
+
+		it("fails closed when Cloudflare can't be reached", async () => {
+			const t = setup();
+			siteverify.mockImplementation(async () => {
+				throw new TypeError("fetch failed");
+			});
+			await refusedUncounted(t, { turnstileToken: PASS }, CHECK_UNAVAILABLE);
+		});
+
+		it(`fails closed when Cloudflare doesn't answer within ${SITEVERIFY_TIMEOUT_MS / 1000} seconds`, async () => {
+			const t = setup();
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+			try {
+				let aborted = false;
+				siteverify.mockImplementation(
+					(_url, init) =>
+						new Promise((_resolve, reject) => {
+							init?.signal?.addEventListener("abort", () => {
+								aborted = true;
+								reject(new DOMException("aborted", "AbortError"));
+							});
+							// Lets the action reach its timer, then runs it out: not
+							// before the full wait, and at it.
+							queueMicrotask(() => {
+								vi.advanceTimersByTime(SITEVERIFY_TIMEOUT_MS - 1);
+								expect(aborted).toBe(false);
+								vi.advanceTimersByTime(1);
+							});
+						}),
+				);
+				await refusedUncounted(t, { turnstileToken: PASS }, CHECK_UNAVAILABLE);
+				expect(aborted).toBe(true);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it("fails closed when Cloudflare answers with an error or not a verdict", async () => {
+			const t = setup();
+			for (const reply of [
+				() => answer({ success: false, "error-codes": ["internal-error"] }),
+				() => answer({ success: false, "error-codes": ["bad-request"] }, 400),
+				() => answer({}, 500),
+				() => answer({ success: true }, 500),
+				() => answer({ success: true }, 400),
+				() => new Response("<html>bad gateway</html>", { status: 200 }),
+				() => answer(null),
+				// Only `success === true` passes: nothing truthy, and not a
+				// missing `success`.
+				() => answer({}),
+				() => answer({ "error-codes": [] }),
+				() => answer({ success: "true" }),
+				() => answer({ success: 1 }),
+				() => answer({ success: [true] }),
+				() => answer([{ success: true }]),
+			]) {
+				siteverify.mockImplementation(async () => reply());
+				await refusedUncounted(t, { turnstileToken: PASS }, CHECK_UNAVAILABLE);
+			}
+		});
+
+		it("tells a secret Cloudflare doesn't know from an outage, in the log and the code", async () => {
+			const logged: string[] = [];
+			const spies = (["warn", "error"] as const).map((level) =>
+				vi.spyOn(console, level).mockImplementation((...args) => {
+					logged.push(args.join(" "));
+				}),
+			);
+			try {
+				const t = setup();
+				// Cloudflare answers this with HTTP 400 (measured).
+				vi.stubEnv("TURNSTILE_SECRET_KEY", "not-a-secret-cloudflare-knows");
+				await refusedUncounted(
+					t,
+					{ turnstileToken: PASS },
+					CHECK_MISCONFIGURED,
+				);
+				expect(logged).toEqual([
+					expect.stringContaining("HTTP 400, invalid-input-secret"),
+				]);
+				expect(logged[0]).toContain("Check the secret");
+				logged.length = 0;
+				siteverify.mockImplementation(async () => {
+					throw new TypeError("fetch failed");
+				});
+				await refusedUncounted(t, { turnstileToken: PASS }, CHECK_UNAVAILABLE);
+				expect(logged).toEqual([
+					expect.stringContaining("couldn't be reached"),
+				]);
+				logged.length = 0;
+				siteverify.mockImplementation(async () => answer({}, 503));
+				await refusedUncounted(t, { turnstileToken: PASS }, CHECK_UNAVAILABLE);
+				expect(logged).toEqual([expect.stringContaining("HTTP 503")]);
+			} finally {
+				for (const spy of spies) spy.mockRestore();
+			}
+		});
+
+		it("refuses as misconfigured when the deployment has no secret", async () => {
+			const t = setup();
+			vi.stubEnv("TURNSTILE_SECRET_KEY", "");
+			await refusedUncounted(t, { turnstileToken: PASS }, CHECK_MISCONFIGURED);
+			expect(siteverify).not.toHaveBeenCalled();
+		});
+
+		it("never lets the secret or the token reach a reply, a log or the database", async () => {
+			const secret = "0x4AAAAAAA-this-stands-in-for-the-real-secret";
+			const token = "0.token-that-stands-in-for-a-real-one";
+			const logged: unknown[] = [];
+			const spies = (["log", "info", "warn", "error", "debug"] as const).map(
+				(level) =>
+					vi.spyOn(console, level).mockImplementation((...args) => {
+						logged.push(args);
+					}),
+			);
+			onTestFinished(() => {
+				for (const spy of spies) spy.mockRestore();
+			});
+			const seen: unknown[] = [];
+			const t = setup();
+			vi.stubEnv("TURNSTILE_SECRET_KEY", secret);
+			const replies = [
+				async () => answer({ success: true, "error-codes": [] }),
+				async () =>
+					answer({ success: false, "error-codes": ["invalid-input-response"] }),
+				async () =>
+					answer({ success: false, "error-codes": ["invalid-input-secret"] }),
+				async () =>
+					answer(
+						{ success: false, "error-codes": ["invalid-input-secret"] },
+						400,
+					),
+				async () => answer({ echoed: secret }, 500),
+				async () =>
+					answer(
+						{ success: false, "error-codes": [secret, token, "bad-request"] },
+						400,
+					),
+				async () => new Response(`not json: ${secret} ${token}`),
+				async () => {
+					throw new TypeError(`fetch failed for ${secret} ${token}`);
+				},
+				async () => {
+					throw new DOMException(`aborted ${secret} ${token}`, "AbortError");
+				},
+			];
+			// A token the length guard refuses, before Cloudflare is asked.
+			const tooLong = token.repeat(
+				Math.ceil(MAX_TURNSTILE_TOKEN_LENGTH / token.length) + 1,
+			);
+			for (const [reply, turnstileToken] of [
+				...replies.map((reply) => [reply, token] as const),
+				[replies[0], tooLong] as const,
+			]) {
+				siteverify.mockImplementation(reply);
+				try {
+					seen.push(
+						await t.action(api.hands.create, {
+							record: mtt,
+							turnstileToken,
+						}),
+					);
+				} catch (error) {
+					seen.push((error as { data?: unknown }).data, String(error));
+				}
+			}
+			seen.push(
+				await t.run(async (ctx) => [
+					await ctx.db.query("hands").collect(),
+					await ctx.db.query("usage").collect(),
+				]),
+			);
+			expect(logged.length).toBeGreaterThan(0);
+			const everything = JSON.stringify([seen, logged]);
+			expect(everything).not.toContain(secret);
+			expect(everything).not.toContain(token);
+			// The one place the secret was sent: the body of the request to
+			// Cloudflare's own address.
+			for (const [url, init] of siteverify.mock.calls) {
+				expect(String(url)).toBe(SITEVERIFY);
+				expect(new URLSearchParams(String(init?.body)).get("secret")).toBe(
+					secret,
+				);
+			}
+		});
+
+		it("reads the secret in one place: the check that `create` makes", () => {
+			const sources = import.meta.glob("../convex/**/*.ts", {
+				query: "?raw",
+				import: "default",
+				eager: true,
+			}) as Record<string, string>;
+			const reads = Object.entries(sources).flatMap(([file, text]) =>
+				[...text.matchAll(/TURNSTILE_SECRET_KEY/g)].map((m) => ({
+					file,
+					line: text.slice(0, m.index).split("\n").length,
+					text: text
+						.split("\n")
+						[text.slice(0, m.index).split("\n").length - 1].trim(),
+				})),
+			);
+			// Read once, and named once more in the log line for a missing secret.
+			expect(reads.map((r) => [r.file, r.text])).toEqual([
+				[
+					"../convex/hands.ts",
+					"const secret = process.env.TURNSTILE_SECRET_KEY;",
+				],
+				[
+					"../convex/hands.ts",
+					'console.error("Saving is refused: TURNSTILE_SECRET_KEY is not set.");',
+				],
+			]);
+			// Nothing else in the backend reads the environment.
+			for (const [file, text] of Object.entries(sources))
+				expect([...text.matchAll(/process\.env/g)].length, file).toBe(
+					file === "../convex/hands.ts" ? 1 : 0,
+				);
+			// And the function that reads it is called only by `create`.
+			const hands = sources["../convex/hands.ts"];
+			expect([...hands.matchAll(/verifyPerson\(/g)]).toHaveLength(2);
+			expect(hands).toMatch(
+				/export const create = action\(\{[\s\S]*?await verifyPerson\(turnstileToken\);/,
+			);
 		});
 	});
 });
