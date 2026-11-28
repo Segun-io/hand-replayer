@@ -148,9 +148,12 @@ function run(record: HandRecord): State[] {
 	// it adds, so a seat that straddles again, or straddles on top of its
 	// blind, adds the difference. The first straddle brings the seat's bet to
 	// the record's `straddle`, or puts the seat all in for less. Each later
-	// straddle doubles the bet to call, or puts the seat all in for any
-	// amount. Preflop action starts on the seat after the last straddler, who
-	// acts last.
+	// straddle doubles the bet to call, or puts the seat all in for more than
+	// the bet to call. Either way the bet to call becomes the doubled level or
+	// the straddler's bet, whichever is higher: a re-straddle all in for less
+	// than its level still raises the bet to call to the level, as a short big
+	// blind leaves it at the big blind. Preflop action starts on the seat after
+	// the last straddler, who acts last.
 	const sbPost = posts.find((a) => a.kind === "sb");
 	const headsUp = players.length === 2;
 	const sbSeat = headsUp ? record.buttonSeat : seats[0];
@@ -337,11 +340,19 @@ function run(record: HandRecord): State[] {
 				a.seat === bb &&
 				(a.kind === "ante" || a.kind === "bb");
 			if (a.kind === "straddle") {
+				// A straddle always owes something: before the first one a seat's
+				// bet is at most the big blind, below the record's straddle, and
+				// no bet is above the bet to call. In a record with no straddle the
+				// level is 0, and the post (always more than 0) is refused here.
 				const owed = nominal - p.bet;
+				// A later straddle all in for no more than the bet to call is a
+				// short call, so it is refused rather than read as a re-straddle.
 				if (
-					owed <= 0 ||
-					(a.amount !== Math.min(owed, p.stack) &&
-						(a === straddlePost || a.amount !== p.stack))
+					a === straddlePost
+						? a.amount !== Math.min(owed, p.stack)
+						: a.amount > p.stack ||
+							(a.amount !== owed && a.amount !== p.stack) ||
+							p.bet + a.amount <= s.currentBet
 				)
 					fail(i, "Incorrect forced post amount");
 			} else if (

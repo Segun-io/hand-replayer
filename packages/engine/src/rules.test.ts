@@ -208,6 +208,65 @@ describe("rules", () => {
 			"actions.2",
 			"Incorrect forced post amount",
 		],
+		// A later straddle all in for no more than the bet to call is a call,
+		// not a straddle: it can't raise the bet to call or move the action.
+		[
+			"later straddle all in for less than the bet to call",
+			{
+				...hand([100, 100, 100, 1, 100]),
+				straddle: 4,
+				actions: [
+					...hand().actions,
+					post(5, "straddle", 4),
+					post(4, "straddle", 1),
+				],
+			},
+			"actions.3",
+			"Incorrect forced post amount",
+		],
+		[
+			"later straddle all in for exactly the bet to call",
+			{
+				...hand([100, 100, 100, 4, 100]),
+				straddle: 4,
+				actions: [
+					...hand().actions,
+					post(5, "straddle", 4),
+					post(4, "straddle", 4),
+				],
+			},
+			"actions.3",
+			"Incorrect forced post amount",
+		],
+		[
+			"big blind re-straddle all in for no more than the bet to call",
+			{
+				...hand([100, 100, 4, 100]),
+				straddle: 4,
+				actions: [
+					...hand().actions,
+					post(4, "straddle", 4),
+					post(3, "straddle", 2),
+				],
+			},
+			"actions.3",
+			"Incorrect forced post amount",
+		],
+		[
+			"second straddler who also posted an extra blind",
+			{
+				...hand([100, 100, 100, 100, 100]),
+				straddle: 4,
+				actions: [
+					...hand().actions,
+					post(4, "straddle", 4),
+					post(5, "extraBb", 2),
+					post(5, "straddle", 6),
+				],
+			},
+			"actions.3",
+			"Extra post on forced blind or straddle seat",
+		],
 		[
 			"two small blinds",
 			hand([100, 100, 100], [...hand().actions, post(1, "sb", 1)]),
@@ -443,6 +502,76 @@ describe("rules", () => {
 			});
 			expect(s.players.find((p) => p.seat === 3)?.bet).toBe(8);
 			expect(s.pots).toEqual([{ amount: 25, eligible: [1, 2, 3, 4, 5, 6] }]);
+		});
+		it("with two straddlers, action starts after the last and ends on it", () => {
+			// The seat after the big blind straddles to 4, the button to 8.
+			const h = straddled(post(4, "straddle", 4), post(1, "straddle", 8));
+			let s = last(h);
+			expect(s.currentBet).toBe(8);
+			expect(s.toAct).toBe(2);
+			expect(legalActions(s)).toContainEqual({ type: "call", min: 7, max: 7 });
+			// Everyone calls in turn; the first straddler acts in turn, owing 4.
+			const calls: Action[] = [];
+			for (const [seat, owed] of [
+				[2, 7],
+				[3, 6],
+				[4, 4],
+				[5, 8],
+				[6, 8],
+			]) {
+				s = last({ ...h, actions: [...h.actions, ...calls] });
+				expect(s.toAct).toBe(seat);
+				expect(legalActions(s)).toContainEqual({
+					type: "call",
+					min: owed,
+					max: owed,
+				});
+				calls.push(act(seat, "call", owed));
+			}
+			// The last straddler acts last, with the option to check or raise.
+			s = last({ ...h, actions: [...h.actions, ...calls] });
+			expect(s.toAct).toBe(1);
+			expect(legalActions(s)).toEqual([
+				{ type: "check" },
+				{ type: "fold" },
+				{ type: "raise", min: 16, max: 100 },
+			]);
+			const done = last({
+				...h,
+				actions: [...h.actions, ...calls, act(1, "check")],
+			});
+			expect(done.toAct).toBeNull();
+			expect(done.pots).toEqual([{ amount: 48, eligible: [1, 2, 3, 4, 5, 6] }]);
+		});
+		it("with two straddlers, a raise in turn sends the action back round", () => {
+			// The small blind and the cutoff straddle; the button raises in turn.
+			const h = straddled(post(2, "straddle", 3), post(6, "straddle", 8));
+			expect(last(h).toAct).toBe(1);
+			const raised = last({
+				...h,
+				actions: [...h.actions, act(1, "raise", 16)],
+			});
+			expect(raised.toAct).toBe(2);
+			expect(legalActions(raised)).toContainEqual({
+				type: "call",
+				min: 12,
+				max: 12,
+			});
+		});
+		it("a re-straddle all in for less than its level keeps the level as the bet", () => {
+			// Seat 5 goes all in for 6 where the re-straddle is to 8: the bet to
+			// call is still 8, as for a short big blind, and the next seat acts.
+			const s = last({
+				...straddled(post(4, "straddle", 4), post(5, "straddle", 6)),
+				seats: six.seats.map((p) => (p.seat === 5 ? { ...p, stack: 6 } : p)),
+			});
+			expect(s.players.find((p) => p.seat === 5)).toMatchObject({
+				bet: 6,
+				allIn: true,
+			});
+			expect(s.currentBet).toBe(8);
+			expect(s.toAct).toBe(6);
+			expect(legalActions(s)).toContainEqual({ type: "call", min: 8, max: 8 });
 		});
 		it("a straddle may put the seat all in for more than the next level", () => {
 			const h = {

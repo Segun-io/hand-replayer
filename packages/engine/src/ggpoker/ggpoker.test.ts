@@ -622,6 +622,83 @@ describe("what GGPoker writes that the hand record can't hold", () => {
 		expect(exportGGPoker(hand)).toBe(text);
 	});
 
+	it("rejects a later straddle all in for no more than the bet to call", () => {
+		// Putting in $0.03 after a straddle to $0.10 is a short call, not a
+		// re-straddle. Read as one, it made the bet to call $0.20 and put the
+		// first straddler first to act, as the folds here are written, and
+		// the hand imported though no pot could be awarded.
+		const text = [
+			"Poker Hand #HD9990000112: Hold'em No Limit ($0.02/$0.05) - 2026/11/28 10:25:00",
+			"Table 'NLHReplayer3' 6-max Seat #6 is the button",
+			"Seat 1: 1b2c3d4e ($5 in chips)",
+			"Seat 2: Hero ($5.4 in chips)",
+			"Seat 3: 5f6a7b8c ($5 in chips)",
+			"Seat 4: 3a4b5c6d ($0.03 in chips)",
+			"Seat 5: 7e8f9a0b ($5 in chips)",
+			"Seat 6: 9d0e1f2a ($6 in chips)",
+			"1b2c3d4e: posts small blind $0.02",
+			"Hero: posts big blind $0.05",
+			"7e8f9a0b: straddle $0.1",
+			"3a4b5c6d: straddle $0.03 and is all-in",
+			"*** HOLE CARDS ***",
+			"Dealt to 1b2c3d4e ",
+			"Dealt to Hero [Ah Kh]",
+			"Dealt to 5f6a7b8c ",
+			"Dealt to 3a4b5c6d ",
+			"Dealt to 7e8f9a0b ",
+			"Dealt to 9d0e1f2a ",
+			"7e8f9a0b: folds",
+			"9d0e1f2a: folds",
+			"1b2c3d4e: folds",
+			"Hero: folds",
+			"5f6a7b8c: folds",
+			"*** SHOWDOWN ***",
+			"3a4b5c6d collected $0.15 from pot",
+			"*** SUMMARY ***",
+			"Total pot $0.15 | Rake $0 | Jackpot $0 | Bingo $0 | Fortune $0 | Tax $0",
+			"Seat 1: 1b2c3d4e (small blind) folded before Flop",
+			"Seat 2: Hero (big blind) folded before Flop",
+			"Seat 3: 5f6a7b8c folded before Flop (didn't bet)",
+			"Seat 4: 3a4b5c6d collected ($0.15)",
+			"Seat 5: 7e8f9a0b folded before Flop",
+			"Seat 6: 9d0e1f2a (button) folded before Flop (didn't bet)",
+		]
+			.join("\n")
+			.concat("\n");
+		expect(rejected(text)[0]).toEqual({
+			line: lineOf(text, "3a4b5c6d: straddle"),
+			message: "Incorrect forced post amount (actions.3)",
+		});
+	});
+
+	it("reads a straddle line as the bet without the seat's ante", () => {
+		// An ante is dead money, so it isn't part of the bet a straddle line
+		// gives: the cutoff's "straddle $0.1" still adds $0.10.
+		const text = straddleCutoff
+			.replace(
+				"8e9f0a1b: posts small blind $0.02",
+				[
+					"8e9f0a1b: posts the ante $0.01",
+					"2c3d4e5f: posts the ante $0.01",
+					"Hero: posts the ante $0.01",
+					"6a7b8c9d: posts the ante $0.01",
+					"0e1f2a3b: posts the ante $0.01",
+					"4c5d6e7f: posts the ante $0.01",
+					"8e9f0a1b: posts small blind $0.02",
+				].join("\n"),
+			)
+			.replace("Hero collected $0.26 from pot", "Hero collected $0.32 from pot")
+			.replace("Total pot $0.27", "Total pot $0.33")
+			.replace("Hero collected ($0.26)", "Hero collected ($0.32)");
+		const hand = parseOne(text);
+		expect(hand).toMatchObject({ ante: 1, anteType: "each", straddle: 10 });
+		expect(
+			hand.actions.filter((a) => a.type === "post" && a.kind === "straddle"),
+		).toMatchObject([{ seat: 5, amount: 10 }]);
+		expect(validate(hand)).toEqual([]);
+		expect(replay(hand).find((s) => s.toAct !== null)?.toAct).toBe(6);
+	});
+
 	it.each([
 		[
 			"a re-straddle that is not twice the bet",
