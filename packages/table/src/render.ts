@@ -1,3 +1,4 @@
+import { formatAmount } from "@hand-replayer/engine";
 import {
 	type Ctx,
 	drawCard,
@@ -13,7 +14,6 @@ import {
 	textWidth,
 	wrapText,
 } from "./draw";
-import { formatAmount, type Units } from "./format";
 import {
 	layoutTable,
 	type Point,
@@ -23,6 +23,9 @@ import {
 } from "./layout";
 import { type TableTheme, type ThemeName, themes } from "./theme";
 import type { Anchor, Scene, SceneSeat, Tag } from "./timeline";
+
+/** Amounts are drawn in chips (or the hand's currency) or in big blinds. */
+export type Units = "chips" | "bb";
 
 /**
  * What the caller adds on top of the hand. The renderer only gives these a

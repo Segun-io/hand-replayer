@@ -85,31 +85,33 @@ describe("buildTimeline", () => {
 
 	it("matches the engine's stacks, bets and pots at every settled step", () => {
 		for (const { record } of fixtures) {
-			const states = replay(record);
 			const tl = buildTimeline(record);
-			const posts = record.actions.findIndex((a) => a.type !== "post");
-			// Engine states in step order: the posts as one, then one per state.
-			let state = posts;
+			expect(tl.states).toEqual(replay(record));
 			for (const frame of tl.frames) {
-				if (frame.kind === "action" || frame.kind === "street") state++;
-				if (frame.kind === "deal" || frame.kind === "award") continue;
+				if (frame.kind === "award") continue;
 				const scene = sceneAt(tl, frame.settled);
-				const engine = states[state];
+				const engine = tl.states[frame.state];
 				expect(scene.seats.map((s) => [s.seat, s.stack])).toEqual(
 					engine.players.map((p) => [p.seat, p.stack]),
 				);
 				expect(scene.potTotal).toBe(sum(engine.pots.map((p) => p.amount)));
-				if (frame.kind !== "showdown") {
-					expect(scene.seats.map((s) => s.bet)).toEqual(
-						engine.players.map((p) => p.bet),
-					);
-					expect(scene.pots).toEqual(engine.pots);
-					expect(scene.seats.find((s) => s.toAct)?.seat ?? null).toBe(
-						engine.toAct,
-					);
-				}
+				expect(scene.board.map((c) => c.card)).toEqual(engine.board);
+				// A showdown at the end of the betting has swept the bets in.
+				if (frame.kind === "showdown") continue;
+				expect(scene.seats.map((s) => s.bet)).toEqual(
+					engine.players.map((p) => p.bet),
+				);
+				expect(scene.pots).toEqual(frame.kind === "deal" ? [] : engine.pots);
+				expect(scene.seats.find((s) => s.toAct)?.seat ?? null).toBe(
+					engine.toAct,
+				);
 			}
-			expect(state).toBe(states.length - 1);
+			// Every engine state is shown by a step, in order.
+			expect([...new Set(tl.frames.map((f) => f.state))]).toEqual(
+				tl.states
+					.map((_, i) => i)
+					.filter((i) => i === 0 || i >= tl.frames[1].state),
+			);
 		}
 	});
 

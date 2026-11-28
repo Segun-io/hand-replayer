@@ -51,6 +51,11 @@ export interface Frame {
 	settled: number;
 	/** When the next step starts. */
 	end: number;
+	/**
+	 * Index into `timeline.states` of the engine state this step shows, for
+	 * asking the engine about the step, for example its `stats`.
+	 */
+	state: number;
 	/** Indices into `record.actions` this step shows; several for `posts`. */
 	actions: number[];
 	/** The note on this step's action, from `record.notes`. */
@@ -90,6 +95,8 @@ interface Still {
 
 export interface Timeline {
 	record: HandRecord;
+	/** The engine's states for the record, from `replay`. */
+	states: State[];
 	/** One frame per step, in order. */
 	frames: Frame[];
 	/** Length of the whole replay in ms at normal speed. */
@@ -167,6 +174,8 @@ export function buildTimeline(
 	const frames: Frame[] = [];
 	const stills: Still[] = [];
 	let clock = 0;
+	/** The engine state the step being built shows. */
+	let stateIndex = 0;
 	const push = (
 		kind: StepKind,
 		still: Still,
@@ -185,6 +194,7 @@ export function buildTimeline(
 			start: clock,
 			settled: clock + tween,
 			end: clock + tween + hold,
+			state: stateIndex,
 			actions,
 			note: notes.length ? notes.join(" ") : null,
 			tweens,
@@ -292,9 +302,9 @@ export function buildTimeline(
 	// Step 1: blinds, antes and straddles, together.
 	const firstAction = record.actions.findIndex((a) => a.type !== "post");
 	const postCount = firstAction < 0 ? record.actions.length : firstAction;
-	let stateIndex = 0;
 	let actionIndex = 0;
 	if (postCount > 0) {
+		stateIndex = postCount;
 		const still = fromState(states[postCount], last());
 		const rank = Object.keys(POST_LABELS);
 		for (const seat of seatNumbers) {
@@ -316,7 +326,6 @@ export function buildTimeline(
 			"preflop",
 			Array.from({ length: postCount }, (_, i) => i),
 		);
-		stateIndex = postCount;
 		actionIndex = postCount;
 	}
 
@@ -472,6 +481,7 @@ export function buildTimeline(
 
 	return {
 		record,
+		states,
 		frames,
 		duration: clock,
 		stills,

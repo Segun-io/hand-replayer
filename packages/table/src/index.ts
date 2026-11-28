@@ -1,6 +1,5 @@
 export { FONT_FAMILY, FONT_WEIGHTS } from "./draw";
 export { loadTableFonts } from "./fonts";
-export { type AmountContext, formatAmount, type Units } from "./format";
 export {
 	type LayoutInput,
 	layoutTable,
@@ -16,6 +15,7 @@ export {
 	type RenderOptions,
 	render,
 	statsPerRow,
+	type Units,
 } from "./render";
 export {
 	contrast,

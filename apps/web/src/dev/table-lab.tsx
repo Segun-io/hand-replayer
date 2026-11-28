@@ -1,7 +1,10 @@
-import { equity as exactEquity } from "@hand-replayer/engine";
+import {
+	equity as exactEquity,
+	formatAmount,
+	stats,
+} from "@hand-replayer/engine";
 import {
 	buildTimeline,
-	formatAmount,
 	loadTableFonts,
 	type Overlay,
 	render,
@@ -9,6 +12,7 @@ import {
 	sceneAt,
 	stepAt,
 	type ThemeName,
+	type Timeline,
 	type Units,
 } from "@hand-replayer/table";
 import { fixtures } from "@hand-replayer/table/fixtures";
@@ -99,8 +103,20 @@ function Toggle(props: {
 	);
 }
 
-/** Sample overlay content, so the renderer's overlay slots can be seen. */
-function sampleOverlay(scene: Scene, units: Units): Overlay {
+/**
+ * What a caller would put in the renderer's overlay slots: the engine's
+ * stats for the step and the exact equity of the hands that are known.
+ */
+function overlayFor(
+	timeline: Timeline,
+	step: number,
+	scene: Scene,
+	units: Units,
+): Overlay {
+	const { record, states, frames } = timeline;
+	const figures = stats(states, frames[step].state, record);
+	const amount = (n: number | null | undefined) =>
+		n == null ? "–" : formatAmount(n, record, units);
 	const live = scene.seats.filter((s) => !s.folded);
 	const known = live.filter((s) => s.cards.length === 2 && s.cards[0].card);
 	const board = scene.board.map((c) => c.card);
@@ -116,10 +132,13 @@ function sampleOverlay(scene: Scene, units: Units): Overlay {
 	}
 	return {
 		stats: [
-			{ label: "Pot", value: formatAmount(scene.potTotal, scene, units) },
-			{ label: "Street", value: scene.street },
-			{ label: "Players in", value: String(live.length) },
-			{ label: "Step", value: String(scene.step + 1) },
+			{ label: "SPR", value: figures.spr?.toFixed(1) ?? "–" },
+			{ label: "Effective", value: amount(figures.effectiveStack) },
+			{ label: "To call", value: amount(figures.facing?.toCall) },
+			{
+				label: "Pot odds",
+				value: figures.facing ? `${Math.round(figures.facing.potOdds)}%` : "–",
+			},
 		],
 		equity,
 	};
@@ -158,8 +177,8 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 	const frame = timeline.frames[step];
 	const scene = useMemo(() => sceneAt(timeline, t), [timeline, t]);
 	const overlayData = useMemo(
-		() => (overlay ? sampleOverlay(scene, units) : undefined),
-		[overlay, scene, units],
+		() => (overlay ? overlayFor(timeline, step, scene, units) : undefined),
+		[overlay, timeline, step, scene, units],
 	);
 
 	// The font has to be there before the first draw.
