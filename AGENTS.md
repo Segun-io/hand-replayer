@@ -16,6 +16,6 @@ Work is tracked in GitHub issues. Every open issue has one `type:` label and one
 ## Local development
 
 - Run the web app with `pnpm --filter web dev`.
-- Start the local Convex backend with `pnpm --filter @hand-replayer/backend dev` and follow the Convex CLI setup prompts.
+- Start a local Convex backend with `sh scripts/start-local-convex.sh`. It runs on this machine at `http://127.0.0.1:3210` and needs no Convex account. Playwright starts it the same way, so don't create Convex cloud projects for development or tests.
 - The pure TypeScript poker engine lives in `packages/engine`; it has no runtime dependencies.
 - Run the full check suite with `pnpm verify`.

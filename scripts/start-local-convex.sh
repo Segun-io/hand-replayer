@@ -1,12 +1,9 @@
 #!/usr/bin/env sh
+# Starts a Convex backend on this machine with no Convex account or cloud
+# project. Playwright uses it, locally and in CI.
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-REPO_ROOT=$(dirname "$SCRIPT_DIR")
-cd "$REPO_ROOT"
+cd "$(dirname "$SCRIPT_DIR")"
 
-if [ ! -f packages/backend/.env.local ]; then
-	pnpm --filter @hand-replayer/backend exec convex dev --configure new --project hand-replayer --dev-deployment local --once --typecheck disable
-fi
-
-pnpm --filter @hand-replayer/backend dev
+CONVEX_AGENT_MODE=anonymous exec pnpm --filter @hand-replayer/backend dev
