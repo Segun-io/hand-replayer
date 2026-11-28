@@ -43,13 +43,26 @@ function choose(n: number, k: number): number {
  * board. Never samples. Uses no DOM or Node APIs, so it runs in a Web Worker.
  */
 export function equity(input: EquityInput): EquityResult {
+	if (!input || !Array.isArray(input.hands)) {
+		throw new Error("hands must be an array of two-card hands");
+	}
 	const { hands, board = [], dead = [], onProgress } = input;
 	if (hands.length < 2 || hands.length > 9) {
 		throw new Error(`Expected 2 to 9 hands, got ${hands.length}`);
 	}
 	for (const hand of hands) {
+		if (!Array.isArray(hand)) {
+			throw new Error(
+				`Each hand must be an array of 2 cards, got ${typeof hand}`,
+			);
+		}
 		if (hand.length !== 2) {
 			throw new Error(`Each hand needs 2 cards, got ${hand.length}`);
+		}
+		// Index access, not an array method: methods skip the holes of a sparse
+		// array, and a hole must not pass as a card.
+		if (typeof hand[0] !== "string" || typeof hand[1] !== "string") {
+			throw new Error('Each card in a hand must be text such as "As"');
 		}
 	}
 	if (![0, 3, 4, 5].includes(board.length)) {

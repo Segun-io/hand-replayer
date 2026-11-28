@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { compareRanks, referenceRank } from "../../test/reference";
 import { formatCard, parseCard } from "./cards";
 import { evaluate, evaluateCodes } from "./evaluate";
-import { compareRanks, referenceRank } from "./reference";
 
 const hand = (text: string) => text.split(" ");
 const value = (text: string) => evaluate(hand(text)).value;
@@ -17,10 +17,29 @@ describe("cards", () => {
 		expect(() => evaluate(hand("As Ks Qs Js Xs"))).toThrow(/Invalid card/);
 		expect(() => evaluate(hand("As As Qs Js Ts"))).toThrow(/Duplicate/);
 		expect(() => evaluate(hand("As Ks Qs Js"))).toThrow(/5 to 7/);
+		expect(() => evaluateCodes([0, 1, 2, 3, 52])).toThrow(/Invalid card code/);
 	});
 });
 
 describe("evaluate", () => {
+	it("counts every five-card hand in the known category frequencies", () => {
+		const counts = Array<number>(9).fill(0);
+		for (let a = 0; a < 48; a++) {
+			for (let b = a + 1; b < 49; b++) {
+				for (let c = b + 1; c < 50; c++) {
+					for (let d = c + 1; d < 51; d++) {
+						for (let e = d + 1; e < 52; e++) {
+							counts[evaluateCodes([a, b, c, d, e]) >> 20]++;
+						}
+					}
+				}
+			}
+		}
+		expect(counts).toEqual([
+			1_302_540, 1_098_240, 123_552, 54_912, 10_200, 5_108, 3_744, 624, 40,
+		]);
+	});
+
 	it.each([
 		["2c 3d 4h 5s 7c 9d Jh", "High Card", "High Card, Jack"],
 		["Kc Kd 4h 5s 7c 9d Jh", "Pair", "Pair of Kings"],
