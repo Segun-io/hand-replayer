@@ -164,13 +164,16 @@ export function contentKey(record: HandRecord): string {
 	const heroSeat = record.seats.find(
 		(s) => s.seat === record.heroSeat && s.cards,
 	)?.seat;
+	// The first showdown entry and the first seat with each seat number, as
+	// `find` would return them, looked up in constant time so that a record
+	// with many entries costs time linear in its size.
+	const entryFor = firstBySeat(entries);
+	const seatFor = firstBySeat(record.seats);
 	// As the exporters read them: a showdown entry's cards, or else the seat's.
 	const shown = (seat: number) =>
-		entries.find((e) => e.seat === seat)?.cards ??
-		record.seats.find((s) => s.seat === seat)?.cards ??
-		undefined;
+		entryFor(seat)?.cards ?? seatFor(seat)?.cards ?? undefined;
 	const seatCards = (s: Seat) => {
-		const entry = entries.find((e) => e.seat === s.seat);
+		const entry = entryFor(s.seat);
 		if (s.seat === heroSeat) return s.cards;
 		if (entry?.type === "show")
 			return folded.has(s.seat) ? shown(s.seat) : (s.cards ?? entry.cards);
@@ -269,6 +272,19 @@ export function contentKey(record: HandRecord): string {
 	return JSON.stringify(sorted(played));
 }
 
+/**
+ * Finds the first item with a given `seat`, as `items.find((x) => x.seat ===
+ * seat)` does, in constant time after one pass over the items.
+ */
+function firstBySeat<T extends { seat?: unknown }>(
+	items: readonly T[],
+): (seat: unknown) => T | undefined {
+	const first = new Map<unknown, T>();
+	for (const x of items) if (!first.has(x.seat)) first.set(x.seat, x);
+	// A Map finds NaN under NaN, where `===` never matches it.
+	return (seat) => (Number.isNaN(seat) ? undefined : first.get(seat));
+}
+
 const MASK64 = (1n << 64n) - 1n;
 
 /**
@@ -345,16 +361,21 @@ function fromVersion1(h: Record<string, unknown>): Record<string, unknown> {
 	const out: Record<string, unknown> = { ...h, version: 2, schemaVersion: 2 };
 	if (!object(h.source)) return out;
 	const source: Record<string, unknown> = { ...h.source };
-	const lines =
-		typeof source.rawText === "string" ? source.rawText.split(/\r?\n/) : [];
-	const table = /^Table '(.+)' \d+-max /.exec(lines[1] ?? "")?.[1];
+	// Only the first two lines are read, and for GGPoker the first line that
+	// starts with "Total pot ", each up to its end. Each is read as
+	// `rawText.split(/\r?\n/)` gives it, and nothing else of the text is
+	// split or matched.
+	const raw = typeof source.rawText === "string" ? source.rawText : "";
+	const first = lineAt(raw, 0);
+	const next = raw.indexOf("\n");
+	const second = next === -1 ? "" : lineAt(raw, next + 1);
+	const table = /^Table '(.+)' \d+-max /.exec(second)?.[1];
 	if (table !== undefined) out.tableName = table;
-	const time = / - (\d{4}\/.+?)\s*$/.exec(lines[0] ?? "")?.[1];
+	const time = headerTimeOf(first);
 	if (time !== undefined) source.headerTime = time;
 	if (source.site === "GGPoker") {
 		const cash = !object(h.tournament);
-		const parts = lines
-			.find((l) => l.startsWith("Total pot "))
+		const parts = firstLineStarting(raw, "Total pot ")
 			?.trimEnd()
 			.split(" | ")
 			.slice(1)
@@ -371,6 +392,55 @@ function fromVersion1(h: Record<string, unknown>): Record<string, unknown> {
 	if (validateSchema(out).length === 0)
 		source.fingerprint = fingerprint(out as unknown as HandRecord);
 	return out;
+}
+
+/** The line of `text` that starts at `start`, as `text.split(/\r?\n/)` gives it. */
+function lineAt(text: string, start: number): string {
+	const end = text.indexOf("\n", start);
+	if (end === -1) return text.slice(start);
+	return text.slice(start, text[end - 1] === "\r" ? end - 1 : end);
+}
+
+/** The first line of `text` that starts with `prefix`, which has no line break. */
+function firstLineStarting(text: string, prefix: string): string | undefined {
+	if (text.startsWith(prefix)) return lineAt(text, 0);
+	const i = text.indexOf(`\n${prefix}`);
+	return i === -1 ? undefined : lineAt(text, i + 1);
+}
+
+// What `.` does not match.
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+const YEAR = /^\d{4}\/$/;
+
+/**
+ * The header's time: what `/ - (\d{4}\/.+?)\s*$/.exec(line)?.[1]` gives, in
+ * time linear in the line's length, where that regex takes time quadratic in a
+ * run of white space, or in a run of " - 2020/" before a line break.
+ *
+ * That is the text after the first " - " and a year and slash from which the
+ * rest of the line, white space at its end aside, has no line break, with at
+ * least one character after the slash, and without the white space at its end.
+ */
+function headerTimeOf(line: string): string | undefined {
+	// `\s` and `trimEnd` remove the same characters.
+	const end = line.trimEnd().length;
+	// A match must start after the last line break before `end`.
+	const last =
+		end === 0
+			? -1
+			: Math.max(
+					...["\n", "\r", "\u2028", "\u2029"].map((c) =>
+						line.lastIndexOf(c, end - 1),
+					),
+				);
+	for (
+		let i = line.indexOf(" - ", Math.max(0, last - 7));
+		i !== -1 && i + 9 <= line.length;
+		i = line.indexOf(" - ", i + 1)
+	)
+		if (YEAR.test(line.slice(i + 3, i + 8)) && !LINE_BREAK.test(line[i + 8]))
+			return line.slice(i + 3, Math.max(end, i + 9));
+	return undefined;
 }
 
 const object = (x: unknown): x is Record<string, unknown> =>
@@ -554,6 +624,18 @@ export function validateSchema(value: unknown): HandError[] {
 				);
 		}
 	if (h.showdown !== undefined) {
+		// Each entry's seat and that seat's cards are looked up, not searched
+		// for, so that many entries or many cards cost time linear in their
+		// number.
+		const seatFor = firstBySeat(
+			Array.isArray(h.seats) ? h.seats.filter(object) : [],
+		);
+		const held = new Map<unknown[], Set<unknown>>();
+		const heldBy = (cards: unknown[]) => {
+			const set = held.get(cards) ?? new Set(cards);
+			held.set(cards, set);
+			return set;
+		};
 		if (!Array.isArray(h.showdown)) check(false, "showdown", "Expected array");
 		else
 			for (const [i, s] of h.showdown.entries()) {
@@ -569,17 +651,19 @@ export function validateSchema(value: unknown): HandError[] {
 					"Invalid showdown type",
 				);
 				if (s.cards !== undefined) {
-					const original = Array.isArray(h.seats)
-						? h.seats.find((x) => object(x) && x.seat === s.seat)
-						: undefined;
-					const known = new Set(seen);
-					if (object(original) && Array.isArray(original.cards))
-						for (const c of original.cards) known.delete(c);
+					const original = seatFor(s.seat);
+					const own =
+						original && Array.isArray(original.cards)
+							? heldBy(original.cards)
+							: undefined;
+					// `seen` holds at most the 52 cards.
+					const known = new Set(
+						own ? [...seen].filter((c) => !own.has(c)) : seen,
+					);
 					cards(s.cards, 2, `${p}.cards`, known);
-					if (object(original) && Array.isArray(original.cards))
+					if (own)
 						check(
-							Array.isArray(s.cards) &&
-								s.cards.every((c) => (original.cards as unknown[]).includes(c)),
+							Array.isArray(s.cards) && s.cards.every((c) => own.has(c)),
 							`${p}.cards`,
 							"Conflicting hole cards",
 						);

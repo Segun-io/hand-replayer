@@ -13,6 +13,7 @@ import { exportPokerStars, parsePokerStars } from "./pokerstars";
 import psDeadBlind from "./pokerstars/fixtures/dead_blind_sitting_out.txt?raw";
 import psEndsPreflop from "./pokerstars/fixtures/ends_preflop.txt?raw";
 import psSidePots from "./pokerstars/fixtures/side_pots_3way_allin.txt?raw";
+import { validate } from "./rules";
 
 const one = (result: { hands: HandRecord[]; errors: unknown[] }) => {
 	expect(result.errors).toEqual([]);
@@ -104,6 +105,154 @@ describe("migrate", () => {
 		const v1 = asVersion1(stars(psGtowCash)) as Record<string, unknown>;
 		expect(() => migrate({ ...v1, sb: -1 })).toThrow("sb");
 	});
+});
+
+// The save endpoint (#12) runs `migrate()` and `validate` on records from
+// anyone, so their time must stay linear in the record's size. The bound is
+// relative to the same record with an ordinary hand's text of the same size,
+// so a slow runner moves both. Before this test, a run of spaces in the first
+// line took 2.5 s at 64 KB and 40 s at 256 KB, and a run of " - 2020/" before
+// a U+2028 took 1.5 s and 23 s.
+describe("migrate and validate on hostile records", () => {
+	const time = (record: unknown) => {
+		let best = Number.POSITIVE_INFINITY;
+		for (let i = 0; i < 2; i++) {
+			const copy = structuredClone(record);
+			const start = performance.now();
+			try {
+				validate(migrate(copy));
+			} catch {
+				// An invalid record is refused, which is what the endpoint does.
+			}
+			best = Math.min(best, performance.now() - start);
+		}
+		return best;
+	};
+	const fill = (head: string, unit: string, size: number, tail = "x") =>
+		head +
+		unit.repeat(Math.ceil((size - head.length - tail.length) / unit.length)) +
+		tail;
+	const withRaw = (h: HandRecord, rawText: string) => {
+		const v1 = asVersion1(h) as Record<string, unknown>;
+		return { ...v1, source: { ...(v1.source as object), rawText } };
+	};
+	const starsHand = stars(psGtowCash);
+	const ggHand = gg(ggSidePotRake);
+	const header = "PokerStars Hand #1: Hold'em No Limit ($0.5/$1) - 2026/";
+	const texts = (n: number): [string, string][] => [
+		["a run of spaces in the header", fill(header, " ", n)],
+		["a run of ' - 2026/' before U+2028", fill("H", " - 2026/", n, " x")],
+		["a run of digits in the header", fill("H - ", "1", n)],
+		["one long line of ' - ' and text", fill("", "ab - c", n)],
+		["many short lines", fill("", "a\n", n)],
+		["many CRLF line ends", fill("", "\r\n", n)],
+		["quotes and digits in the table line", fill("H\nTable '", "' 1", n, "")],
+		["a run of spaces in the table line", fill("H\nTable '", " ", n, "")],
+		[
+			"a Total pot line of many parts",
+			fill("H\nT\nTotal pot 1", " | Rake 1,111", n, ""),
+		],
+		[
+			"a run of spaces in the Total pot line",
+			fill("H\nT\nTotal pot 1 | Rake ", " ", n),
+		],
+		[
+			"a run of digits in the Total pot line",
+			fill("H\nT\nTotal pot 1 | Rake $", "1", n),
+		],
+	];
+	const records = (n: number): [string, unknown][] => {
+		const seat = (i: number) => starsHand.seats[i].seat;
+		const many = (unit: unknown) =>
+			Array(Math.ceil(n / JSON.stringify(unit).length)).fill(unit);
+		const v1 = asVersion1(starsHand) as Record<string, unknown>;
+		const seats = v1.seats as Record<string, unknown>[];
+		return [
+			[
+				"many showdown entries for two seats",
+				{
+					...v1,
+					showdown: [
+						...many({ seat: seat(0), type: "muck" }).slice(0, n / 50),
+						...many({ seat: seat(1), type: "show" }).slice(0, n / 50),
+					],
+				},
+			],
+			[
+				"many empty seats and showdown entries with cards",
+				{
+					...v1,
+					seats: [...seats, ...many({}).slice(0, n / 8)],
+					showdown: many({ seat: 0, cards: [] }).slice(0, n / 40),
+				},
+			],
+			[
+				"a seat's many cards against a showdown entry's",
+				{
+					...v1,
+					seats: [
+						{ ...seats[0], cards: [...many("x").slice(0, n / 10), "Ac"] },
+						...seats.slice(1),
+					],
+					showdown: [
+						{ seat: seat(0), type: "show", cards: many("Ac").slice(0, n / 10) },
+					],
+				},
+			],
+			[
+				"a seat's many cards against many showdown entries",
+				{
+					...v1,
+					seats: [
+						{ ...seats[0], cards: many("x").slice(0, n / 10) },
+						...seats.slice(1),
+					],
+					showdown: many({ seat: seat(0), cards: [] }).slice(0, n / 40),
+				},
+			],
+			[
+				"a long tournament name",
+				{
+					...(asVersion1(stars(psGtowMtt)) as object),
+					tournament: {
+						...(stars(psGtowMtt).tournament as object),
+						name: fill("$1", "+$1.11", n, " USD!"),
+					},
+				},
+			],
+			[
+				"long seat names and notes",
+				{
+					...v1,
+					seats: seats.map((s) => ({ ...s, name: fill("", " -", n / 8) })),
+					notes: { 0: fill("", " \r\n", n / 2) },
+				},
+			],
+		];
+	};
+	for (const n of [64 * 1024, 256 * 1024])
+		it(`stays linear at ${n / 1024} KB`, () => {
+			const ordinary = fill("", `${psGtowCash}\n\n`, n, "");
+			const baseline = Math.max(
+				time(withRaw(starsHand, ordinary)),
+				time(withRaw(ggHand, ordinary)),
+			);
+			const bound = Math.max(250, 50 * baseline);
+			const slow: string[] = [];
+			const cases: [string, unknown][] = [
+				...texts(n).flatMap(([label, text]): [string, unknown][] => [
+					[`PokerStars, ${label}`, withRaw(starsHand, text)],
+					[`GGPoker, ${label}`, withRaw(ggHand, text)],
+				]),
+				...records(n),
+			];
+			for (const [label, record] of cases) {
+				expect(JSON.stringify(record).length).toBeGreaterThan(n * 0.9);
+				const ms = time(record);
+				if (ms > bound) slow.push(`${label}: ${ms.toFixed(0)} ms`);
+			}
+			expect(slow, `bound ${bound.toFixed(0)} ms`).toEqual([]);
+		}, 120_000);
 });
 
 /** What each exporter writes for the hand, or the reason it can't. */
