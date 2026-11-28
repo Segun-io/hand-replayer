@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { Ctx } from "./draw";
-import { headsUpCash, nineHanded, sidePotShowdown } from "./fixtures";
-import { type RenderOptions, render } from "./render";
+import {
+	finalTable,
+	fixtures,
+	headsUpCash,
+	nineHanded,
+	sidePotShowdown,
+	winnerNotRecorded,
+} from "./fixtures";
+import { layoutTable } from "./layout";
+import { layoutFor, type RenderOptions, render } from "./render";
 import { themes } from "./theme";
 import { buildTimeline, sceneAt } from "./timeline";
 
@@ -68,6 +76,35 @@ describe("render", () => {
 			shove?.settled ?? 0,
 		);
 		expect(draw(rebuilt).log).toEqual(first);
+	});
+
+	it("resets the drawing settings a caller may have left on the context", () => {
+		const { log } = draw();
+		const firstMark = log.findIndex((line) => line.startsWith("fillRect("));
+		const setup = log.slice(0, firstMark);
+		expect(setup[0]).toBe("save()");
+		for (const setting of [
+			"globalAlpha=1",
+			'globalCompositeOperation="source-over"',
+			'filter="none"',
+			'shadowColor="transparent"',
+			"shadowBlur=0",
+			"shadowOffsetX=0",
+			"shadowOffsetY=0",
+			'lineCap="butt"',
+			'lineJoin="round"',
+			"miterLimit=10",
+			"setLineDash([])",
+			"lineDashOffset=0",
+			'direction="ltr"',
+			'fontKerning="auto"',
+			'fontStretch="normal"',
+			'fontVariantCaps="normal"',
+			'textRendering="auto"',
+			'wordSpacing="0px"',
+		])
+			expect(setup).toContain(setting);
+		expect(log.at(-1)).toBe("restore()");
 	});
 
 	it("draws part-way through a tween, and differently from the settled step", () => {
@@ -150,6 +187,143 @@ describe("render", () => {
 		expect(texts).not.toContain("TheMightyQuinnOfKent");
 		expect(texts.some((t) => /^TheMighty.*…$/.test(t))).toBe(true);
 		expect(texts).toContain("Lucía M.");
+	});
+});
+
+describe("action tags", () => {
+	const u = layoutFor(shoveScene, video).u;
+	const danger = themes.dark.danger;
+	const tags = (scene = shoveScene) => {
+		const { log } = draw(scene);
+		return {
+			/** Tags filled with the danger colour. */
+			solid: log.filter((line) => line === `fillStyle="${danger}"`).length,
+			/** Tags outlined in it; the chip's marks are the same red, but thinner. */
+			outlined: log.filter(
+				(line, i) =>
+					line === `strokeStyle="${danger}"` &&
+					log[i + 1] === `lineWidth=${0.3 * u}`,
+			).length,
+		};
+	};
+
+	it("fills only the all-in of the current step, and outlines an earlier one", () => {
+		// NightOwl88 has just shoved; Okonkwo went all in two actions before.
+		expect(
+			shoveScene.seats.flatMap((s) =>
+				s.tag?.tone === "danger" ? [[s.name, s.tag.fresh]] : [],
+			),
+		).toEqual([
+			["NightOwl88", true],
+			["Okonkwo", false],
+		]);
+		expect(tags()).toEqual({ solid: 1, outlined: 1 });
+	});
+
+	it("leaves no all-in filled once someone else has acted", () => {
+		const call = timeline.frames.find((f) => f.actions.includes(16));
+		const scene = sceneAt(timeline, call?.settled ?? 0);
+		// Ines_R called with chips behind; the other two are all in.
+		expect(tags(scene)).toEqual({ solid: 0, outlined: 2 });
+		// The call is the one loud tag now.
+		expect(draw(scene).fills()).toContain(themes.dark.accent);
+	});
+});
+
+describe("a hand whose winner the record does not give", () => {
+	const hand = buildTimeline(winnerNotRecorded);
+
+	it("says so in the pot tag on the last step, and only there", () => {
+		const notice = "WINNER NOT RECORDED";
+		const last = draw(sceneAt(hand, hand.duration)).texts();
+		expect(last).toContain(notice);
+		expect(last).toContain("$3,706.00");
+		expect(last.some((t) => t.startsWith("WINS"))).toBe(false);
+		const before = hand.frames.at(-2)?.settled ?? 0;
+		expect(draw(sceneAt(hand, before)).texts()).not.toContain(notice);
+		expect(draw(sceneAt(timeline, timeline.duration)).texts()).not.toContain(
+			notice,
+		);
+	});
+});
+
+describe("room for amounts", () => {
+	const options = (units: "chips" | "bb"): RenderOptions => ({
+		...video,
+		units,
+	});
+	/** The layout with the room every hand gets, whatever its amounts. */
+	const plain = (hand: ReturnType<typeof buildTimeline>) =>
+		layoutTable({
+			width: 1920,
+			height: 1080,
+			seats: hand.record.seats.length,
+			note: sceneAt(hand, 0).hasNotes,
+		});
+
+	it("lays a hand out once: every step gets the same layout", () => {
+		for (const { record } of fixtures) {
+			const hand = buildTimeline(record);
+			const first = layoutFor(sceneAt(hand, 0), video);
+			for (const frame of hand.frames) {
+				expect(layoutFor(sceneAt(hand, frame.settled), video)).toEqual(first);
+				expect(
+					layoutFor(sceneAt(hand, (frame.start + frame.settled) / 2), video),
+				).toEqual(first);
+			}
+		}
+	});
+
+	it("keeps the usual room for amounts of up to six characters", () => {
+		for (const record of [sidePotShowdown, nineHanded, headsUpCash]) {
+			const hand = buildTimeline(record);
+			expect(layoutFor(sceneAt(hand, 0), video)).toEqual(plain(hand));
+		}
+	});
+
+	it("moves a seven-figure bet clear of its plate, the board and the pot tag", () => {
+		const hand = buildTimeline(finalTable);
+		expect(hand.amounts.bets).toContain(6295000);
+		expect(hand.amounts.pots).toContainEqual([4685000, 12590000]);
+		const layout = layoutFor(sceneAt(hand, 0), video);
+		expect(layout.fits).toBe(true);
+		// "6,295,000" at 2.5u is 9.9u wide in the table's font: with the chip
+		// and the padding the marker is 15.5u, where 12u was kept before.
+		const marker = 15.5 * layout.u;
+		// The button sits to the hero's left, level with the board.
+		const side = layout.seats[2];
+		expect(side.bet.x - marker / 2).toBeGreaterThan(
+			side.plate.x + side.plate.w,
+		);
+		expect(side.bet.x + marker / 2).toBeLessThan(layout.board[0].x);
+		// With only the usual room, the same marker reached over the board.
+		const usual = plain(hand);
+		expect(usual.seats[2].bet.x + (15.5 * usual.u) / 2).toBeGreaterThan(
+			usual.board[0].x,
+		);
+	});
+
+	it("measures the amounts in the units they are drawn in", () => {
+		const hand = buildTimeline(finalTable);
+		const scene = sceneAt(hand, 0);
+		// In big blinds the same bets are short ("78.69 BB"), but two pots of
+		// five characters and "BB" need more than the usual pot tag.
+		const bb = layoutFor(scene, options("bb"));
+		const chips = layoutFor(scene, options("chips"));
+		expect(bb).not.toEqual(chips);
+		expect(bb.fits).toBe(true);
+		expect(bb.u).toBeGreaterThanOrEqual(chips.u);
+	});
+
+	it("never squeezes the side pots into a fixed width", () => {
+		const hand = buildTimeline(finalTable);
+		const call = hand.frames.find((f) => f.actions.includes(17));
+		const { log } = draw(sceneAt(hand, call?.settled ?? 0));
+		const line = log.find((l) => l.startsWith('fillText("MAIN'));
+		// Text, x and y, and no maximum width to condense it into.
+		expect(line).toMatch(
+			/^fillText\("MAIN 4,685,000 {2}· {2}SIDE 12,590,000",[\d.]+,[\d.]+,\)$/,
+		);
 	});
 });
 

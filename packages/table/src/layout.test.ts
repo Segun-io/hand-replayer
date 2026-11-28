@@ -12,32 +12,51 @@ const shapes: [name: string, width: number, height: number][] = [
 	["wide player", 1600, 800],
 ];
 const seatCounts = [2, 3, 4, 5, 6, 7, 8, 9];
+/** Room for seven-figure bets and two seven-figure pots, as `render` asks for it. */
+const wideRoom = { betW: 16, potW: 34 };
 const cases = shapes.flatMap(([name, width, height]) =>
 	seatCounts.flatMap((seats) =>
-		[false, true].map((bands) => ({ name, width, height, seats, bands })),
+		[false, true].flatMap((bands) =>
+			[false, true].map((wide) => ({
+				name,
+				width,
+				height,
+				seats,
+				bands,
+				wide,
+			})),
+		),
 	),
 );
 
 describe("layoutTable", () => {
 	it.each(cases)(
-		"fits $seats seats in a $name ($width x $height, bands: $bands)",
-		({ width, height, seats, bands }) => {
+		"fits $seats seats in a $name ($width x $height, bands: $bands, wide amounts: $wide)",
+		({ width, height, seats, bands, wide }) => {
 			const layout = layoutTable({
 				width,
 				height,
 				seats,
 				statRows: bands ? 1 : 0,
 				note: bands,
+				...(wide ? wideRoom : {}),
 			});
 			expect(layout.fits).toBe(true);
 			expect(layout.seats).toHaveLength(seats);
 			const u = layout.u;
+			const betW = wide ? wideRoom.betW : SIZE.betW;
 			const bet = (i: number): Rect => ({
-				x: layout.seats[i].bet.x - (SIZE.betW * u) / 2,
+				x: layout.seats[i].bet.x - (betW * u) / 2,
 				y: layout.seats[i].bet.y - (SIZE.betH * u) / 2,
-				w: SIZE.betW * u,
+				w: betW * u,
 				h: SIZE.betH * u,
 			});
+			const potTag: Rect = {
+				x: layout.pot.x - ((wide ? wideRoom.potW : SIZE.potW) * u) / 2,
+				y: layout.pot.y - (SIZE.potH + SIZE.sidePotsH) * u,
+				w: (wide ? wideRoom.potW : SIZE.potW) * u,
+				h: (SIZE.potH + SIZE.sidePotsH) * u,
+			};
 			const top = layout.stats?.h ?? 0;
 			const bottom = height - (layout.note?.h ?? 0);
 			for (const [i, seat] of layout.seats.entries()) {
@@ -50,6 +69,9 @@ describe("layoutTable", () => {
 					expect(overlaps(seat.footprint, card)).toBe(false);
 					expect(overlaps(bet(i), card)).toBe(false);
 				}
+				expect(overlaps(bet(i), potTag)).toBe(false);
+				// A marker never reaches back over its own plate.
+				expect(overlaps(bet(i), seat.plate)).toBe(false);
 				for (let j = 0; j < i; j++) {
 					expect(overlaps(seat.footprint, layout.seats[j].footprint)).toBe(
 						false,
@@ -94,6 +116,14 @@ describe("layoutTable", () => {
 		expect(
 			layoutTable({ width: 360, height: 560, seats: 9 }).u * 2.5,
 		).toBeGreaterThan(10);
+	});
+
+	it("gives wider amounts their room by drawing the parts smaller, never by overlapping", () => {
+		const square = { width: 1080, height: 1080, seats: 8 };
+		const usual = layoutTable(square);
+		expect(layoutTable({ ...square, ...wideRoom }).u).toBeLessThan(usual.u);
+		// Asking for no more than the usual room changes nothing.
+		expect(layoutTable({ ...square, betW: 11, potW: 20 })).toEqual(usual);
 	});
 
 	it("leaves a band for stats and a band for the note only when asked", () => {

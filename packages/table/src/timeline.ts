@@ -93,6 +93,33 @@ interface Still {
 	toAct: number | null;
 }
 
+/**
+ * How the hand ended, as far as the record tells:
+ * - `unfinished`: the betting or the board is not complete (the editor's
+ *   case). The timeline stops at the last action.
+ * - `awarded`: every pot has a winner. `awards` is what each seat collects,
+ *   and the last step pushes the pots.
+ * - `undecided`: the hand is over, but the record does not say who won every
+ *   pot and the known cards can't settle it. No pot is pushed and nobody is
+ *   named winner; the last step's scene has `undecided` set.
+ */
+export type Outcome =
+	| { kind: "unfinished" }
+	| { kind: "awarded"; awards: Record<number, number> }
+	| { kind: "undecided" };
+
+/**
+ * Every bet size and every set of pots the hand shows at some step. The
+ * renderer keeps room for the widest of them, so the table is laid out once
+ * for the hand and does not move when a large bet appears.
+ */
+export interface HandAmounts {
+	/** Each amount that stands in front of a seat at some step. */
+	bets: number[];
+	/** Each list of main and side pot amounts the hand goes through. */
+	pots: number[][];
+}
+
 export interface Timeline {
 	record: HandRecord;
 	/** The engine's states for the record, from `replay`. */
@@ -101,6 +128,8 @@ export interface Timeline {
 	frames: Frame[];
 	/** Length of the whole replay in ms at normal speed. */
 	duration: number;
+	outcome: Outcome;
+	amounts: HandAmounts;
 	/** Settled looks, one per frame. Read them through `sceneAt`. */
 	stills: Still[];
 	/** Hole cards known for each seat, from the seat or from the showdown. */
@@ -154,6 +183,13 @@ function boardCards(board: HandRecord["board"]): Card[] {
  *
  * A hand that is not finished (the editor's case) ends at its last action,
  * with no showdown or award step.
+ *
+ * At a showdown the pots go where the record says: a player who mucks gives
+ * up the pot, a pot with one player left goes to that player whether or not
+ * they showed, and a pot with several players left goes to the best hand
+ * only when all of their hands are known. A hand the record happens to know
+ * is never compared with one it doesn't: such a hand ends `undecided`, with
+ * no award step. See `Outcome`.
  */
 export function buildTimeline(
 	record: HandRecord,
@@ -336,25 +372,36 @@ export function buildTimeline(
 		final.toAct === null &&
 		(contenders.length === 1 || final.board.length === 5);
 	const isShowdown = ended && contenders.length > 1;
+	const mucked = (seat: number) =>
+		!!record.showdown?.some((x) => x.seat === seat && x.type === "muck");
 
-	const showdown = (collectBets: boolean) => {
+	/**
+	 * `allIn` is the showdown before the board runs out, when everyone left is
+	 * all in: known hands turn over, and the bets stay where they are. `end` is
+	 * the showdown after the last bet or the last card: the bets go in, known
+	 * hands turn over, and mucked hands leave. A hand is mucked only at the
+	 * end, known or not.
+	 */
+	const showdown = (when: "allIn" | "end") => {
+		const collectBets = when === "end";
 		const before = last();
 		const flipAt = collectBets && collect(before, 1).length ? 0.4 : 0;
 		const tweens: Tween[] = collectBets ? collect(before, 0.4) : [];
 		const seats: Still["seats"] = {};
 		for (const seat of seatNumbers) {
 			const was = before.seats[seat];
-			const entry = record.showdown?.find((x) => x.seat === seat);
 			const next: SeatStill = {
 				...was,
 				bet: collectBets ? 0 : was.bet,
 				tag: was.tag && { ...was.tag, fresh: false },
 			};
 			if (contenders.includes(seat)) {
-				if (entry?.type === "muck" && !known[seat]) {
-					next.cards = "none";
-					next.tag = { label: "Muck", tone: "muted", fresh: true };
-					tweens.push({ type: "muck", seat, begin: flipAt, finish: 1 });
+				if (mucked(seat)) {
+					if (when === "end") {
+						next.cards = "none";
+						next.tag = { label: "Muck", tone: "muted", fresh: true };
+						tweens.push({ type: "muck", seat, begin: flipAt, finish: 1 });
+					}
 				} else if (known[seat] && was.cards === "down") {
 					next.cards = "up";
 					tweens.push({ type: "flip", seat, begin: flipAt, finish: 1 });
@@ -371,7 +418,7 @@ export function buildTimeline(
 				toAct: null,
 			},
 			tweens,
-			final.street,
+			states[stateIndex].street,
 		);
 	};
 
@@ -419,22 +466,34 @@ export function buildTimeline(
 			actionIndex === record.actions.length &&
 			stateIndex + 1 < states.length
 		) {
-			showdown(false);
+			showdown("allIn");
 			revealed = true;
 		}
 	}
-	if (isShowdown && !revealed) showdown(true);
+	if (isShowdown && (!revealed || contenders.some(mucked))) showdown("end");
 
+	let outcome: Outcome = { kind: "unfinished" };
 	if (ended) {
 		const board = boardCards(record.board);
 		const second = record.secondBoard ? boardCards(record.secondBoard) : [];
+		// A mucked hand loses to every other; a hand nobody saw is ranked only
+		// when it is the one hand left in its pot, where any rank wins.
 		const rankOn = (cards: Card[]) => (seat: number) => {
 			const hole = known[seat];
-			return hole ? evaluate([...hole, ...cards]).value : -1;
+			if (mucked(seat)) return -1;
+			return hole ? evaluate([...hole, ...cards]).value : 0;
 		};
+		// The record settles a pot when one player is left in it, or when the
+		// hands of all the players left in it are known.
+		const settles = final.pots.every((pot) => {
+			const left = pot.eligible.filter((seat) => !mucked(seat));
+			return (
+				left.length === 1 ||
+				(left.length > 1 && left.every((seat) => known[seat]))
+			);
+		});
 		let awards: Record<number, number> | null = null;
-		// With no known hand among the players left, nobody can be named winner.
-		if (contenders.length === 1 || contenders.some((seat) => known[seat]))
+		if (settles)
 			try {
 				awards = awardPots(final, {
 					rank: rankOn(board),
@@ -442,8 +501,10 @@ export function buildTimeline(
 					rake: record.rake,
 				});
 			} catch {
+				// A rake larger than the pot: the record can't be paid out.
 				awards = null;
 			}
+		outcome = awards ? { kind: "awarded", awards } : { kind: "undecided" };
 		if (awards) {
 			const before = last();
 			const bets = collect(before, 0.35);
@@ -479,11 +540,32 @@ export function buildTimeline(
 		}
 	}
 
+	const potLists = new Map(
+		stills
+			.filter((still) => still.pots.length)
+			.map((still) => {
+				const list = still.pots.map((p) => p.amount);
+				return [list.join(), list];
+			}),
+	);
+	const amounts: HandAmounts = {
+		bets: [
+			...new Set(
+				stills.flatMap((still) =>
+					Object.values(still.seats).flatMap((s) => (s.bet > 0 ? [s.bet] : [])),
+				),
+			),
+		],
+		pots: [...potLists.values()],
+	};
+
 	return {
 		record,
 		states,
 		frames,
 		duration: clock,
+		outcome,
+		amounts,
 		stills,
 		known,
 		positions: positionNames(record),
@@ -546,16 +628,27 @@ export interface Scene {
 	buttonSeat: number;
 	/** Whether any action of the hand has a note; keeps the note band stable. */
 	hasNotes: boolean;
+	/** The sizes of the whole hand, the same on each of its scenes. */
+	amounts: HandAmounts;
 	/** Seats in seat-number order. */
 	seats: SceneSeat[];
 	board: SceneBoardCard[];
 	/** Main and side pots, as the engine reports them. */
 	pots: Pot[];
-	/** The pot as players count it: chips in the middle plus bets on the table. */
+	/**
+	 * The pot as players count it: chips in the middle plus bets on the table.
+	 * It is always the sum of `pots`, and changes when they do.
+	 */
 	potTotal: number;
 	/** Chips already in the middle. */
 	potChips: number;
 	flights: ChipFlight[];
+	/**
+	 * True on the last step of a hand that is over without the record saying
+	 * who won (see `Outcome`), once the step has settled. The pot stays in the
+	 * middle and the renderer says the winner is not recorded.
+	 */
+	undecided: boolean;
 	note: string | null;
 }
 
@@ -693,16 +786,11 @@ export function sceneAt(timeline: Timeline, t: number): Scene {
 	)
 		? 0
 		: amountAt({ at: "pot" }, prev.potChips, next.potChips);
-	// Bets on their way to the pot still count; chips from a stack count once
-	// they land; the pot empties as soon as it leaves for the winner.
-	const total =
-		potChips +
-		sum(seats.map((s) => s.bet)) +
-		sum(
-			flights
-				.filter((f) => f.from.at === "bet" && f.to.at === "pot")
-				.map((f) => f.amount),
-		);
+	// The pots change once, when the chips that make the new pots have landed:
+	// chips from a stack count when they reach the bet, and the pots empty as
+	// soon as they leave for the winner. The total is read off the pots, so the
+	// main and side pots always add up to it, also while an uncalled bet is on
+	// its way back.
 	const potsChange =
 		frame.kind === "award"
 			? potChips === 0
@@ -714,6 +802,8 @@ export function sceneAt(timeline: Timeline, t: number): Scene {
 						.map((tw) => tw.finish),
 				);
 
+	const pots = (started && potsChange) || settled ? next.pots : prev.pots;
+
 	return {
 		step: frame.step,
 		kind: frame.kind,
@@ -723,12 +813,17 @@ export function sceneAt(timeline: Timeline, t: number): Scene {
 		currency: record.currency,
 		buttonSeat: record.buttonSeat,
 		hasNotes: frames.some((f) => f.note),
+		amounts: timeline.amounts,
 		seats,
 		board,
-		pots: (started && potsChange) || settled ? next.pots : prev.pots,
-		potTotal: total,
+		pots,
+		potTotal: potTotal(pots),
 		potChips,
 		flights,
+		undecided:
+			settled &&
+			timeline.outcome.kind === "undecided" &&
+			frame.step === frames.length - 1,
 		note: (started ? frame : (frames[frame.step - 1] ?? frame)).note,
 	};
 }

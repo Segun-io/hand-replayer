@@ -56,10 +56,71 @@ export interface RenderOptions {
 	overlay?: Overlay;
 }
 
+/** What the pot tag says when a hand is over and the record names no winner. */
+const UNDECIDED = "WINNER NOT RECORDED";
+
 /** How many stats sit side by side above the table: six when wide, else four. */
 export function statsPerRow(width: number, height: number): number {
 	return width >= height * 1.2 ? 6 : 4;
 }
+
+/** The line under the pot total: main and side pots, when there are several. */
+const sidePotsText = (
+	pots: readonly number[],
+	amount: (n: number) => string,
+) =>
+	pots.length > 1
+		? pots
+				.map(
+					(n, i) =>
+						`${i === 0 ? "MAIN" : pots.length > 2 ? `SIDE ${i}` : "SIDE"} ${amount(n)}`,
+				)
+				.join("  ·  ")
+		: "";
+
+/**
+ * The most room a text can take in the table's font, in em. No digit or
+ * capital an amount is written with is wider than 0.55em in Barlow Semi
+ * Condensed, and no separator wider than 0.25em. Working from these keeps
+ * the layout a matter of numbers: it needs no context and no loaded font.
+ */
+const widthOf = (text: string, tracking = 0) =>
+	[...text].reduce(
+		(w, c) => w + (/[,.\s·]/.test(c) ? 0.25 : 0.55) + tracking,
+		0,
+	);
+const widest = (texts: string[], tracking = 0) =>
+	Math.max(0, ...texts.map((text) => widthOf(text, tracking)));
+
+/**
+ * Room for the hand's widest bet marker and pot tag, in `u`. The layout's
+ * own room covers a bet of six characters and two pots of six characters;
+ * an amount wider than that adds the width it is wider by. The amounts are
+ * the whole hand's, in the units they are drawn in, so every step of a hand
+ * gets the same layout.
+ */
+function roomFor(scene: Scene, units: Units) {
+	const amount = (n: number) => formatAmount(n, scene, units);
+	const { bets, pots } = scene.amounts;
+	const total = widest(
+		pots.map((list) => amount(list.reduce((a, b) => a + b, 0))),
+	);
+	const potLine =
+		2 * SIZE.chipR + 0.8 + 1.9 * widthOf("POT", 0.06) + 0.9 + 3 * total;
+	const underLine =
+		1.9 *
+		widest(
+			pots.map((list) => sidePotsText(list, amount)),
+			0.06,
+		);
+	return {
+		betW: SIZE.betW + 2.5 * Math.max(0, widest(bets.map(amount)) - BET_ROOM),
+		potW: SIZE.potW + Math.max(0, Math.max(potLine, underLine) - POT_ROOM),
+	};
+}
+/** What `SIZE.betW` and `SIZE.potW` have room for. */
+const BET_ROOM = widthOf("00,000");
+const POT_ROOM = 1.9 * widthOf("MAIN 00,000  ·  SIDE 00,000", 0.06);
 
 /** The layout `render` uses for a scene, for callers that need its geometry. */
 export function layoutFor(scene: Scene, options: RenderOptions): TableLayout {
@@ -70,7 +131,36 @@ export function layoutFor(scene: Scene, options: RenderOptions): TableLayout {
 		seats: scene.seats.length,
 		statRows: Math.ceil(stats / statsPerRow(options.width, options.height)),
 		note: scene.hasNotes || typeof options.overlay?.note === "string",
+		...roomFor(scene, options.units ?? "chips"),
 	});
+}
+
+/**
+ * Puts every drawing setting that changes pixels back to a known value, so a
+ * caller that also draws on the context can't change the table. `render`
+ * sets fill, stroke, line width, font, alignment, baseline and letter
+ * spacing itself before each use. The transform and the clip stay the
+ * caller's: they are how the caller places the table.
+ */
+function resetState(ctx: Ctx) {
+	ctx.globalAlpha = 1;
+	ctx.globalCompositeOperation = "source-over";
+	ctx.filter = "none";
+	ctx.shadowColor = "transparent";
+	ctx.shadowBlur = 0;
+	ctx.shadowOffsetX = 0;
+	ctx.shadowOffsetY = 0;
+	ctx.lineCap = "butt";
+	ctx.lineJoin = "round";
+	ctx.miterLimit = 10;
+	ctx.setLineDash([]);
+	ctx.lineDashOffset = 0;
+	ctx.direction = "ltr";
+	ctx.fontKerning = "auto";
+	ctx.fontStretch = "normal";
+	ctx.fontVariantCaps = "normal";
+	ctx.textRendering = "auto";
+	ctx.wordSpacing = "0px";
 }
 
 const lerp = (a: Point, b: Point, t: number): Point => ({
@@ -82,7 +172,10 @@ const centreOf = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 /**
  * Draws one scene. The drawing depends only on its arguments: the same
  * scene and options always give the same pixels, which the screenshot tests
- * and the video export rely on. It reads no clock and keeps no state.
+ * and the video export rely on. It reads no clock and keeps no state, and
+ * it does not depend on drawing settings the caller left on the context:
+ * only the caller's transform and clip apply. The context comes back as it
+ * was given.
  *
  * The font must be loaded before the first call (see `loadTableFonts`),
  * otherwise the browser draws with a fallback until it is.
@@ -106,7 +199,7 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 	});
 
 	ctx.save();
-	ctx.lineJoin = "round";
+	resetState(ctx);
 	ctx.fillStyle = theme.bg;
 	ctx.fillRect(0, 0, width, height);
 
@@ -159,23 +252,19 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 	if (scene.potTotal > 0) {
 		const total = amount(scene.potTotal);
 		const big: TextStyle = { size: 3 * u, weight: 700, color: theme.text };
-		const sides =
-			scene.pots.length > 1
-				? scene.pots
-						.map(
-							(p, i) =>
-								`${i === 0 ? "MAIN" : scene.pots.length > 2 ? `SIDE ${i}` : "SIDE"} ${amount(p.amount)}`,
-						)
-						.join("  ·  ")
-				: "";
+		const sides = sidePotsText(
+			scene.pots.map((p) => p.amount),
+			amount,
+		);
+		// A hand that is over with no winner on record says so here, in place
+		// of the side pots.
+		const under = scene.undecided ? UNDECIDED : sides;
 		const chipW = scene.potChips > 0 ? 2 * chipR + 0.8 * u : 0;
 		const labelW = textWidth(ctx, "POT", label(theme.muted));
 		const lineW = chipW + labelW + 0.9 * u + textWidth(ctx, total, big);
-		const sidesW = sides
-			? Math.min(textWidth(ctx, sides, label(theme.muted)), 30 * u)
-			: 0;
-		const w = Math.max(lineW, sidesW) + 2.4 * u;
-		const h = (SIZE.potH + (sides ? SIZE.sidePotsH : 0)) * u;
+		const underW = under ? textWidth(ctx, under, label(theme.muted)) : 0;
+		const w = Math.max(lineW, underW) + 2.4 * u;
+		const h = (SIZE.potH + (under ? SIZE.sidePotsH : 0)) * u;
 		const box = { x: layout.pot.x - w / 2, y: layout.pot.y - h, w, h };
 		fillRect(ctx, { ...box, y: box.y + 0.3 * u }, radius, theme.shadow);
 		fillRect(ctx, box, radius, theme.plate);
@@ -187,14 +276,13 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 		x += chipW;
 		drawText(ctx, "POT", x, midY, label(theme.muted));
 		drawText(ctx, total, x + labelW + 0.9 * u, midY, big);
-		if (sides)
+		if (under)
 			drawText(
 				ctx,
-				sides,
+				under,
 				layout.pot.x,
 				box.y + (SIZE.potH + SIZE.sidePotsH / 2 - 0.35) * u,
 				{ ...label(theme.muted), align: "center" },
-				30 * u,
 			);
 	}
 
@@ -218,21 +306,27 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 		}
 	}
 
-	const tagBox = (tag: Tag): { fill: string; color: string; text: string } => {
+	const tagBox = (
+		tag: Tag,
+	): { fill: string; color: string; text: string; outline?: string } => {
 		const text = (
 			tag.amount === undefined
 				? tag.label
 				: `${tag.label} ${amount(tag.amount)}`
 		).toUpperCase();
-		if (tag.tone === "danger")
-			return { fill: theme.danger, color: theme.onDanger, text };
-		// The action of the current step is the one tag in the accent colour.
+		// The action of the current step is the one tag with a solid colour:
+		// danger for an all-in, the accent for anything else.
 		if (tag.tone === "win" || tag.fresh)
-			return { fill: theme.accent, color: theme.onAccent, text };
+			return tag.tone === "danger"
+				? { fill: theme.danger, color: theme.onDanger, text }
+				: { fill: theme.accent, color: theme.onAccent, text };
+		// Every earlier tag is quiet. An earlier all-in keeps a danger outline,
+		// so the player still reads as all in without looking like the actor.
 		return {
 			fill: theme.tag,
 			color: tag.tone === "muted" ? theme.muted : theme.text,
 			text,
+			outline: tag.tone === "danger" ? theme.danger : undefined,
 		};
 	};
 
@@ -289,7 +383,7 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 			});
 
 		if (seat.tag) {
-			const { fill, color, text } = tagBox(seat.tag);
+			const { fill, color, text, outline } = tagBox(seat.tag);
 			const style: TextStyle = {
 				size: 2 * u,
 				weight: 700,
@@ -305,7 +399,8 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 				h: SIZE.tagH * u,
 			};
 			fillRect(ctx, box, radius, fill);
-			strokeRect(ctx, box, radius, theme.plate, hairline);
+			if (outline) strokeRect(ctx, box, radius, outline, 0.3 * u);
+			else strokeRect(ctx, box, radius, theme.plate, hairline);
 			drawText(ctx, text, slot.tag.x, slot.tag.y, style);
 		}
 

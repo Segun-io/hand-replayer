@@ -1,8 +1,10 @@
 import { buildTimeline, type Timeline } from "@hand-replayer/table";
 import {
+	finalTable,
 	headsUpCash,
 	nineHanded,
 	sidePotShowdown,
+	winnerNotRecorded,
 } from "@hand-replayer/table/fixtures";
 import { expect, type Page, test } from "@playwright/test";
 
@@ -12,8 +14,9 @@ import { expect, type Page, test } from "@playwright/test";
  *
  * The baselines are made on Linux, where CI runs. Text is rasterised
  * differently on macOS and Windows, so the comparisons run on Linux only;
- * `pnpm screenshots` runs them in CI's Linux image from any machine, and
- * `pnpm screenshots:update` rewrites the baselines there.
+ * `pnpm screenshots` runs them from any machine in a Linux image with CI's
+ * Ubuntu release and browser, and `pnpm screenshots:update` rewrites the
+ * baselines there.
  */
 
 type Shot = {
@@ -64,6 +67,8 @@ const stepOfKind = (timeline: Timeline, kind: string, street: string) => {
 const sidePot = buildTimeline(sidePotShowdown);
 const nine = buildTimeline(nineHanded);
 const headsUp = buildTimeline(headsUpCash);
+const final = buildTimeline(finalTable);
+const noWinner = buildTimeline(winnerNotRecorded);
 const flopStreet = sidePot.frames[stepOfKind(sidePot, "street", "flop")];
 
 /** The five moments of the six-handed fixture the issue asks for. */
@@ -127,6 +132,26 @@ const shots: [name: string, shot: Shot][] = [
 			anon: true,
 		},
 	],
+	// Seven-figure bets, an eight-figure pot and two seven-figure pots under it.
+	...(
+		[
+			["tall", "dark"],
+			["wide", "light"],
+		] as const
+	).map(([shape, theme]): [string, Shot] => [
+		`final-table-flop-call-${shape}-${theme}`,
+		{ fixture: "final-table", step: stepOfAction(final, 17), shape, theme },
+	]),
+	// A hand that is over without the record saying who won.
+	[
+		"no-winner-showdown-wide-light",
+		{
+			fixture: "no-winner",
+			step: noWinner.frames.length - 1,
+			shape: "wide",
+			theme: "light",
+		},
+	],
 	// Part-way through a tween: the flop bets are flying to the pot.
 	[
 		"side-pot-flop-sweep-wide-dark",
@@ -185,6 +210,45 @@ test("the same scene always draws the same pixels", async ({
 		"data-step",
 		String(shot.step),
 	);
+	expect((await canvasPng(page)).equals(first)).toBe(true);
+
+	// And drawing on a context another drawing left its settings on, as the
+	// video export will: each of these changes pixels if it gets through.
+	await page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+		const ctx = canvas.getContext("2d");
+		if (!ctx) throw new Error("No 2D context");
+		ctx.globalAlpha = 0.4;
+		ctx.globalCompositeOperation = "lighter";
+		ctx.filter = "blur(3px)";
+		ctx.shadowColor = "red";
+		ctx.shadowBlur = 12;
+		ctx.shadowOffsetX = 6;
+		ctx.lineCap = "square";
+		ctx.lineJoin = "miter";
+		ctx.setLineDash([4, 4]);
+		ctx.direction = "rtl";
+		ctx.wordSpacing = "9px";
+		ctx.fontStretch = "ultra-expanded";
+		ctx.fontKerning = "none";
+	});
+	await page.getByRole("button", { name: "Step forward" }).click();
+	await expect(page.locator("canvas")).toHaveAttribute(
+		"data-step",
+		String((shot.step ?? 0) + 1),
+	);
+	await page.getByRole("button", { name: "Step back" }).click();
+	await expect(page.locator("canvas")).toHaveAttribute(
+		"data-step",
+		String(shot.step),
+	);
+	expect(
+		await page
+			.locator("canvas")
+			.evaluate((canvas: HTMLCanvasElement) => [
+				canvas.getContext("2d")?.globalAlpha,
+				canvas.getContext("2d")?.shadowBlur,
+			]),
+	).toEqual([0.4, 12]);
 	expect((await canvasPng(page)).equals(first)).toBe(true);
 });
 

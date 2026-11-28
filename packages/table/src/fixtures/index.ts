@@ -39,6 +39,7 @@ const on = (street: Street) => ({
 const pre = on("preflop");
 const flop = on("flop");
 const turn = on("turn");
+const river = on("river");
 
 /**
  * Six-handed tournament hand with a big blind ante. The big blind check-calls
@@ -215,6 +216,113 @@ export const nineHanded: HandRecord = {
 	},
 };
 
+/**
+ * Eight-handed final table with stacks in the millions. The big blind shoves
+ * before the flop, and the hero and the button get the rest in on the flop,
+ * so seven-figure bets, an eight-figure pot and a side pot are on the table
+ * together. The hero's flush wins both pots.
+ */
+export const finalTable: HandRecord = {
+	version: 1,
+	schemaVersion: 1,
+	game: "NLHE",
+	tableSize: 8,
+	sb: 40000,
+	bb: 80000,
+	ante: 80000,
+	anteType: "bb",
+	currency: "chips",
+	seats: [
+		{ seat: 1, name: "Castellanos", stack: 3240000 },
+		{ seat: 2, name: "Fitzgerald_J", stack: 1485000 },
+		{ seat: 3, name: "moonshot", stack: 6120000 },
+		{ seat: 4, name: "Yevgenia", stack: 2875000 },
+		{ seat: 5, name: "T. Nakamura", stack: 9460000 },
+		{ seat: 6, name: "Oyelaran", stack: 12350000, cards: ["Ah", "Kh"] },
+		{ seat: 7, name: "big_slick_al", stack: 4015000 },
+		{ seat: 8, name: "Henrique", stack: 7700000 },
+	],
+	buttonSeat: 8,
+	heroSeat: 6,
+	actions: [
+		post(1, "sb", 40000),
+		post(2, "bb", 80000),
+		post(2, "ante", 80000),
+		pre.raise(3, 175000),
+		pre.fold(4),
+		pre.call(5, 175000),
+		pre.raise(6, 725000),
+		pre.fold(7),
+		pre.call(8, 725000),
+		pre.fold(1),
+		pre.raise(2, 1405000),
+		pre.fold(3),
+		pre.fold(5),
+		pre.call(6, 680000),
+		pre.call(8, 680000),
+		flop.bet(6, 1250000),
+		flop.raise(8, 6295000),
+		flop.call(6, 5045000),
+	],
+	board: { flop: ["Kd", "8h", "3h"], turn: "2s", river: "Qh" },
+	showdown: [
+		{ seat: 6, type: "show", cards: ["Ah", "Kh"] },
+		{ seat: 8, type: "show", cards: ["8c", "8s"] },
+		{ seat: 2, type: "show", cards: ["Jc", "Jd"] },
+	],
+	rake: 0,
+	tournament: {
+		id: "3518840027",
+		name: "Sunday Million",
+		buyIn: 21500,
+		level: 41,
+		playersLeft: 8,
+		payouts: [],
+	},
+};
+
+/**
+ * Three-handed cash hand at $5/$10, as the editor leaves it when only the
+ * hero's cards and the betting were entered. The hero shoves the river and
+ * is called; the record has no showdown, so it does not say who won.
+ */
+export const winnerNotRecorded: HandRecord = {
+	version: 1,
+	schemaVersion: 1,
+	game: "NLHE",
+	tableSize: 3,
+	sb: 500,
+	bb: 1000,
+	ante: 0,
+	anteType: "none",
+	currency: "USD",
+	seats: [
+		{ seat: 1, name: "Halloran", stack: 185050, cards: ["Qd", "Jd"] },
+		{ seat: 2, name: "reg_at_5", stack: 100000 },
+		{ seat: 3, name: "Mbeki", stack: 243275 },
+	],
+	buttonSeat: 1,
+	heroSeat: 1,
+	actions: [
+		post(2, "sb", 500),
+		post(3, "bb", 1000),
+		pre.raise(1, 3000),
+		pre.fold(2),
+		pre.call(3, 2000),
+		flop.check(3),
+		flop.bet(1, 4500),
+		flop.call(3, 4500),
+		turn.check(3),
+		turn.bet(1, 12000),
+		turn.call(3, 12000),
+		river.check(3),
+		river.bet(1, 165550),
+		river.call(3, 165550),
+	],
+	board: { flop: ["Td", "9c", "4d"], turn: "2h", river: "As" },
+	rake: 0,
+};
+
 export interface Fixture {
 	id: string;
 	title: string;
@@ -232,5 +340,15 @@ export const fixtures: Fixture[] = [
 		id: "nine-handed",
 		title: "Nine-handed, all-in on the flop",
 		record: nineHanded,
+	},
+	{
+		id: "final-table",
+		title: "Eight-handed, stacks in the millions",
+		record: finalTable,
+	},
+	{
+		id: "no-winner",
+		title: "Three-handed cash, winner not recorded",
+		record: winnerNotRecorded,
 	},
 ];

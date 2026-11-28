@@ -61,6 +61,8 @@ describe("buildTimeline", () => {
 
 	it("shows hands before the board runs out when everyone is all in", () => {
 		const showdown = kinds.indexOf("showdown");
+		// The step is on the street the hands were shown on, not the last one.
+		expect(timeline.frames[showdown].street).toBe("turn");
 		expect(timeline.frames[showdown + 1]).toMatchObject({
 			kind: "street",
 			street: "river",
@@ -201,15 +203,189 @@ describe("a hand that is not finished", () => {
 			sidePotShowdown.seats.map((s) => s.stack),
 		);
 	});
+});
 
-	it("names no winner when nobody left has known cards", () => {
+/**
+ * Heads-up, checked down to the river on a board with four hearts. Seat 1 is
+ * the hero and the button; 400 is in the pot.
+ */
+const checkedDown = (
+	parts: Pick<HandRecord, "seats"> & Partial<HandRecord>,
+): HandRecord => ({
+	version: 1,
+	schemaVersion: 1,
+	game: "NLHE",
+	tableSize: 2,
+	sb: 100,
+	bb: 200,
+	ante: 0,
+	anteType: "none",
+	currency: "chips",
+	buttonSeat: 1,
+	heroSeat: 1,
+	actions: [
+		{ seat: 1, street: "preflop", type: "post", kind: "sb", amount: 100 },
+		{ seat: 2, street: "preflop", type: "post", kind: "bb", amount: 200 },
+		{ seat: 1, street: "preflop", type: "call", amount: 100 },
+		{ seat: 2, street: "preflop", type: "check" },
+		...(["flop", "turn", "river"] as const).flatMap((street) => [
+			{ seat: 2, street, type: "check" as const },
+			{ seat: 1, street, type: "check" as const },
+		]),
+	],
+	board: { flop: ["Ah", "Kh", "Qh"], turn: "Jh", river: "9s" },
+	rake: 0,
+	...parts,
+});
+const hero = { seat: 1, name: "Hero", stack: 10000 };
+const villain = { seat: 2, name: "Villain", stack: 10000 };
+
+describe("who wins at showdown", () => {
+	it("gives the pot to the player left when the hero mucks cards the record knows", () => {
+		// The reviewer's record: the hero's 2c3d would beat a hand nobody has
+		// seen, if hands the record happens to know were compared.
+		const timeline = buildTimeline(
+			checkedDown({
+				seats: [{ ...hero, cards: ["2c", "3d"] }, villain],
+				showdown: [{ seat: 1, type: "muck" }],
+			}),
+		);
+		const end = sceneAt(timeline, timeline.duration);
+		expect(end.kind).toBe("award");
+		expect(seatOf(end, 2)).toMatchObject({
+			stack: 10200,
+			tag: { label: "Wins", amount: 400 },
+		});
+		expect(timeline.outcome).toEqual({
+			kind: "awarded",
+			awards: { 1: 0, 2: 400 },
+		});
+		expect(seatOf(end, 1)).toMatchObject({
+			stack: 9800,
+			cards: [],
+			tag: { label: "Muck" },
+		});
+		// The winner never showed, so their cards stay face down.
+		expect(seatOf(end, 2).cards.map((c) => [c.card, c.face])).toEqual([
+			[null, 0],
+			[null, 0],
+		]);
+	});
+
+	it("names no winner when nobody's cards are known", () => {
+		const timeline = buildTimeline(
+			checkedDown({ seats: [hero, villain], heroSeat: undefined }),
+		);
+		expect(timeline.outcome).toEqual({ kind: "undecided" });
+		expect(timeline.frames.at(-1)?.kind).toBe("showdown");
+		const end = sceneAt(timeline, timeline.duration);
+		expect(end.undecided).toBe(true);
+		expect(end.seats.map((s) => [s.stack, s.tag?.label])).toEqual([
+			[9800, "Check"],
+			[9800, "Check"],
+		]);
+		expect(end.potTotal).toBe(400);
+		// Only the last step says so; the steps before it are an ordinary hand.
+		expect(
+			sceneAt(timeline, timeline.frames.at(-2)?.settled ?? 0).undecided,
+		).toBe(false);
+	});
+
+	it("names no winner when only some of the hands left are known", () => {
+		// The editor's usual record: the hero's cards and nothing about the rest.
+		const timeline = buildTimeline(
+			checkedDown({ seats: [{ ...hero, cards: ["2c", "3d"] }, villain] }),
+		);
+		expect(timeline.frames.some((f) => f.kind === "award")).toBe(false);
+		const end = sceneAt(timeline, timeline.duration);
+		expect(end.seats.some((s) => s.tag?.label === "Wins")).toBe(false);
+		expect(end.undecided).toBe(true);
+		expect(timeline.outcome).toEqual({ kind: "undecided" });
+	});
+
+	it("names no winner when everyone in a pot mucked", () => {
+		const timeline = buildTimeline(
+			checkedDown({
+				seats: [hero, villain],
+				showdown: [
+					{ seat: 1, type: "muck" },
+					{ seat: 2, type: "muck" },
+				],
+			}),
+		);
+		expect(timeline.outcome).toEqual({ kind: "undecided" });
+	});
+
+	it("compares the hands when every player left has known cards", () => {
+		const timeline = buildTimeline(
+			checkedDown({
+				seats: [
+					{ ...hero, cards: ["2c", "3d"] },
+					{ ...villain, cards: ["Th", "4s"] },
+				],
+			}),
+		);
+		expect(timeline.outcome).toEqual({
+			kind: "awarded",
+			awards: { 1: 0, 2: 400 },
+		});
+	});
+
+	it("leaves a pot it cannot settle unawarded, and with it the whole hand", () => {
+		// Seat 6 shows and seat 4 shows, but seat 3's aces were never seen: the
+		// side pot between 3 and 4 can't be settled, so no pot is pushed.
 		const timeline = buildTimeline({
 			...sidePotShowdown,
-			seats: sidePotShowdown.seats.map(({ cards: _, ...seat }) => seat),
-			heroSeat: undefined,
-			showdown: undefined,
+			showdown: sidePotShowdown.showdown?.filter((e) => e.seat !== 3),
 		});
+		expect(timeline.outcome).toEqual({ kind: "undecided" });
 		expect(timeline.frames.some((f) => f.kind === "award")).toBe(false);
+		expect(sceneAt(timeline, timeline.duration)).toMatchObject({
+			undecided: true,
+			potTotal: 125600,
+		});
+	});
+
+	it("mucks after the board has run out when the hands were shown all in", () => {
+		// Seat 3 is all in with the others on the turn and mucks the aces once
+		// the river is out, so the muck comes after the last street.
+		const timeline = buildTimeline({
+			...sidePotShowdown,
+			showdown: sidePotShowdown.showdown?.map((e) =>
+				e.seat === 3 ? { seat: 3, type: "muck" as const } : e,
+			),
+		});
+		expect(timeline.frames.slice(-4).map((f) => [f.kind, f.street])).toEqual([
+			["showdown", "turn"],
+			["street", "river"],
+			["showdown", "river"],
+			["award", "river"],
+		]);
+		const early = timeline.frames.at(-4);
+		expect(
+			seatOf(sceneAt(timeline, early?.settled ?? 0), 3).cards,
+		).toHaveLength(2);
+		const end = sceneAt(timeline, timeline.duration);
+		expect(seatOf(end, 3)).toMatchObject({ cards: [], tag: { label: "Muck" } });
+		// The side pot goes to the only player left in it.
+		expect(seatOf(end, 4).tag).toMatchObject({ label: "Wins", amount: 84200 });
+		expect(seatOf(end, 6).tag).toMatchObject({ label: "Wins", amount: 41400 });
+	});
+
+	it("says how each kind of hand ended", () => {
+		expect(buildTimeline(sidePotShowdown).outcome).toEqual({
+			kind: "awarded",
+			awards: { 1: 0, 2: 0, 3: 0, 4: 84200, 5: 0, 6: 41400 },
+		});
+		expect(buildTimeline(headsUpCash).outcome).toMatchObject({
+			kind: "awarded",
+			awards: { 1: 10100, 2: 0 },
+		});
+		expect(
+			buildTimeline({ ...sidePotShowdown, actions: [], board: {}, notes: {} })
+				.outcome,
+		).toEqual({ kind: "unfinished" });
+		expect(sceneAt(buildTimeline(sidePotShowdown), 1e9).undecided).toBe(false);
 	});
 });
 
@@ -330,6 +506,66 @@ describe("sceneAt", () => {
 			"9s",
 			"4s",
 		]);
+	});
+
+	it("keeps main and side pots adding up to the pot while a bet comes back", () => {
+		// Three-handed, all in before the flop. Seat 1 shoves 8,000, seat 2
+		// calls for 3,000 and seat 3 for 1,000: the last call lands as the
+		// 5,000 nobody could call goes back to seat 1.
+		const record: HandRecord = {
+			...headsUpCash,
+			tableSize: 3,
+			currency: "chips",
+			seats: [
+				{ seat: 1, name: "A", stack: 10000, cards: ["As", "Ad"] },
+				{ seat: 2, name: "B", stack: 3000, cards: ["Ks", "Kd"] },
+				{ seat: 3, name: "C", stack: 1000, cards: ["Qs", "Qd"] },
+			],
+			actions: [
+				{ seat: 2, street: "preflop", type: "post", kind: "sb", amount: 100 },
+				{ seat: 3, street: "preflop", type: "post", kind: "bb", amount: 200 },
+				{ seat: 1, street: "preflop", type: "raise", amount: 8000 },
+				{ seat: 2, street: "preflop", type: "call", amount: 2900 },
+				{ seat: 3, street: "preflop", type: "call", amount: 800 },
+			],
+			board: { flop: ["2c", "7h", "9d"], turn: "3s", river: "4c" },
+			rake: 0,
+		};
+		const timeline = buildTimeline(record);
+		const call = timeline.frames.find((f) => f.actions.includes(4));
+		if (!call) throw new Error("No frame for the last call");
+		expect(call.tweens).toEqual([
+			expect.objectContaining({
+				from: { at: "bet", seat: 1 },
+				to: { at: "stack", seat: 1 },
+				amount: 5000,
+			}),
+			expect.objectContaining({
+				from: { at: "stack", seat: 3 },
+				to: { at: "bet", seat: 3 },
+				amount: 800,
+			}),
+		]);
+		const totals = new Set<number>();
+		for (let t = 0; t <= timeline.duration; t += 23) {
+			const scene = sceneAt(timeline, t);
+			expect(sum(scene.pots.map((p) => p.amount))).toBe(scene.potTotal);
+			expect(chipsShown(scene)).toBe(14000);
+			if (t > call.start && t < call.settled) totals.add(scene.potTotal);
+		}
+		// One total for the whole flight, then the pots the engine gives.
+		expect([...totals]).toEqual([11200]);
+		expect(sceneAt(timeline, call.settled)).toMatchObject({
+			potTotal: 7000,
+			pots: [
+				{ amount: 3000, eligible: [1, 2, 3] },
+				{ amount: 4000, eligible: [1, 2] },
+			],
+		});
+		// Shown all in before the flop, so that step is a preflop step.
+		expect(
+			timeline.frames.filter((f) => f.kind === "showdown").map((f) => f.street),
+		).toEqual(["preflop"]);
 	});
 
 	it("gives the same scene for the same time, whatever was asked before", () => {

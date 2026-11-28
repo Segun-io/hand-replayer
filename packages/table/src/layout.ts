@@ -24,9 +24,11 @@ export const SIZE = {
 	tagH: 2.8,
 	/** How far below the plate's bottom edge the middle of the tag hangs. */
 	tagDrop: 0.5,
-	/** Room kept for a bet marker: chip, gap and amount. */
+	/** Room kept for a bet marker: chip, gap and an amount of six characters. */
 	betW: 12,
 	betH: 3.4,
+	/** Room kept for the pot tag: two pots of six characters under the total. */
+	potW: 26,
 	chipR: 1.6,
 	buttonR: 1.5,
 	margin: 1.5,
@@ -81,6 +83,13 @@ export interface LayoutInput {
 	statRows?: number;
 	/** Whether to leave room for a note below the table. */
 	note?: boolean;
+	/**
+	 * Room to keep for a bet marker, in `u`, when the hand's widest bet needs
+	 * more than `SIZE.betW`.
+	 */
+	betW?: number;
+	/** The same for the pot tag, when it needs more than `SIZE.potW`. */
+	potW?: number;
 }
 
 const rect = (cx: number, cy: number, w: number, h: number): Rect => ({
@@ -176,6 +185,8 @@ export function ringPoint(rx: number, ry: number, f: number) {
 function place(input: LayoutInput, u: number): TableLayout {
 	const { width, height, seats: count } = input;
 	const S = SIZE;
+	const betW = Math.max(S.betW, input.betW ?? 0);
+	const potW = Math.max(S.potW, input.potW ?? 0);
 	const top = (input.statRows ?? 0) * S.statsRow * u;
 	const bottom = input.note ? S.noteBand * u : 0;
 	const areaH = height - top - bottom;
@@ -206,7 +217,7 @@ function place(input: LayoutInput, u: number): TableLayout {
 	const potBlock = rect(
 		centre.x,
 		pot.y - ((S.potH + S.sidePotsH) * u) / 2,
-		26 * u,
+		potW * u,
 		(S.potH + S.sidePotsH) * u,
 	);
 
@@ -225,7 +236,7 @@ function place(input: LayoutInput, u: number): TableLayout {
 		});
 		// The bet marker sits just clear of the footprint, towards the felt.
 		const reach = Math.min(
-			(((S.plateW + S.betW) / 2 + 1) * u) / Math.max(Math.abs(p.nx), 1e-6),
+			(((S.plateW + betW) / 2 + 1) * u) / Math.max(Math.abs(p.nx), 1e-6),
 			(footH / 2 + (S.betH / 2 + 1) * u) / Math.max(Math.abs(p.ny), 1e-6),
 		);
 		const side = p.nx < -0.2 ? -1 : 1;
@@ -240,7 +251,7 @@ function place(input: LayoutInput, u: number): TableLayout {
 		};
 	};
 	const betRect = (slot: SeatSlot) =>
-		rect(slot.bet.x, slot.bet.y, S.betW * u, S.betH * u);
+		rect(slot.bet.x, slot.bet.y, betW * u, S.betH * u);
 	const hitsBlock = (slot: SeatSlot) =>
 		overlaps(betRect(slot), boardBlock, 0.5 * u) ||
 		overlaps(betRect(slot), potBlock, 0.5 * u);
@@ -311,7 +322,8 @@ export function baseUnit(width: number, height: number, bands = 0): number {
  * Lays the table out for a canvas of any shape. Seats go around a stadium
  * ring, clockwise from the bottom centre and evenly spaced along it. The
  * parts are drawn as large as the canvas allows: the unit starts at its
- * largest and shrinks 3% at a time until nothing touches.
+ * largest and shrinks 3% at a time until nothing touches. Wider bet markers
+ * or a wider pot tag (`betW`, `potW`) take their room the same way.
  */
 export function layoutTable(input: LayoutInput): TableLayout {
 	const bands =

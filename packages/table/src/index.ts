@@ -31,6 +31,8 @@ export {
 	type ChipFlight,
 	DURATIONS,
 	type Frame,
+	type HandAmounts,
+	type Outcome,
 	type Scene,
 	type SceneBoardCard,
 	type SceneCard,

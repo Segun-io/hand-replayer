@@ -159,6 +159,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 	const [overlay, setOverlay] = useState(initial.overlay ?? false);
 	const [playing, setPlaying] = useState(false);
 	const [fontsReady, setFontsReady] = useState(false);
+	const [fontError, setFontError] = useState<string | null>(null);
 	const [liveSize, setLiveSize] = useState({ width: 0, height: 0 });
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 	const stageRef = useRef<HTMLDivElement>(null);
@@ -193,7 +194,10 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 			])
 			.join(" ");
 		let current = true;
-		loadTableFonts(text).then(() => current && setFontsReady(true));
+		loadTableFonts(text).then(
+			() => current && setFontsReady(true),
+			(error: unknown) => current && setFontError(String(error)),
+		);
 		return () => {
 			current = false;
 		};
@@ -290,6 +294,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 		actor &&
 			`${anonymize ? (actor.hero ? "Hero" : `Player ${actor.seat}`) : actor.name}: ${actor.tag?.label}.`,
 		scene.potTotal > 0 && `Pot ${formatAmount(scene.potTotal, scene, units)}.`,
+		scene.undecided && "Winner not recorded.",
 	]
 		.filter(Boolean)
 		.join(" ");
@@ -393,10 +398,16 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 						}
 					/>
 				</div>
-				{!fontsReady && (
-					<p aria-live="polite" className="text-sm text-muted-foreground">
-						Loading the table font…
+				{fontError ? (
+					<p role="alert" className="text-sm text-destructive">
+						{fontError}
 					</p>
+				) : (
+					!fontsReady && (
+						<p aria-live="polite" className="text-sm text-muted-foreground">
+							Loading the table font…
+						</p>
+					)
 				)}
 
 				<div className="flex flex-col gap-2">
