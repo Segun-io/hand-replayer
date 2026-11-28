@@ -73,7 +73,9 @@ test("a GGPoker hand downloads as PokerStars text that parses back to the same h
 	const gg = only(parseGGPoker(ggText));
 	await replayHand(page, ggText);
 	const dialog = await openExport(page);
-	await expect(dialog.getByRole("radio", { name: /PokerStars/ })).toBeChecked();
+	// PokerStars is the default, with no recommendation attached.
+	await expect(dialog.getByRole("radio", { name: "PokerStars" })).toBeChecked();
+	await expect(dialog).not.toContainText("Recommended");
 
 	const downloading = page.waitForEvent("download");
 	await dialog.getByRole("button", { name: "Download .txt" }).click();
@@ -115,38 +117,66 @@ test("a multiway hand shows the multiway warning", async ({ page }) => {
 	const dialog = await openExport(page);
 	const warning = dialog.locator('[data-warning="multiway"]');
 	await expect(warning).toContainText("3 players see the flop");
-	await expect(warning).toContainText("Not checked");
+	// GTO Wizard's own help says it, linked; the rest isn't checked.
+	await expect(warning).toContainText("GTO Wizard's help");
+	await expect(warning).toContainText("hasn't been checked");
+	await expect(
+		warning.getByRole("link", { name: "GTO Wizard's upload help" }),
+	).toHaveAttribute(
+		"href",
+		"https://help.gtowizard.com/how-to-upload-your-hand-histories/",
+	);
 	// A heads-up hand has no such warning.
 	await page.keyboard.press("Escape");
 	await replayHand(page, ggText);
 	const other = await openExport(page);
-	await expect(other.locator('[data-warning="anteEach"]')).toContainText(
-		"not confirmed",
-	);
 	await expect(other.locator('[data-warning="multiway"]')).toHaveCount(0);
+	// Only GGPoker text with an ante from every player was uploaded.
+	const ante = other.locator('[data-warning="anteEach"]');
+	await expect(ante).toContainText("No PokerStars text");
+	await expect(ante).toContainText("Not checked");
+	await expect(other.getByTestId("gtow-tested")).toContainText(
+		"Of PokerStars tournament hands, GTO Wizard has imported one",
+	);
+	await other.getByText("GGPoker", { exact: true }).click();
+	await expect(ante).toContainText("One GGPoker hand");
+	await expect(ante).toContainText("Known");
+	await expect(other.getByTestId("gtow-tested")).toContainText(
+		"a GGPoker tournament hand with an ante from every player",
+	);
 });
 
-test("hidden names leave no screen name in the text and keep the hero", async ({
+test("hidden names leave nothing identifying in the text and keep the hero", async ({
 	page,
 }) => {
-	const gg = only(parseGGPoker(multiwayText));
-	await replayHand(page, multiwayText);
+	// A GGPoker hand as GGPoker text: the one case where the text would keep
+	// the hand's own number, tournament and table.
+	const gg = only(parseGGPoker(ggText));
+	await replayHand(page, ggText);
 	await page.getByText("Hide names", { exact: true }).click();
 	const dialog = await openExport(page);
+	await dialog.getByText("GGPoker", { exact: true }).click();
 	const names = dialog.getByRole("switch");
 	await expect(names).toBeChecked();
-	const text = await dialog.getByLabel("PokerStars text").inputValue();
+	const box = dialog.getByLabel("GGPoker text");
+	const text = await box.inputValue();
 	for (const seat of gg.seats)
 		if (seat.name !== "Hero") expect(text).not.toContain(seat.name);
-	expect(text).toContain("Dealt to Hero [Kd Ks]");
-	expect(text).not.toContain(gg.source?.originalHandId.replace(/\D/g, ""));
-	const back = only(parsePokerStars(text));
+	expect(text).toContain("Dealt to Hero [");
+	const id = gg.source?.originalHandId ?? "";
+	expect(text).not.toContain(id);
+	expect(text).not.toContain(`#${gg.tournament?.id},`);
+	expect(text).not.toContain(gg.tournament?.name);
+	expect(text).not.toContain(`Table '${gg.tableName}'`);
+	await expect(dialog).toContainText("it can still identify the hand");
+	const back = only(parseGGPoker(text));
 	expect(back.seats.find((s) => s.seat === back.heroSeat)?.name).toBe("Hero");
-	// Turning it off in the dialog gives the real names.
+	expect(back.source?.playedAt).toBe(gg.source?.playedAt);
+	// Turning it off in the dialog gives the file GTO Wizard imported, with
+	// its own hand number.
 	await names.click();
-	await expect(dialog.getByLabel("PokerStars text")).toHaveValue(
-		exportPokerStars(gg),
-	);
+	await expect(box).toHaveValue(ggText);
+	expect(ggText).toContain(`#${id}:`);
 });
 
 test("a hand the format can't hold says why instead of giving text", async ({
@@ -160,8 +190,14 @@ test("a hand the format can't hold says why instead of giving text", async ({
 	await expect(
 		dialog.getByRole("button", { name: "Download .txt" }),
 	).toBeDisabled();
+	// With no text, nothing is said about what GTO Wizard imported.
+	await expect(dialog.getByTestId("gtow-tested")).toHaveCount(0);
 	await dialog.getByText("GGPoker", { exact: true }).click();
 	await expect(dialog.getByRole("alert")).toHaveCount(0);
+	// No GGPoker cash hand has been uploaded.
+	await expect(dialog.getByTestId("gtow-tested")).toContainText(
+		"No GGPoker cash hand has been uploaded",
+	);
 	await expect(
 		dialog.getByRole("button", { name: "Download .txt" }),
 	).toBeEnabled();

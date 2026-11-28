@@ -4,8 +4,11 @@ import {
 	exportCaveats,
 	exportGGPoker,
 	exportPokerStars,
+	GTOW_UPLOAD_HELP,
+	gtowTested,
 	gtowWarnings,
 	type HandRecord,
+	namesBuyIn,
 	SITES,
 } from "@hand-replayer/engine";
 import type { Timeline } from "@hand-replayer/table";
@@ -23,8 +26,6 @@ import { namesOf } from "./hand-text";
 import { copy } from "./share";
 import { field, label } from "./ui";
 
-export const GTOW_UPLOAD_HELP =
-	"https://help.gtowizard.com/how-to-upload-your-hand-histories/";
 const ISSUES = "https://github.com/Segun-io/hand-replayer/issues/";
 
 const EXPORTERS: Record<
@@ -33,24 +34,52 @@ const EXPORTERS: Record<
 > = { pokerstars: exportPokerStars, ggpoker: exportGGPoker };
 
 /**
- * The record with every screen name replaced by the one the page shows while
- * names are hidden: "Hero" for the hero, and "Villain BTN" or "Player SB"
- * (the position) for the others, so the hero is still the hero for GTO
- * Wizard. A renamed hand is not the hand its source names, so the exporters
- * give it a made-up hand id (its fingerprint no longer matches).
+ * The record with what the page hides while names are hidden hidden in the
+ * text too, so the hand can't be looked up by it:
+ * - every screen name is the one the page shows: "Hero" for the hero, and
+ *   "Villain BTN" or "Player SB" (the position) for the others, so the hero
+ *   is still the hero for GTO Wizard;
+ * - the hand number is made up: the record forgets its fingerprint, so no
+ *   exporter keeps the original;
+ * - the tournament number and table name are made up, in the target site's
+ *   form: with none in the record the exporters make them up (GTO Wizard took
+ *   made-up ones, docs/research/gtow/README.md);
+ * - the tournament's name, which the page doesn't show either, is left out
+ *   unless it is buy-in text such as "$10.00+$1.00 USD", which says no more
+ *   than the stakes do.
+ * The time stays, to the second, since GTO Wizard lists a hand by its date;
+ * the header the history had is forgotten, so the time is written in the
+ * zones the exporter writes (UTC and ET, or GGPoker's), not the zone of
+ * whoever saved the history.
  */
 export function withHiddenNames(timeline: Timeline): HandRecord {
 	const { record } = timeline;
 	const names = namesOf(timeline, true).full;
 	const used = new Set<string>();
+	const { tableName: _table, source, tournament, ...rest } = record;
 	return {
-		...record,
+		...rest,
 		seats: record.seats.map((s) => {
 			// Positions name each seat once; the seat number keeps it so if not.
 			let name = names[s.seat];
 			if (used.has(name)) name = `${name} ${s.seat}`;
 			used.add(name);
 			return { ...s, name };
+		}),
+		...(tournament && {
+			tournament: {
+				...tournament,
+				id: "",
+				name: namesBuyIn(tournament.name) ? tournament.name : "",
+			},
+		}),
+		...(source && {
+			source: {
+				site: source.site,
+				originalHandId: "",
+				playedAt: source.playedAt,
+				...(source.rawText !== undefined && { rawText: source.rawText }),
+			},
 		}),
 	};
 }
@@ -89,7 +118,9 @@ function download(text: string, name: string) {
 	document.body.append(a);
 	a.click();
 	a.remove();
-	setTimeout(() => URL.revokeObjectURL(url), 0);
+	// Some browsers (Safari among them) start the download after the click
+	// returns, so the URL is kept for a while, as FileSaver.js does.
+	setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 /**
@@ -135,17 +166,25 @@ function ExportTextDialog(props: {
 	const textId = useId();
 	const formatName = useId();
 
-	const exported = useMemo(() => {
-		const r = hidden ? withHiddenNames(timeline) : record;
-		return exportText(r, format, playedAt);
-	}, [timeline, record, hidden, format, playedAt]);
-	const warnings = useMemo(() => gtowWarnings(record), [record]);
-	const caveats = useMemo(
-		() => exportCaveats(record, format),
+	const shown = useMemo(
+		() => (hidden ? withHiddenNames(timeline) : record),
+		[timeline, record, hidden],
+	);
+	const exported = useMemo(
+		() => exportText(shown, format, playedAt),
+		[shown, format, playedAt],
+	);
+	const warnings = useMemo(
+		() => gtowWarnings(record, format),
 		[record, format],
+	);
+	const caveats = useMemo(
+		() => exportCaveats(shown, format, { namesHidden: hidden }),
+		[shown, format, hidden],
 	);
 	const text = "text" in exported ? exported.text : null;
 	const hasNotes = Object.keys(record.notes ?? {}).length > 0;
+	const hero = record.seats.find((s) => s.seat === record.heroSeat);
 
 	const pick = (next: ExportFormat) => {
 		setFormat(next);
@@ -184,11 +223,6 @@ function ExportTextDialog(props: {
 									className="sr-only"
 								/>
 								<span className="text-sm font-semibold">{SITES[f]}</span>
-								{f === "pokerstars" && (
-									<span className="text-xs font-semibold">
-										Recommended for GTO Wizard
-									</span>
-								)}
 							</label>
 						))}
 					</div>
@@ -208,8 +242,8 @@ function ExportTextDialog(props: {
 					</label>
 					<p className="text-muted-foreground">
 						{hidden
-							? "Every screen name is replaced by the one the page shows: Hero for the hero, the others by position. GTO Wizard still knows the hero, from the “Dealt to” line. The hand number is made up too; the table name, tournament number and time stay."
-							: "The text has every player's real screen name, as the original history has."}
+							? `Every screen name is replaced by the one the page shows: ${hero ? `Hero for the hero, the others by position${hero.cards ? ". The hero's cards stay on the “Dealt to” line, where GTO Wizard reads the hero from" : ""}` : "each player by position"}. The hand number${record.tournament ? ", the tournament number and the table" : " and the table name"} are made up${record.tournament ? ", and the tournament's name is left out unless it is the buy-in" : ""}. The time stays, to the second, because GTO Wizard lists a hand by its date: with the stakes, it can still identify the hand to the site and to the players at the table.`
+							: "The text has every player's screen name as the hand has it."}
 					</p>
 				</div>
 
@@ -280,13 +314,16 @@ function ExportTextDialog(props: {
 					title="GTO Wizard"
 					intro={
 						<>
-							GTO Wizard imported hands written this way on 28 November 2026.
-							Whether it analyses them isn't confirmed yet.{" "}
+							{text !== null && (
+								<span data-testid="gtow-tested">
+									{gtowTested(record, format)}{" "}
+								</span>
+							)}
 							<a
 								href={GTOW_UPLOAD_HELP}
 								target="_blank"
 								rel="noreferrer"
-								className="font-semibold text-foreground underline underline-offset-2 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+								className={link}
 							>
 								How to upload to GTO Wizard
 							</a>
@@ -310,6 +347,16 @@ function ExportTextDialog(props: {
 	);
 }
 
+/** The tag beside a warning: what it rests on (`ExportWarning.basis`). */
+const BASIS: Record<ExportWarning["basis"], string> = {
+	tested: "Known",
+	gtowHelp: "GTO Wizard's help",
+	unconfirmed: "Not checked",
+};
+
+const link =
+	"font-semibold text-foreground underline underline-offset-2 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
 /** A section of warnings: each a title, what is known, and its basis. */
 function Notes(props: {
 	title: string;
@@ -332,11 +379,24 @@ function Notes(props: {
 							<p className="flex flex-wrap items-baseline gap-x-2">
 								<span className="font-bold">{w.title}</span>
 								<span className="bg-muted px-1 text-xs font-semibold uppercase tracking-[0.06em]">
-									{w.basis === "tested" ? "Known" : "Not checked"}
+									{BASIS[w.basis]}
 								</span>
 							</p>
 							<p className="text-muted-foreground">
 								{w.detail}
+								{w.source && (
+									<>
+										{" "}
+										<a
+											href={w.source.href}
+											target="_blank"
+											rel="noreferrer"
+											className={link}
+										>
+											{w.source.label}
+										</a>
+									</>
+								)}
 								{w.issue && (
 									<>
 										{" "}
@@ -344,7 +404,7 @@ function Notes(props: {
 											href={`${ISSUES}${w.issue}`}
 											target="_blank"
 											rel="noreferrer"
-											className="text-foreground underline underline-offset-2 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+											className={link}
 										>
 											Issue #{w.issue}
 										</a>

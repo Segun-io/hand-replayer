@@ -151,16 +151,51 @@ Every control: **focus** is a 2px accent outline, 2px off the control; **disable
 
 ## Hand-history export
 
-Added for issue #14. The code is in `apps/web/src/replayer/export-text.tsx`; the warnings come from the engine (`gtowWarnings` and `exportCaveats` in `packages/engine/src/gtow.ts`), so the page decides nothing about GTO Wizard or the sites itself.
+Added for issue #14. The code is in `apps/web/src/replayer/export-text.tsx`; the warnings come from the engine (`gtowTested`, `gtowWarnings` and `exportCaveats` in `packages/engine/src/gtow.ts`), so the page decides nothing about GTO Wizard or the sites itself. The rule for every sentence the dialog shows: it claims what was tested, or what a source it cites says, and no more; where a claim rests on a guess, the sentence says so.
 
 - **Export text** (outline button) is in the row of switches under the table, after "Hide names", in the replay of a pasted hand and on `/h/<id>`. The embed has none. Video export (issue #15) sits beside it. The row wraps on a phone.
 - **Dialog**: the share dialog's look, a little wider (576px). The title "Export hand history" and one sentence (text for GTO Wizard or a tracker, made in this browser, nothing sent). Then:
-  - **Format**: two tiles joined by a hairline, like the street tabs: PokerStars, with "Recommended for GTO Wizard" under it (the default), and GGPoker. They are radio buttons; the chosen one is raised with a 3px accent bar.
-  - **Hide screen names**: a switch that starts as the page's "Hide names" is, and a muted sentence that says what the text holds either way. On: every name is the one the page shows while names are hidden (Hero, and Villain or Player with the position), the hand number is made up (a renamed hand is not the original), and the table name, tournament number and time stay. Off: every player's real screen name. GTO Wizard still finds the hero from the `Dealt to` line, so a hand keeps its hero either way.
-  - **The text**, in a read-only mono box five lines tall that scrolls both ways (no wrapping), labelled `POKERSTARS TEXT`. Under it "Copy text" (outline) and "Download .txt" (primary), with a label-level line saying "Copied", or "Selected: press Ctrl+C or ⌘C to copy" when the browser won't let the page write to the clipboard. Both hand over exactly the exporter's string: the clipboard gets it as it is, and the file is a Blob of it (UTF-8, no byte order mark, line endings and trailing spaces untouched), named `hand-<hand number>-pokerstars.txt`.
-  - **GTO Wizard**: one muted sentence, that GTO Wizard imported hands written this way on 28 November 2026 and whether it analyses them isn't confirmed, with a link to GTO Wizard's upload help; then one block per warning: a surface block with the 4px accent bar, the title in strong, a tag (`KNOWN` when the spike in `docs/research/gtow` or the exporters' code shows it, `NOT CHECKED` when only issue #14 says so) and the detail in muted text.
-  - **In this text**: the same blocks for where this text is known to differ from the site's own (each with a link to its open issue), and a sentence when the hand has notes, which hand-history text can't hold.
+  - **Format**: two tiles joined by a hairline, like the street tabs: PokerStars (the default) and GGPoker, with no recommendation: GTO Wizard's upload help lists both sites and prefers neither. They are radio buttons; the chosen one is raised with a 3px accent bar.
+  - **Hide screen names**: a switch that starts as the page's "Hide names" is, and a muted sentence that says what the text holds either way. Hidden means in the text what it means on the page, which leaves out the hand and tournament numbers while names are hidden:
+    - every name is the one the page shows (Hero, and Villain or Player with the position), and the hero's cards stay on the `Dealt to` line, where GTO Wizard read the hero from;
+    - the hand number, the tournament number and the table name are made up, in the target site's form (the exporters make them up when the record has none, and GTO Wizard took made-up ones in the upload);
+    - a tournament's name is left out, as on the page, unless it is buy-in text such as `$10.00+$1.00 USD`, which says no more than the stakes;
+    - the time stays, to the second, and the sentence says it can still identify the hand. Shifting or rounding it would change the date GTO Wizard lists the hand under, and a tracker's order of hands, for little privacy: the stakes and the minute already narrow it to a table. The zone the history was saved in (such as `MSK`, the hero's) is dropped: the header is written in the exporter's own zones (UTC and ET for PokerStars, GGPoker's zone-less time), for the same moment.
+    Off: every screen name as the hand has it. Either way the text reads back with the engine's importer to the same hand, apart from what was hidden.
+  - **The text**, in a read-only mono box five lines tall that scrolls both ways (no wrapping), labelled `POKERSTARS TEXT`. Under it "Copy text" (outline) and "Download .txt" (primary), with a label-level line saying "Copied", or "Selected: press Ctrl+C or ⌘C to copy" when the browser won't let the page write to the clipboard. Both hand over exactly the exporter's string: the clipboard gets it as it is, and the file is a Blob of it (UTF-8, no byte order mark, line endings and trailing spaces untouched), named `hand-<hand number>-pokerstars.txt`. The Blob's URL is kept for a minute after the click, since some browsers (Safari among them) start the download after it.
+  - **GTO Wizard**: one muted sentence from `gtowTested` saying what the upload of 28 November 2026 showed for hands of this site and game type (left out when there is no text), and a link to GTO Wizard's upload help; then one block per warning: a surface block with the 4px accent bar, the title in strong, a tag for what it rests on (`KNOWN`: the upload in `docs/research/gtow` or the exporters' code shows it; `GTO WIZARD'S HELP`: GTO Wizard's help says it, quoted and linked; `NOT CHECKED`: nobody here has checked it, and the detail says what it rests on instead) and the detail in muted text.
+  - **In this text**: the same blocks for where this text is known to differ from the hand or the site's own (each with a link to its open issue, where there is one), and a sentence when the hand has notes, which hand-history text can't hold.
 - **Can't export**: when the exporter refuses the hand in the chosen format (a hand run twice as PokerStars text, a currency it can't write), a danger bar says "This hand can't be written as PokerStars text." and the exporter's reason, in place of the text, and both buttons are disabled. The other format may still work.
+
+### What the GTO Wizard section says, and what it rests on
+
+| When | Says | Tag | Rests on |
+|---|---|---|---|
+| Always, with text | Of hands of this site and game type, GTO Wizard imported one (PokerStars cash; PokerStars tournament with a big blind ante; GGPoker tournament with an ante from every player), or none has been uploaded (GGPoker cash) | — | `docs/research/gtow/README.md`, "Result" |
+| No hero, or a hero without cards | GTO Wizard read the hero from the `Dealt to` line in every uploaded hand; no hand like this was uploaded | Not checked | README, "Read correctly" |
+| Ante from every player, GGPoker text | One GGPoker hand like it imported with the hero's ante counted; analysis not confirmed | Known | README, the win/loss figures |
+| Ante from every player, PokerStars text | No PokerStars text like it has been uploaded | Not checked | README, "Not shown by this test" |
+| Three or more see the flop and play after it | GTO Wizard's upload help: "The Analyzer will ignore certain hands for which we don’t have solutions – such as multiway postflop spots."; its preflop play not checked | GTO Wizard's help | [Upload help](https://help.gtowizard.com/how-to-upload-your-hand-histories/), read 28 November 2026 |
+| Effective stack under 10 or over 200 BB | GTO Wizard's help gives "Non-existing GTO spot" in "situations where the stack sizes are too deep or shallow" without saying where; 10 and 200 are this app's rule of thumb | Not checked | [Analyzer help](https://help.gtowizard.com/how-to-use-the-hand-history-analyzer/), read 28 November 2026 |
+
+More than 9 players gets no warning: a record can't have more than 9 seats.
+
+### What "In this text" says
+
+Each is worked out from the record or by reading the text back with the engine's importer, never from a copy of an exporter's rule.
+
+| When | Says | Rests on |
+|---|---|---|
+| The text hasn't the hand's own number | The hand number is made up, and why: a hand from the other site, one built here, one changed since import, or names hidden | The text's header |
+| PokerStars text, whole-dollar cash stakes | Written with cents | #36, R9 |
+| PokerStars text, raked cash hand with side pots | All the rake from the main pot | #36, R13 |
+| PokerStars text, a tournament name `namesBuyIn` refuses (such as `1FPP`) | The buy-in is in its place, and what it reads back as (`Freeroll`) | #36, R10 |
+| GGPoker text, raked cash hand with side pots | The split of the rake across pots is a guess that matched 17 of 50 real hands | #43, R3 |
+| GGPoker text, a tournament name `namesTitle` refuses | The buy-in is in its place | the exporter's `namesTitle` |
+| GGPoker text, a buy-in that reads back differently | The two buy-ins | #43, R1 |
+| A hand from the other site | Same play; a cash table name is made up, a tournament table is named in the target site's form, and (PokerStars text) the rake is one figure | the exporters' doc comments |
+| Same site, names shown, original text kept | Either the original history line for line, or not, since the record doesn't keep every line | comparing the text with `source.rawText` |
+| An EV Cashout in the original | Left out | #43 |
 
 ## Access
 

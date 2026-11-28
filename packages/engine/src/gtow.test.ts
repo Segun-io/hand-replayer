@@ -6,10 +6,12 @@ import ggSampleCash from "../../../docs/research/samples/ggpoker_cash.txt?raw";
 import { exportGGPoker, parseGGPoker } from "./ggpoker";
 import evCashout from "./ggpoker/fixtures/ev_cashout.txt?raw";
 import multiwayAllIn from "./ggpoker/fixtures/multiway_allin.txt?raw";
+import realMttTotalPot from "./ggpoker/fixtures/real_2020_mtt_total_pot_no_parts.txt?raw";
 import sidePotRake from "./ggpoker/fixtures/side_pot_rake.txt?raw";
-import { exportCaveats, gtowWarnings } from "./gtow";
+import { exportCaveats, gtowTested, gtowWarnings } from "./gtow";
 import type { HandRecord } from "./hand";
 import { exportPokerStars, parsePokerStars } from "./pokerstars";
+import fppMtt from "./pokerstars/fixtures/real_2010_mtt_allin_bb_folds.txt?raw";
 
 const one = (text: string, parse: typeof parsePokerStars): HandRecord => {
 	const { hands, errors } = parse(text);
@@ -39,39 +41,54 @@ const ggCash = one(ggSampleCash, parseGGPoker);
 
 describe("gtowWarnings", () => {
 	it("has nothing to say about the two PokerStars hands GTO Wizard imported", () => {
-		expect(gtowWarnings(psCash)).toEqual([]);
-		expect(gtowWarnings(psMtt)).toEqual([]);
+		for (const format of ["pokerstars", "ggpoker"] as const) {
+			expect(gtowWarnings(psCash, format)).toEqual([]);
+			expect(gtowWarnings(psMtt, format)).toEqual([]);
+		}
 	});
 
-	it("says an ante from every player imports, and that analysis is not confirmed", () => {
-		const warnings = gtowWarnings(ggMtt);
-		expect(kinds(warnings)).toEqual(["anteEach"]);
-		expect(warnings[0].basis).toBe("tested");
-		expect(warnings[0].detail).toContain("imports into GTO Wizard");
-		expect(warnings[0].detail).toContain("not confirmed");
-		expect(warnings[0].detail).not.toMatch(/doesn't parse/);
+	it("says one GGPoker hand with an ante from every player imported, and only as GGPoker text", () => {
+		const [gg] = gtowWarnings(ggMtt, "ggpoker");
+		expect(gg.kind).toBe("anteEach");
+		expect(gg.basis).toBe("tested");
+		expect(gg.detail).toContain("One GGPoker hand");
+		expect(gg.detail).toContain("isn't confirmed");
+		expect(gg.detail).not.toMatch(/doesn't parse/);
+		// No PokerStars text with an ante from every player was uploaded.
+		const [ps] = gtowWarnings(ggMtt, "pokerstars");
+		expect(ps.kind).toBe("anteEach");
+		expect(ps.basis).toBe("unconfirmed");
+		expect(ps.detail).toContain("No PokerStars text");
 	});
 
 	it("does not warn about a big blind ante", () => {
 		expect(psMtt.anteType).toBe("bb");
-		expect(kinds(gtowWarnings(psMtt))).not.toContain("anteEach");
+		expect(kinds(gtowWarnings(psMtt, "pokerstars"))).not.toContain("anteEach");
 	});
 
 	it("warns when three or more players see the flop and play after it", () => {
 		const hand = one(sidePotRake, parseGGPoker);
-		const warnings = gtowWarnings(hand);
+		const warnings = gtowWarnings(hand, "pokerstars");
 		expect(kinds(warnings)).toEqual(["multiway"]);
 		expect(warnings[0].title).toBe("3 players see the flop");
-		expect(warnings[0].basis).toBe("unconfirmed");
+		// GTO Wizard's help says it, quoted, with the page linked.
+		expect(warnings[0].basis).toBe("gtowHelp");
+		expect(warnings[0].detail).toContain(
+			"“The Analyzer will ignore certain hands for which we don’t have solutions – such as multiway postflop spots.”",
+		);
+		expect(warnings[0].source?.href).toBe(
+			"https://help.gtowizard.com/how-to-upload-your-hand-histories/",
+		);
+		expect(warnings[0].detail).toContain("hasn't been checked");
 	});
 
 	it("does not warn about a multiway pot whose betting ended before the flop", () => {
 		const hand = one(multiwayAllIn, parseGGPoker);
-		expect(kinds(gtowWarnings(hand))).not.toContain("multiway");
+		expect(kinds(gtowWarnings(hand, "ggpoker"))).not.toContain("multiway");
 	});
 
 	it("does not warn about a heads-up flop", () => {
-		expect(kinds(gtowWarnings(ggCash))).not.toContain("multiway");
+		expect(kinds(gtowWarnings(ggCash, "ggpoker"))).not.toContain("multiway");
 	});
 
 	it("warns when the hero has no cards, and when there is no hero", () => {
@@ -81,12 +98,13 @@ describe("gtowWarnings", () => {
 				s.seat === psCash.heroSeat ? { ...s, cards: undefined } : s,
 			),
 		};
-		const a = gtowWarnings(noCards);
+		const a = gtowWarnings(noCards, "pokerstars");
 		expect(kinds(a)).toEqual(["noHero"]);
 		expect(a[0].title).toBe("The hero has no cards");
-		expect(a[0].basis).toBe("tested");
+		// Where GTO Wizard read the hero is known; what it makes of this isn't.
+		expect(a[0].basis).toBe("unconfirmed");
 
-		const b = gtowWarnings({ ...psCash, heroSeat: undefined });
+		const b = gtowWarnings({ ...psCash, heroSeat: undefined }, "ggpoker");
 		expect(kinds(b)).toEqual(["noHero"]);
 		expect(b[0].title).toBe("No hero");
 	});
@@ -97,10 +115,18 @@ describe("gtowWarnings", () => {
 			...psCash,
 			seats: psCash.seats.map((s) => ({ ...s, stack: s.stack * 10 })),
 		};
-		const warnings = gtowWarnings(deep);
+		const warnings = gtowWarnings(deep, "pokerstars");
 		expect(kinds(warnings)).toEqual(["deepStack"]);
 		expect(warnings[0].title).toBe("Deep stacks: 1,045 BB effective");
 		expect(warnings[0].basis).toBe("unconfirmed");
+		// The numbers are this app's; GTO Wizard's help is quoted for the rest.
+		expect(warnings[0].detail).toContain("its own rule of thumb");
+		expect(warnings[0].detail).toContain(
+			"“situations where the stack sizes are too deep or shallow”",
+		);
+		expect(warnings[0].source?.href).toBe(
+			"https://help.gtowizard.com/how-to-use-the-hand-history-analyzer/",
+		);
 		// Only the hero is deep: the effective stack is the biggest other one.
 		const heroDeep = {
 			...psCash,
@@ -108,7 +134,7 @@ describe("gtowWarnings", () => {
 				s.seat === psCash.heroSeat ? { ...s, stack: s.stack * 10 } : s,
 			),
 		};
-		expect(kinds(gtowWarnings(heroDeep))).toEqual([]);
+		expect(kinds(gtowWarnings(heroDeep, "pokerstars"))).toEqual([]);
 	});
 
 	it("warns about short stacks", () => {
@@ -145,7 +171,7 @@ describe("gtowWarnings", () => {
 				payouts: [],
 			},
 		};
-		const warnings = gtowWarnings(short);
+		const warnings = gtowWarnings(short, "ggpoker");
 		expect(kinds(warnings)).toEqual(["shortStack"]);
 		expect(warnings[0].title).toBe("Short stacks: 8 BB effective");
 		expect(warnings[0].basis).toBe("unconfirmed");
@@ -154,67 +180,174 @@ describe("gtowWarnings", () => {
 			...short,
 			seats: short.seats.map((s) => (s.seat === 1 ? { ...s, stack: 1000 } : s)),
 		};
-		expect(gtowWarnings(ten)).toEqual([]);
+		expect(gtowWarnings(ten, "ggpoker")).toEqual([]);
+	});
+});
+
+describe("gtowTested", () => {
+	it("names the one hand of the same site and game type that GTO Wizard imported", () => {
+		expect(gtowTested(psCash, "pokerstars")).toContain(
+			"Of PokerStars cash hands, GTO Wizard has imported one, on 28 November 2026: a PokerStars cash hand",
+		);
+		expect(gtowTested(psMtt, "pokerstars")).toContain(
+			"a PokerStars tournament hand with a big blind ante",
+		);
+		expect(gtowTested(ggMtt, "ggpoker")).toContain(
+			"a GGPoker tournament hand with an ante from every player",
+		);
+		// The text is that of the format, not the hand's site.
+		expect(gtowTested(ggMtt, "pokerstars")).toContain(
+			"Of PokerStars tournament hands",
+		);
+	});
+
+	it("says no GGPoker cash hand was uploaded", () => {
+		const said = gtowTested(ggCash, "ggpoker");
+		expect(said).toContain("No GGPoker cash hand has been uploaded");
+		expect(said).toContain("isn't known");
+		expect(gtowTested(psCash, "ggpoker")).toContain(
+			"No GGPoker cash hand has been uploaded",
+		);
 	});
 });
 
 describe("exportCaveats", () => {
-	it("has none for the files GTO Wizard imported, written to their own site", () => {
-		expect(exportCaveats(psCash, "pokerstars")).toEqual([]);
-		expect(exportCaveats(psMtt, "pokerstars")).toEqual([]);
-		expect(exportCaveats(ggMtt, "ggpoker")).toEqual([]);
+	it("says the files GTO Wizard imported come back line for line, written to their own site", () => {
+		expect(kinds(exportCaveats(psCash, "pokerstars"))).toEqual(["original"]);
+		expect(kinds(exportCaveats(psMtt, "pokerstars"))).toEqual(["original"]);
+		expect(kinds(exportCaveats(ggMtt, "ggpoker"))).toEqual(["original"]);
+		expect(exportPokerStars(psCash)).toBe(psGtowCash);
+	});
+
+	it("says when the text isn't the original history", () => {
+		// The 2020 GGPoker hand has lines the record doesn't keep.
+		const hand = one(realMttTotalPot, parseGGPoker);
+		expect(exportGGPoker(hand)).not.toBe(hand.source?.rawText);
+		expect(kinds(exportCaveats(hand, "ggpoker"))).toContain("notOriginal");
+		// Nor is it said with names hidden.
+		expect(
+			kinds(exportCaveats(psCash, "pokerstars", { namesHidden: true })),
+		).not.toContain("original");
+	});
+
+	it("says the hand number is made up, and why", () => {
+		const [cross] = exportCaveats(ggCash, "pokerstars");
+		expect(cross.kind).toBe("handNumber");
+		expect(cross.detail).toContain(
+			"A GGPoker hand has no PokerStars hand number",
+		);
+		const edited = exportCaveats(
+			{ ...psCash, rake: psCash.rake + 1 },
+			"pokerstars",
+		);
+		expect(edited[0].detail).toContain("changed since it was imported");
+		const built = exportCaveats({ ...psCash, source: undefined }, "ggpoker");
+		expect(built[0].detail).toContain("A hand built here");
+		const hidden = exportCaveats(psCash, "pokerstars", { namesHidden: true });
+		// The record isn't hidden here, so its number is kept, and nothing says
+		// otherwise: the caveat is read from the text.
+		expect(kinds(hidden)).toEqual([]);
 	});
 
 	it("notes whole-dollar stakes written with cents in PokerStars text (#36)", () => {
 		// The cash file at twice its stakes: $1/$2.
 		const whole = twice(psCash);
 		expect([whole.sb, whole.bb]).toEqual([100, 200]);
-		const [caveat] = exportCaveats(whole, "pokerstars");
-		expect(caveat.kind).toBe("wholeStakes");
-		expect(caveat.issue).toBe(36);
+		const caveats = exportCaveats(whole, "pokerstars");
+		const caveat = caveats.find((c) => c.kind === "wholeStakes");
+		expect(caveat?.issue).toBe(36);
 		expect(kinds(exportCaveats(whole, "ggpoker"))).not.toContain("wholeStakes");
 	});
 
-	it("notes the rake taken from the main pot when a cash hand has side pots (#36)", () => {
+	it("notes how the rake is split when a cash hand has side pots (#36, #43)", () => {
 		const hand = one(sidePotRake, parseGGPoker);
 		expect(kinds(exportCaveats(hand, "pokerstars"))).toEqual([
+			"handNumber",
 			"rakeMainPot",
 			"crossSite",
 		]);
 		// The exporter writes it as PokerStars would, so the caveat is real.
 		expect(exportPokerStars(hand)).toContain("Main pot");
-		expect(exportCaveats(hand, "ggpoker")).toEqual([]);
+		const gg = exportCaveats(hand, "ggpoker");
+		expect(kinds(gg)).toEqual(["rakeSplit", "original"]);
+		expect(gg[0].issue).toBe(43);
+		expect(gg[0].detail).toContain("17 of 50");
 	});
 
 	it("notes a hand written as the other site's text", () => {
-		const [caveat] = exportCaveats(ggCash, "pokerstars");
-		expect(caveat.kind).toBe("crossSite");
-		expect(caveat.title).toBe("A GGPoker hand written as PokerStars text");
-		expect(caveat.detail).toContain("rake as one figure");
-		expect(kinds(exportCaveats(psCash, "ggpoker"))).toEqual(["crossSite"]);
-		// A hand from the editor has no site, so nothing to say.
-		expect(exportCaveats({ ...psCash, source: undefined }, "ggpoker")).toEqual(
-			[],
+		const caveat = exportCaveats(ggCash, "pokerstars").find(
+			(c) => c.kind === "crossSite",
 		);
+		expect(caveat?.title).toBe("A GGPoker hand written as PokerStars text");
+		// A cash table from another site gets a made-up name.
+		expect(caveat?.detail).toContain("the table name is made up");
+		expect(caveat?.detail).toContain("the rake is one figure");
+		const tournament = exportCaveats(ggMtt, "pokerstars").find(
+			(c) => c.kind === "crossSite",
+		);
+		expect(tournament?.detail).toContain(
+			"the table is named as PokerStars names a tournament table",
+		);
+		expect(kinds(exportCaveats(psCash, "ggpoker"))).toEqual([
+			"handNumber",
+			"crossSite",
+		]);
+		// A hand from the editor has no site, so only its number is made up.
+		expect(
+			kinds(exportCaveats({ ...psCash, source: undefined }, "ggpoker")),
+		).toEqual(["handNumber"]);
 	});
 
 	it("says nothing it can't work out for a record the rules refuse", () => {
 		const broken = { ...psCash, actions: psCash.actions.slice(0, 3) };
-		expect(() => gtowWarnings(broken)).not.toThrow();
-		expect(() => exportCaveats(broken, "pokerstars")).not.toThrow();
+		expect(() => gtowWarnings(broken, "pokerstars")).not.toThrow();
+		expect(exportCaveats(broken, "pokerstars")).toEqual([]);
 	});
 
-	it("notes the buy-in's fee for a PokerStars tournament written as GGPoker (#43)", () => {
-		const [caveat] = exportCaveats(psMtt, "ggpoker");
-		expect(kinds(exportCaveats(psMtt, "ggpoker"))).toEqual([
-			"buyInFee",
-			"crossSite",
-		]);
-		expect(caveat.kind).toBe("buyInFee");
+	it("notes a buy-in that reads back differently from GGPoker text (#43)", () => {
+		const caveats = exportCaveats(psMtt, "ggpoker");
+		expect(kinds(caveats)).toEqual(["handNumber", "buyInFee", "crossSite"]);
+		const caveat = caveats[1];
 		expect(caveat.issue).toBe(43);
+		expect(caveat.detail).toBe(
+			"Read back, this text gives a buy-in of $10.00 where the hand has $11.00.",
+		);
 		// What the caveat says happens does happen.
 		const back = one(exportGGPoker(psMtt), parseGGPoker);
-		expect(back.tournament?.buyIn).toBeLessThan(psMtt.tournament?.buyIn ?? 0);
+		expect(back.tournament?.buyIn).toBe(1000);
+		// A buy-in with no fee reads back as it was, so nothing is said.
+		const noFee = {
+			...psMtt,
+			tournament: psMtt.tournament && {
+				...psMtt.tournament,
+				name: "$11.00 USD",
+			},
+		};
+		expect(kinds(exportCaveats(noFee, "ggpoker"))).not.toContain("buyInFee");
+	});
+
+	it("notes a tournament name PokerStars text can't carry, and what it reads back as (#36)", () => {
+		const hand = one(fppMtt, parsePokerStars);
+		expect(hand.tournament?.name).toBe("1FPP");
+		const caveat = exportCaveats(hand, "pokerstars").find(
+			(c) => c.kind === "tournamentName",
+		);
+		expect(caveat?.detail).toBe(
+			"A PokerStars header can't carry the name “1FPP”, so the text has the buy-in in its place, which reads back as “Freeroll”.",
+		);
+		expect(caveat?.issue).toBe(36);
+		expect(one(exportPokerStars(hand), parsePokerStars).tournament?.name).toBe(
+			"Freeroll",
+		);
+		// The GGPoker tournament name, written as PokerStars text.
+		expect(
+			exportCaveats(ggMtt, "pokerstars").find(
+				(c) => c.kind === "tournamentName",
+			)?.detail,
+		).toContain("reads back as “$5.50 USD”");
+		expect(kinds(exportCaveats(ggMtt, "ggpoker"))).not.toContain(
+			"tournamentName",
+		);
 	});
 
 	it("notes an EV Cashout the record can't keep (#43)", () => {
