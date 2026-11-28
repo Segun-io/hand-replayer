@@ -10,6 +10,7 @@ import ggRunItTwice from "./ggpoker/fixtures/run_it_twice.txt?raw";
 import ggSidePotRake from "./ggpoker/fixtures/side_pot_rake.txt?raw";
 import { fingerprint, type HandRecord, migrate, validateSchema } from "./hand";
 import { exportPokerStars, parsePokerStars } from "./pokerstars";
+import psDeadBlind from "./pokerstars/fixtures/dead_blind_sitting_out.txt?raw";
 import psEndsPreflop from "./pokerstars/fixtures/ends_preflop.txt?raw";
 import psSidePots from "./pokerstars/fixtures/side_pots_3way_allin.txt?raw";
 
@@ -90,6 +91,13 @@ describe("migrate", () => {
 		expect(() => migrate({ ...hand, version: 3, schemaVersion: 3 })).toThrow(
 			"Expected version 2",
 		);
+		// The two version fields must agree (R10).
+		expect(() => migrate({ ...hand, version: 1, schemaVersion: 2 })).toThrow(
+			"Expected version 2",
+		);
+		expect(() => migrate({ ...hand, version: 2, schemaVersion: 1 })).toThrow(
+			"Expected schema version 2",
+		);
 	});
 
 	it("rejects an invalid version 1 record", () => {
@@ -97,6 +105,16 @@ describe("migrate", () => {
 		expect(() => migrate({ ...v1, sb: -1 })).toThrow("sb");
 	});
 });
+
+/** What each exporter writes for the hand, or the reason it can't. */
+const written = (h: HandRecord) =>
+	[exportPokerStars, exportGGPoker].map((write) => {
+		try {
+			return write(h);
+		} catch (e) {
+			return (e as Error).message;
+		}
+	});
 
 describe("fingerprint", () => {
 	it("does not depend on key order, the source or the notes", () => {
@@ -115,7 +133,7 @@ describe("fingerprint", () => {
 		// Stored fingerprints (#12) are compared with this function: changing
 		// what it covers or how it hashes needs a migration that re-stamps them.
 		expect(fingerprint(stars(psGtowCash))).toBe("1f81354d2826b5da");
-		expect(fingerprint(gg(ggGtowMtt))).toBe("f4fe31ce8b64b4ab");
+		expect(fingerprint(gg(ggGtowMtt))).toBe("0b682eb8c009b795");
 	});
 
 	// Each of these means the same hand as played and exports the same text
@@ -161,6 +179,120 @@ describe("fingerprint", () => {
 		expect(exportPokerStars(same)).toBe(exportPokerStars(hand));
 	});
 
+	// Each of these is written alike by both exporters, so it is the same hand
+	// as played (review of #45, R9). No importer makes these forms.
+	const ggMtt = withoutRaw(gg(ggGtowMtt));
+	const dead = withoutRaw(stars(psDeadBlind));
+	const heroSeat = cash.heroSeat as number;
+	const entrySeats = new Set(cash.showdown?.map((e) => e.seat));
+	const shownSeat = cash.showdown?.find(
+		(e) => e.type === "show" && e.seat !== heroSeat,
+	)?.seat;
+	const foldedSeat = cash.seats.find(
+		(s) => !s.cards && s.seat !== heroSeat && !entrySeats.has(s.seat),
+	)?.seat;
+	const unknown = { zz: 1 };
+	const levelled = (hand: HandRecord, level: number): HandRecord => ({
+		...hand,
+		tournament: {
+			...(hand.tournament as NonNullable<HandRecord["tournament"]>),
+			level,
+		},
+	});
+	it.each<[string, HandRecord, HandRecord]>([
+		[
+			"a showdown entry's cards left out where the seat holds them",
+			cash,
+			{
+				...cash,
+				showdown: cash.showdown?.map(({ cards: _cards, ...e }) => e),
+			},
+		],
+		[
+			"a shown player's cards held only on the showdown entry",
+			cash,
+			{
+				...cash,
+				seats: cash.seats.map(({ cards, ...s }) =>
+					s.seat === shownSeat ? s : { ...s, cards },
+				),
+			},
+		],
+		[
+			"cards on a seat that folded",
+			cash,
+			{
+				...cash,
+				seats: cash.seats.map((s) =>
+					s.seat === foldedSeat ? { ...s, cards: ["2c", "3c"] as const } : s,
+				),
+			},
+		],
+		[
+			"keys the schema doesn't know, at every depth",
+			cash,
+			{
+				...cash,
+				...unknown,
+				seats: cash.seats.map((s) => ({ ...s, ...unknown })),
+				actions: cash.actions.map((a) =>
+					a.type === "call" ? { ...a, kind: "bb" } : { ...a, ...unknown },
+				) as HandRecord["actions"],
+				board: { ...cash.board, ...unknown },
+				showdown: cash.showdown?.map((e) => ({ ...e, ...unknown })),
+			},
+		],
+		["anteType bb with no ante", cash, { ...cash, anteType: "bb" }],
+		["deductions: [] on a PokerStars hand", cash, { ...cash, deductions: [] }],
+		["a currency on a tournament hand", mtt, { ...mtt, currency: "USD" }],
+		[
+			"no rake's parts where they are all rake",
+			ggMtt,
+			{ ...ggMtt, deductions: undefined },
+		],
+		[
+			"rake's parts that don't add up to the rake",
+			ggMtt,
+			{ ...ggMtt, deductions: [{ kind: "jackpot", amount: 1 }] },
+		],
+		[
+			"a buy-in where the tournament's name is written",
+			mtt,
+			{
+				...mtt,
+				tournament: {
+					...(mtt.tournament as NonNullable<HandRecord["tournament"]>),
+					buyIn: 1,
+				},
+			},
+		],
+		["level 0 for level 1", levelled(mtt, 1), levelled(mtt, 0)],
+		[
+			"a hero with no cards",
+			{ ...preflop, heroSeat: undefined },
+			{
+				...preflop,
+				heroSeat: preflop.seats.find((s) => !s.cards)?.seat,
+			},
+		],
+		[
+			"a big blind after the first as bb",
+			dead,
+			{
+				...dead,
+				actions: dead.actions.map((a) =>
+					a.type === "post" && a.kind === "extraBb" ? { ...a, kind: "bb" } : a,
+				),
+			},
+		],
+	])("stays the same with %s, as both exports do", (_, hand, same) => {
+		expect(same).not.toEqual(hand);
+		expect(validateSchema(same)).toEqual([]);
+		expect(fingerprint(same)).toBe(fingerprint(hand));
+		expect(written(same)).toEqual(written(hand));
+		expect(exportPokerStars(same)).toContain("*** SUMMARY ***");
+	});
+
 	const ggCash = withoutRaw(gg(ggSampleCash));
 	const action = cash.actions.findIndex((a) => a.type === "raise");
 	it.each<[string, HandRecord, HandRecord]>([
@@ -198,12 +330,14 @@ describe("fingerprint", () => {
 			},
 		],
 		[
-			"hole cards dealt",
+			"the hero's cards",
 			cash,
 			{
 				...cash,
-				seats: cash.seats.map((s, i) =>
-					i === 0 ? { ...s, cards: ["2c", "3c"] as const } : s,
+				seats: cash.seats.map(({ cards, ...s }) =>
+					s.seat === heroSeat && cards
+						? { ...s, cards: [cards[1], cards[0]] as const }
+						: { ...s, cards },
 				),
 			},
 		],
@@ -219,7 +353,17 @@ describe("fingerprint", () => {
 		],
 		["the rake", cash, { ...cash, rake: cash.rake + 1 }],
 		["the table name", cash, { ...cash, tableName: "Other" }],
-		["the rake's parts", ggCash, { ...ggCash, deductions: undefined }],
+		[
+			"the rake's parts",
+			ggCash,
+			{
+				...ggCash,
+				deductions: [
+					{ kind: "rake", amount: ggCash.rake - 1 },
+					{ kind: "jackpot", amount: 1 },
+				],
+			},
+		],
 		[
 			"the tournament's level",
 			mtt,
@@ -244,6 +388,9 @@ describe("fingerprint", () => {
 		],
 	])("changes with %s", (_, hand, changed) => {
 		expect(fingerprint(changed)).not.toBe(fingerprint(hand));
+		// So does an export, apart from the hand id.
+		const noId = (text: string) => text.replace(/#[A-Z]*\d+:/, "#:");
+		expect(written(changed).map(noId)).not.toEqual(written(hand).map(noId));
 	});
 });
 

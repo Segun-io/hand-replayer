@@ -507,7 +507,7 @@ Seat 6: 6e7f8a9b (button) folded before Flop (didn't bet)
 `;
 
 exports[`records built in code > export with a synthetic id and table name, and round-trip 1`] = `
-"Poker Hand #HD9659674389: Hold'em No Limit ($0.25/$0.5) - 2026/11/28 12:00:00
+"Poker Hand #HD9282388826: Hold'em No Limit ($0.25/$0.5) - 2026/11/28 12:00:00
 Table 'Replayer' 6-max Seat #1 is the button
 Seat 1: Ana ($50 in chips)
 Seat 3: Hero ($73.4 in chips)

@@ -1,4 +1,5 @@
-import { parseAmount as parseGGAmount } from "./ggpoker/format";
+import { namesTitle, parseAmount as parseGGAmount } from "./ggpoker/format";
+import { namesBuyIn } from "./pokerstars/format";
 
 export type Street = "preflop" | "flop" | "turn" | "river";
 export type Card =
@@ -87,7 +88,7 @@ export interface HandRecord {
 		 * fingerprint has changed since has been edited, so it is no longer the
 		 * hand `originalHandId` names. A migration that changes anything the
 		 * fingerprint covers must store it again, as `migrate()` does for
-		 * version 1.
+		 * version 1. It does not find duplicate hands (see `contentKey`).
 		 */
 		fingerprint?: string;
 		/** The original text, so the hand can be parsed again. */
@@ -103,48 +104,156 @@ export interface HandError {
  * The hand as played, as text: what `fingerprint` and the exporters' synthetic
  * ids are taken from.
  *
- * Two records are the same hand as played when an exporter writes the same
- * text for both, apart from the hand id. So the key covers every field an exporter
- * writes: the game, table size and name, blinds, ante, straddle, currency,
- * button, hero, seats (number, name, stack, cards), actions in order, boards,
- * showdown in order, rake and its parts, and the tournament's id, name, buy-in
- * and level. It leaves out what no exporter writes: the versions, `source`,
- * `notes`, and the tournament's `playersLeft` and `payouts`. Forms that mean
- * the same are written one way: seats in seat order, `cards` that is `null`
- * as absent, an empty `showdown` as absent, `undefined` values as absent, and
- * keys sorted at every depth. Fields this list doesn't name, such as ones a
- * later version adds, are covered while they are set.
+ * Two records are the same hand as played when each exporter writes the same
+ * text for both, apart from the hand id and the header's time. So the key
+ * covers every field an exporter writes outside `source`: the game, table size
+ * and name, blinds, ante, straddle, currency, button, hero, seats (number,
+ * name, stack, cards), actions in order, boards, showdown in order, rake and
+ * its parts, and the tournament's id, name, buy-in and level. It is built from
+ * those fields by name, so a key the schema doesn't know is left out, as are
+ * the versions, `notes` and the tournament's `playersLeft` and `payouts`.
  *
- * Changing this changes every fingerprint, so stored records then need a
- * migration that stores theirs again.
+ * `source` is left out although the exporters read it. Its `playedAt` and
+ * `headerTime` are the header's time: a hand whose time is corrected is still
+ * the same hand, and keeps its id. Its `site`, `originalHandId` and
+ * `fingerprint` say where the hand came from, not how it was played. They
+ * decide whether the original id and table name are written again, by
+ * comparing the stored fingerprint with this one, so this can't depend on
+ * them.
+ *
+ * What the exporters write alike is written one way:
+ * - seats in seat order, `cards` that is `null` as absent, an empty `showdown`
+ *   as absent, `undefined` values as absent, and keys sorted at every depth;
+ * - a seat's cards only where an exporter writes them: the hero's, a seat's
+ *   that shows, and a seat's that mucks at a showdown. A shown seat's cards are on
+ *   the seat and on each of its showdown entries, wherever the record holds
+ *   them, as the importers store them; a folded seat that shows has the
+ *   entry's order on both. A mucked entry's cards are left out;
+ * - `heroSeat` only while that seat has cards;
+ * - `anteType` as `none` while `ante` is 0;
+ * - `currency` as `chips` in a tournament;
+ * - `deductions` only while they add up to `rake` and differ from the parts
+ *   written for none ("Rake r | Jackpot 0 | Bingo 0 | Fortune 0 | Tax 0");
+ * - a tournament's level as at least 1, and its buy-in only while its name
+ *   is not written in its place (`namesBuyIn` and `namesTitle`);
+ * - a post's kind and amount, a bet's, raise's or call's amount, and neither
+ *   on a fold or check; a big blind after the first as `extraBb`.
+ *
+ * One known exception: the table name is covered as it is, though a name from
+ * the other site is written as that site names a table, so two names can
+ * write the same lines: "1" and no name do for a tournament hand from
+ * GGPoker, and not for one from PokerStars. Which names write the same lines
+ * depends on `source.site`, which the key leaves out.
+ *
+ * The fingerprint says whether a record has changed since it was imported. It
+ * does not find the same hand twice: two records with the same hand id can
+ * have different fingerprints, because an export rewrites what it can't
+ * write as it was (34 of 585 real PokerStars hands change fingerprint over an
+ * export and import, through the tournament name), so it must not be used to
+ * find duplicate hands.
+ *
+ * Changing this changes fingerprints, so stored records then need a migration
+ * that stores theirs again.
  */
 export function contentKey(record: HandRecord): string {
-	const {
-		version: _version,
-		schemaVersion: _schemaVersion,
-		source: _source,
-		notes: _notes,
-		seats,
-		showdown,
-		tournament,
-		...hand
-	} = record;
+	const entries = record.showdown ?? [];
+	const folded = new Set(
+		record.actions.filter((a) => a.type === "fold").map((a) => a.seat),
+	);
+	const showdown = record.seats.filter((s) => !folded.has(s.seat)).length > 1;
+	const heroSeat = record.seats.find(
+		(s) => s.seat === record.heroSeat && s.cards,
+	)?.seat;
+	// As the exporters read them: a showdown entry's cards, or else the seat's.
+	const shown = (seat: number) =>
+		entries.find((e) => e.seat === seat)?.cards ??
+		record.seats.find((s) => s.seat === seat)?.cards ??
+		undefined;
+	const seatCards = (s: Seat) => {
+		const entry = entries.find((e) => e.seat === s.seat);
+		if (s.seat === heroSeat) return s.cards;
+		if (entry?.type === "show")
+			return folded.has(s.seat) ? shown(s.seat) : (s.cards ?? entry.cards);
+		if (entry?.type === "muck" && showdown && !folded.has(s.seat))
+			return s.cards;
+		return undefined;
+	};
+	const board = (b: Board | undefined) =>
+		b && { flop: b.flop, turn: b.turn, river: b.river };
+	// Only the first big blind is the positional one, as `replay` reads them.
+	const bbPost = record.actions.find(
+		(a) => a.type === "post" && a.kind === "bb",
+	);
+	const action = (a: Action) => {
+		const { seat, street, type } = a;
+		switch (a.type) {
+			case "post":
+				return {
+					seat,
+					street,
+					type,
+					kind: a.kind === "bb" && a !== bbPost ? "extraBb" : a.kind,
+					amount: a.amount,
+				};
+			case "fold":
+			case "check":
+				return { seat, street, type };
+			default:
+				return { seat, street, type, amount: a.amount };
+		}
+	};
+	const listed = record.deductions;
+	const unlisted = ["rake", "jackpot", "bingo", "fortune", "tax"];
+	const deductions =
+		listed &&
+		listed.reduce((sum, d) => sum + d.amount, 0) === record.rake &&
+		!(
+			listed.length === unlisted.length &&
+			listed.every(
+				(d, i) => d.kind === unlisted[i] && (i === 0 || d.amount === 0),
+			)
+		)
+			? listed.map((d) => ({ kind: d.kind, amount: d.amount }))
+			: undefined;
+	const t = record.tournament;
 	const played = {
-		...hand,
-		seats: [...seats]
+		game: record.game,
+		tableSize: record.tableSize,
+		tableName: record.tableName,
+		sb: record.sb,
+		bb: record.bb,
+		ante: record.ante,
+		anteType: record.ante === 0 ? "none" : record.anteType,
+		straddle: record.straddle,
+		currency: t ? "chips" : record.currency,
+		buttonSeat: record.buttonSeat,
+		heroSeat,
+		seats: [...record.seats]
 			.sort((a, b) => a.seat - b.seat)
-			.map(({ cards, ...seat }) => (cards ? { ...seat, cards } : seat)),
-		...(showdown?.length ? { showdown } : {}),
-		...(tournament
-			? {
-					tournament: {
-						id: tournament.id,
-						name: tournament.name,
-						buyIn: tournament.buyIn,
-						level: tournament.level,
-					},
-				}
-			: {}),
+			.map((s) => ({
+				seat: s.seat,
+				name: s.name,
+				stack: s.stack,
+				cards: seatCards(s) ?? undefined,
+			})),
+		actions: record.actions.map(action),
+		board: board(record.board),
+		secondBoard: board(record.secondBoard),
+		showdown: entries.length
+			? entries.map((e) => ({
+					seat: e.seat,
+					type: e.type,
+					cards: e.type === "show" ? shown(e.seat) : undefined,
+				}))
+			: undefined,
+		rake: record.rake,
+		deductions,
+		tournament: t && {
+			id: t.id,
+			name: t.name,
+			buyIn: namesBuyIn(t.name) && namesTitle(t.name) ? undefined : t.buyIn,
+			level: Math.max(1, t.level),
+		},
 	};
 	const sorted = (x: unknown): unknown =>
 		Array.isArray(x)

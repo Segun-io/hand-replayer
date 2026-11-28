@@ -9,7 +9,13 @@ import {
 } from "../hand";
 import type { ExportOptions } from "../pokerstars";
 import { awardPots, type Pot, replay, validate } from "../rules";
-import { describeHand, formatAmount, formatTime, parseTime } from "./format";
+import {
+	describeHand,
+	formatAmount,
+	formatTime,
+	namesTitle,
+	parseTime,
+} from "./format";
 
 const STREETS = ["flop", "turn", "river"] as const;
 type Later = (typeof STREETS)[number];
@@ -162,12 +168,11 @@ export function exportGGPoker(
 		const tournamentId = /^\d+$/.test(t.id)
 			? t.id
 			: syntheticDigits(record, 10, "tournament");
-		const title =
-			t.name.trim() === t.name && /^[^\r\n]+$/.test(t.name)
-				? t.name
-				: t.buyIn > 0
-					? formatAmount(t.buyIn, true)
-					: "Tournament";
+		const title = namesTitle(t.name)
+			? t.name
+			: t.buyIn > 0
+				? formatAmount(t.buyIn, true)
+				: "Tournament";
 		out.push(
 			`Poker Hand #${handId}: Tournament #${tournamentId}, ${title} Hold'em No Limit - Level${Math.max(1, t.level)}(${fmt(record.sb)}/${fmt(record.bb)}) - ${time}`,
 		);

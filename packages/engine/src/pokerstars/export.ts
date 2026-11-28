@@ -13,6 +13,7 @@ import {
 	formatAmount,
 	formatStake,
 	formatTime,
+	namesBuyIn,
 	parseTime,
 	symbolFor,
 	toRoman,
@@ -133,14 +134,11 @@ export function exportPokerStars(
 	if (t) {
 		// Any buy-in text the header can carry is written as it is, with or
 		// without a currency code (2009 headers have none).
-		const buyIn =
-			/^(?:[$€£]?\d+(?:\.\d{2})?(?:\+[$€£]?\d+(?:\.\d{2})?)*(?: [A-Z]{3})?|Freeroll)$/.test(
-				t.name,
-			)
-				? t.name
-				: t.buyIn > 0
-					? `${formatStake(t.buyIn, "USD")} USD`
-					: "Freeroll";
+		const buyIn = namesBuyIn(t.name)
+			? t.name
+			: t.buyIn > 0
+				? `${formatStake(t.buyIn, "USD")} USD`
+				: "Freeroll";
 		out.push(
 			`PokerStars Hand #${handId}: Tournament #${tournamentId}, ${buyIn} Hold'em No Limit - Level ${toRoman(Math.max(1, t.level))} (${record.sb}/${record.bb}) - ${time}`,
 		);
