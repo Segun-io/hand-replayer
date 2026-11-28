@@ -4,7 +4,7 @@ import gtowMtt from "../../../../docs/research/gtow/pokerstars_mtt_8max_bbante_a
 import sampleCash from "../../../../docs/research/samples/pokerstars_cash.txt?raw";
 import sampleMtt from "../../../../docs/research/samples/pokerstars_mtt.txt?raw";
 import { evaluate } from "../evaluator";
-import type { Action, Card, HandRecord } from "../hand";
+import { type Action, type Card, fingerprint, type HandRecord } from "../hand";
 
 type Tournament = NonNullable<HandRecord["tournament"]>;
 
@@ -43,10 +43,12 @@ const parseOne = (text: string) => {
 	expect(result.hands).toHaveLength(1);
 	return result.hands[0];
 };
-const withoutRaw = (h: HandRecord) => ({
-	...h,
-	source: h.source && { ...h.source, rawText: "" },
-});
+/** The record with `source.rawText` removed, so only the record's fields are left. */
+const withoutRaw = (h: HandRecord): HandRecord => {
+	if (!h.source) return h;
+	const { rawText: _rawText, ...source } = h.source;
+	return { ...h, source };
+};
 
 describe("parsePokerStars", () => {
 	it.each(Object.entries(fixtures))("parses %s and validates it", (_, text) => {
@@ -189,7 +191,7 @@ describe("exportPokerStars", () => {
 		["ends_preflop.txt", endsPreflop],
 		["the real heads-up cash hand", realHeadsUp],
 	])("reproduces %s byte for byte", (_, text) => {
-		expect(exportPokerStars(parseOne(text))).toBe(text);
+		expect(exportPokerStars(withoutRaw(parseOne(text)))).toBe(text);
 	});
 
 	it("drops only the sitting-out seat, which the hand record has no place for", () => {
@@ -233,8 +235,8 @@ const act = (
 
 /** A €1/€2 cash hand made in the editor: no source, so the export invents an id and table. */
 const editorCash: HandRecord = {
-	version: 1,
-	schemaVersion: 1,
+	version: 2,
+	schemaVersion: 2,
 	game: "NLHE",
 	tableSize: 6,
 	sb: 100,
@@ -274,9 +276,9 @@ const editorCash: HandRecord = {
 };
 
 /** A tournament hand with antes from everyone, two all-ins and a side pot. */
-const codedTournament: HandRecord = {
-	version: 1,
-	schemaVersion: 1,
+const codedTournamentHand: HandRecord = {
+	version: 2,
+	schemaVersion: 2,
 	game: "NLHE",
 	tableSize: 9,
 	sb: 100,
@@ -320,11 +322,19 @@ const codedTournament: HandRecord = {
 		playersLeft: 0,
 		payouts: [],
 	},
+	tableName: "3456789012 7",
 	source: {
 		site: "PokerStars",
 		originalHandId: "245678901234",
 		playedAt: "2026-07-04T23:59:30.000Z",
-		rawText: "",
+	},
+};
+/** The same hand as imported and unedited, so it keeps its hand id. */
+const codedTournament: HandRecord = {
+	...codedTournamentHand,
+	source: {
+		...(codedTournamentHand.source as NonNullable<HandRecord["source"]>),
+		fingerprint: fingerprint(codedTournamentHand),
 	},
 };
 
@@ -349,14 +359,20 @@ describe("records built in code", () => {
 			exportPokerStars(editorCash, { playedAt: "2026-11-28T12:00:00.000Z" }),
 		).toBe(text);
 		const { source, ...parsed } = parseOne(text);
-		expect(parsed).toEqual(editorCash);
+		expect(parsed).toEqual({ ...editorCash, tableName: "Replayer" });
 		expect(source).toMatchObject({ playedAt: "2026-11-28T12:00:00.000Z" });
 	});
 
 	it("round-trip through export", () => {
 		const text = exportPokerStars(codedTournament);
 		expect(text).toMatchSnapshot();
-		expect(withoutRaw(parseOne(text))).toEqual(codedTournament);
+		const parsed = withoutRaw(parseOne(text));
+		const {
+			headerTime: _headerTime,
+			collected: _collected,
+			...source
+		} = parsed.source as NonNullable<HandRecord["source"]>;
+		expect({ ...parsed, source }).toEqual(codedTournament);
 	});
 
 	it("refuse to export a hand that has not finished", () => {

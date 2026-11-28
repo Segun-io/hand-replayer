@@ -26,8 +26,8 @@ const hand = (
 	stacks = [100, 100, 100],
 	actions: Action[] = [post(2, "sb", 1), post(3, "bb", 2)],
 ): HandRecord => ({
-	version: 1,
-	schemaVersion: 1,
+	version: 2,
+	schemaVersion: 2,
 	game: "NLHE",
 	tableSize: stacks.length,
 	sb: 1,

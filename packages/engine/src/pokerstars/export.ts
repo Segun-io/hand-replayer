@@ -1,5 +1,12 @@
 import { evaluate } from "../evaluator";
-import type { Action, Card, HandRecord } from "../hand";
+import {
+	type Action,
+	type Card,
+	contentKey,
+	fingerprint,
+	fnv1a,
+	type HandRecord,
+} from "../hand";
 import { awardPots, replay, validate } from "../rules";
 import {
 	describeHand,
@@ -23,21 +30,10 @@ export interface ExportOptions {
 const MARKERS = { flop: "FLOP", turn: "TURN", river: "RIVER" } as const;
 const STREET_NAMES = { flop: "Flop", turn: "Turn", river: "River" } as const;
 
-/** FNV-1a, for synthetic ids that stay the same for the same hand. */
-function hash(text: string, seed: number): number {
-	let h = seed >>> 0;
-	for (let i = 0; i < text.length; i++) {
-		h ^= text.charCodeAt(i);
-		h = Math.imul(h, 16777619) >>> 0;
-	}
-	return h;
-}
-
 function syntheticId(record: HandRecord, digits: number, salt: string) {
-	const { source: _source, notes: _notes, ...hand } = record;
-	const text = salt + JSON.stringify(hand);
-	const a = hash(text, 2166136261) % 100000;
-	const b = hash(text, 3735928559) % 1000000;
+	const text = salt + contentKey(record);
+	const a = fnv1a(text, 2166136261) % 100000;
+	const b = fnv1a(text, 3735928559) % 1000000;
 	return `9${String(a * 1000000 + b).padStart(11, "0")}`.slice(0, digits);
 }
 
@@ -53,9 +49,11 @@ function clockwise(seats: number[], after: number): number[] {
  * Writes a hand in PokerStars' hand-history layout, which trackers and GTO
  * Wizard import. Cash lines that PokerStars ends with a space keep it.
  *
- * A record parsed from PokerStars keeps its hand id, table name and header time;
- * any other record gets a numeric 12-digit hand id derived from its content
- * and a made-up table name. Throws for a record that fails `validate`, has not
+ * A record parsed from PokerStars keeps its hand id while it is unedited (its
+ * `source.fingerprint` still matches) and its header time while that still
+ * reads as `playedAt`. Any other record, an edited one included, gets a
+ * numeric 12-digit hand id derived from its content. The table name is the
+ * record's, or a made-up one. Throws for a record that fails `validate`, has not
  * finished, or uses something PokerStars can't write (straddles, run it twice).
  */
 export function exportPokerStars(
@@ -104,28 +102,29 @@ export function exportPokerStars(
 	const seatInfo = new Map(record.seats.map((s) => [s.seat, s]));
 	const name = (seat: number) => seatInfo.get(seat)?.name as string;
 
-	// Header facts the hand record doesn't model come from the original text.
-	const fromStars = record.source?.site === "PokerStars";
-	const raw = fromStars ? (record.source?.rawText ?? "").split(/\r?\n/) : [];
+	const source = record.source;
+	const fromStars = source?.site === "PokerStars";
 	const playedAt =
-		record.source?.playedAt ?? options.playedAt ?? new Date().toISOString();
+		source?.playedAt ?? options.playedAt ?? new Date().toISOString();
 	if (Number.isNaN(Date.parse(playedAt)))
 		throw new Error(`Invalid playedAt "${playedAt}"`);
-	const rawTime = / - (\d{4}\/.+?)\s*$/.exec(raw[0] ?? "")?.[1];
+	const headerTime = fromStars ? source?.headerTime : undefined;
 	const time =
-		rawTime && parseTime(rawTime) === new Date(playedAt).toISOString()
-			? rawTime
+		headerTime && parseTime(headerTime) === new Date(playedAt).toISOString()
+			? headerTime
 			: formatTime(playedAt);
+	// An imported hand keeps its id only while it is unedited: a tracker or GTO
+	// Wizard may take a repeated id for the same hand.
 	const handId =
-		fromStars && /^\d+$/.test(record.source?.originalHandId ?? "")
-			? (record.source?.originalHandId as string)
+		fromStars &&
+		/^\d+$/.test(source?.originalHandId ?? "") &&
+		source?.fingerprint === fingerprint(record)
+			? (source?.originalHandId as string)
 			: syntheticId(record, 12, "hand");
 	const t = record.tournament;
 	const tournamentId =
 		t && /^\d+$/.test(t.id) ? t.id : syntheticId(record, 10, "tournament");
-	const table =
-		/^Table '(.+)' \d+-max /.exec(raw[1] ?? "")?.[1] ??
-		(t ? `${tournamentId} 1` : "Replayer");
+	const table = record.tableName ?? (t ? `${tournamentId} 1` : "Replayer");
 
 	const out: string[] = [];
 	if (t) {

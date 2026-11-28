@@ -1,8 +1,16 @@
 import { evaluate } from "../evaluator";
-import type { Action, Board, Card, HandRecord } from "../hand";
+import {
+	type Action,
+	type Board,
+	type Card,
+	contentKey,
+	fingerprint,
+	fnv1a,
+	type HandRecord,
+} from "../hand";
 import type { ExportOptions } from "../pokerstars";
 import { awardPots, type Pot, replay, validate } from "../rules";
-import { describeHand, formatAmount, formatTime, parseAmount } from "./format";
+import { describeHand, formatAmount, formatTime, parseTime } from "./format";
 
 const STREETS = ["flop", "turn", "river"] as const;
 type Later = (typeof STREETS)[number];
@@ -10,21 +18,10 @@ const MARKERS = { flop: "FLOP", turn: "TURN", river: "RIVER" } as const;
 const STREET_NAMES = { flop: "Flop", turn: "Turn", river: "River" } as const;
 const ORDER = ["preflop", "flop", "turn", "river"] as const;
 
-/** FNV-1a, for synthetic ids that stay the same for the same hand. */
-function hash(text: string, seed: number): number {
-	let h = seed >>> 0;
-	for (let i = 0; i < text.length; i++) {
-		h ^= text.charCodeAt(i);
-		h = Math.imul(h, 16777619) >>> 0;
-	}
-	return h;
-}
-
 function syntheticId(record: HandRecord, salt: string): string {
-	const { source: _source, notes: _notes, ...hand } = record;
-	const text = salt + JSON.stringify(hand);
-	const a = hash(text, 2166136261) % 100000;
-	const b = hash(text, 3735928559) % 100000;
+	const text = salt + contentKey(record);
+	const a = fnv1a(text, 2166136261) % 100000;
+	const b = fnv1a(text, 3735928559) % 100000;
 	return `9${String(a * 100000 + b).padStart(10, "0")}`.slice(0, 10);
 }
 
@@ -64,8 +61,10 @@ function splitRake(pots: Pot[], rake: number): number[] {
  * Jackpot, Bingo, Fortune and Tax. A tournament level is written without the
  * ante, as in `Level12(600/1,200)`.
  *
- * A record parsed from GGPoker keeps its hand id, table name and the parts of
- * its total-pot line; any other record gets a synthetic id and table name.
+ * A record parsed from GGPoker keeps its hand id while it is unedited (its
+ * `source.fingerprint` still matches). Any other record, an edited one
+ * included, gets a synthetic id. The table name and the parts of the rake are
+ * the record's, or made up.
  * Throws for a record that fails `validate`, has not finished, or uses
  * something this layout can't write.
  */
@@ -137,21 +136,26 @@ export function exportGGPoker(
 	const fmt = (n: number) => formatAmount(n, cash);
 	const name = (seat: number) => seatInfo.get(seat)?.name as string;
 
-	// Facts the hand record doesn't model come from the original text.
-	const fromGG = record.source?.site === "GGPoker";
-	const raw = fromGG ? (record.source?.rawText ?? "").split(/\r?\n/) : [];
+	const source = record.source;
+	const fromGG = source?.site === "GGPoker";
 	const t = record.tournament;
 	const prefix = t ? "TM" : "HD";
-	const original = record.source?.originalHandId ?? "";
+	const original = source?.originalHandId ?? "";
+	// An imported hand keeps its id only while it is unedited.
 	const handId =
-		fromGG && /^[A-Z]{2}\d+$/.test(original)
+		fromGG &&
+		/^[A-Z]{2}\d+$/.test(original) &&
+		source?.fingerprint === fingerprint(record)
 			? original
 			: `${prefix}${syntheticId(record, "hand")}`;
-	const table =
-		/^Table '(.+)' \d+-max /.exec(raw[1] ?? "")?.[1] ?? (t ? "1" : "Replayer");
+	const table = record.tableName ?? (t ? "1" : "Replayer");
 
 	const out: string[] = [];
-	const time = formatTime(playedAt);
+	const headerTime = fromGG ? source?.headerTime : undefined;
+	const time =
+		headerTime && parseTime(headerTime) === new Date(playedAt).toISOString()
+			? headerTime
+			: formatTime(playedAt);
 	if (t) {
 		const tournamentId = /^\d+$/.test(t.id)
 			? t.id
@@ -346,24 +350,16 @@ export function exportGGPoker(
 
 	out.push("*** SUMMARY ***");
 	const total = final.pots.reduce((sum, p) => sum + p.amount, 0);
-	// A GGPoker hand keeps the parts of its total-pot line while they still add
+	// The parts of the rake as the history listed them, while they still add
 	// up to the record's rake.
-	const rawParts = raw
-		.find((l) => l.startsWith("Total pot "))
-		?.trimEnd()
-		.split(" | ")
-		.slice(1);
-	const rawSum = rawParts?.reduce(
-		(sum, part) => {
-			const n = /^(?:Rake|Jackpot|Bingo|Fortune|Tax) (\S+)$/.exec(part)?.[1];
-			const value = n === undefined ? null : parseAmount(n, cash);
-			return sum === null || value === null ? null : sum + value;
-		},
-		0 as number | null,
-	);
+	const listed = record.deductions;
 	const parts =
-		rawParts && rawSum === record.rake
-			? rawParts
+		listed?.length &&
+		listed.reduce((sum, d) => sum + d.amount, 0) === record.rake
+			? listed.map(
+					(d) =>
+						`${d.kind[0].toUpperCase()}${d.kind.slice(1)} ${fmt(d.amount)}`,
+				)
 			: [
 					`Rake ${fmt(record.rake)}`,
 					...["Jackpot", "Bingo", "Fortune", "Tax"].map(

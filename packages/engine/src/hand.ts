@@ -1,3 +1,5 @@
+import { parseAmount as parseGGAmount } from "./ggpoker/format";
+
 export type Street = "preflop" | "flop" | "turn" | "river";
 export type Card =
 	`${"2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "T" | "J" | "Q" | "K" | "A"}${"c" | "d" | "h" | "s"}`;
@@ -27,9 +29,14 @@ export interface Board {
 	turn?: Card;
 	river?: Card;
 }
+/** What a history says was taken from the pot, which adds up to the rake. */
+export interface Deduction {
+	kind: "rake" | "jackpot" | "bingo" | "fortune" | "tax";
+	amount: number;
+}
 export interface HandRecord {
-	version: 1;
-	schemaVersion: 1;
+	version: 2;
+	schemaVersion: 2;
 	game: "NLHE";
 	tableSize: number;
 	sb: number;
@@ -50,6 +57,14 @@ export interface HandRecord {
 		cards?: readonly [Card, Card];
 	}[];
 	rake: number;
+	/**
+	 * The parts of the rake as the history listed them, such as GGPoker's
+	 * "Rake 6 | Jackpot 5 | Bingo 0 | Fortune 0 | Tax 0". An exporter writes them
+	 * while they add up to `rake`.
+	 */
+	deductions?: readonly Deduction[];
+	/** The table's name, as in "Table 'Replayer II' 6-max". */
+	tableName?: string;
 	tournament?: {
 		id: string;
 		name: string;
@@ -62,7 +77,24 @@ export interface HandRecord {
 		site: string;
 		originalHandId: string;
 		playedAt: string;
-		rawText: string;
+		/**
+		 * The header's time as written, as in "2026/11/27 14:05:12 ET". An
+		 * exporter writes it again while it still reads as `playedAt`.
+		 */
+		headerTime?: string;
+		/**
+		 * `fingerprint(record)` when the hand was imported. A record whose
+		 * fingerprint has changed since has been edited, so it is no longer the
+		 * hand `originalHandId` names, and `collected` may no longer hold.
+		 */
+		fingerprint?: string;
+		/**
+		 * What each seat collected, in total over every pot and run, as the
+		 * history states it, so the winners can be shown without ranking hands.
+		 */
+		collected?: readonly { seat: number; amount: number }[];
+		/** The original text, so the hand can be parsed again. */
+		rawText?: string;
 	};
 	notes?: Readonly<Record<number, string>>;
 }
@@ -70,12 +102,104 @@ export interface HandError {
 	path: string;
 	reason: string;
 }
+/** The record's content as text with its keys sorted, apart from its versions, source and notes. */
+export function contentKey(record: HandRecord): string {
+	const {
+		version: _version,
+		schemaVersion: _schemaVersion,
+		source: _source,
+		notes: _notes,
+		...hand
+	} = record;
+	const sorted = (x: unknown): unknown =>
+		Array.isArray(x)
+			? x.map(sorted)
+			: object(x)
+				? Object.fromEntries(
+						Object.keys(x)
+							.sort()
+							.filter((k) => x[k] !== undefined)
+							.map((k) => [k, sorted(x[k])]),
+					)
+				: x;
+	return JSON.stringify(sorted(hand));
+}
+
+/** FNV-1a. */
+export function fnv1a(text: string, seed: number): number {
+	let h = seed >>> 0;
+	for (let i = 0; i < text.length; i++) {
+		h ^= text.charCodeAt(i);
+		h = Math.imul(h, 16777619) >>> 0;
+	}
+	return h;
+}
+
+/**
+ * A short hash of the hand's content, leaving out its source and notes, so
+ * that any change to the setup, the actions, the cards or the result changes
+ * it. Importers store it in `source.fingerprint`.
+ */
+export function fingerprint(record: HandRecord): string {
+	const text = contentKey(record);
+	return [2166136261, 3735928559]
+		.map((seed) => fnv1a(text, seed).toString(16).padStart(8, "0"))
+		.join("");
+}
+
+const DEDUCTION = /^(Rake|Jackpot|Bingo|Fortune|Tax) (\S+)$/;
+
+/**
+ * Brings a record of any earlier version up to the current one and checks it.
+ * Throws when the result is not a valid record.
+ *
+ * Version 1 kept the table name and the header time only in
+ * `source.rawText`; they are read from it, and the fingerprint is taken from
+ * the record as it stands, since version 1 had no way to edit a hand.
+ */
 export function migrate(record: unknown): HandRecord {
-	const errors = validateSchema(record);
+	let value = record;
+	if (object(value) && value.version === 1 && value.schemaVersion === 1)
+		value = fromVersion1(value);
+	const errors = validateSchema(value);
 	if (errors.length)
 		throw new Error(errors.map((e) => `${e.path}: ${e.reason}`).join("; "));
-	return record as HandRecord;
+	return value as HandRecord;
 }
+
+function fromVersion1(h: Record<string, unknown>): Record<string, unknown> {
+	const out: Record<string, unknown> = { ...h, version: 2, schemaVersion: 2 };
+	if (!object(h.source)) return out;
+	const source: Record<string, unknown> = { ...h.source };
+	const lines =
+		typeof source.rawText === "string" ? source.rawText.split(/\r?\n/) : [];
+	const table = /^Table '(.+)' \d+-max /.exec(lines[1] ?? "")?.[1];
+	if (table !== undefined) out.tableName = table;
+	const time = / - (\d{4}\/.+?)\s*$/.exec(lines[0] ?? "")?.[1];
+	if (time !== undefined) source.headerTime = time;
+	if (source.site === "GGPoker") {
+		const cash = !object(h.tournament);
+		const parts = lines
+			.find((l) => l.startsWith("Total pot "))
+			?.trimEnd()
+			.split(" | ")
+			.slice(1)
+			.map((part) => {
+				const m = DEDUCTION.exec(part);
+				const n = m ? parseGGAmount(m[2], cash) : null;
+				return m && n !== null
+					? { kind: m[1].toLowerCase(), amount: n }
+					: undefined;
+			});
+		if (parts?.length && parts.every((p) => p !== undefined))
+			out.deductions = parts;
+	}
+	out.source = source;
+	if (validateSchema(out).length === 0)
+		source.fingerprint = fingerprint(out as unknown as HandRecord);
+	return out;
+}
+
 const object = (x: unknown): x is Record<string, unknown> =>
 	typeof x === "object" && x !== null && !Array.isArray(x);
 export const amount = (x: unknown): x is number =>
@@ -89,8 +213,8 @@ export function validateSchema(value: unknown): HandError[] {
 	};
 	if (!object(value)) return [{ path: "", reason: "Expected a hand object" }];
 	const h = value;
-	check(h.version === 1, "version", "Expected version 1");
-	check(h.schemaVersion === 1, "schemaVersion", "Expected schema version 1");
+	check(h.version === 2, "version", "Expected version 2");
+	check(h.schemaVersion === 2, "schemaVersion", "Expected schema version 2");
 	check(h.game === "NLHE", "game", "Expected NLHE");
 	check(
 		amount(h.tableSize) && h.tableSize >= 2 && h.tableSize <= 9,
@@ -306,15 +430,53 @@ export function validateSchema(value: unknown): HandError[] {
 			"Invalid tournament",
 		);
 	}
-	if (h.source !== undefined)
+	if (h.deductions !== undefined)
 		check(
-			object(h.source) &&
-				["site", "originalHandId", "playedAt", "rawText"].every(
-					(k) => object(h.source) && typeof h.source[k] === "string",
+			Array.isArray(h.deductions) &&
+				h.deductions.every(
+					(d) =>
+						object(d) &&
+						["rake", "jackpot", "bingo", "fortune", "tax"].includes(
+							d.kind as string,
+						) &&
+						amount(d.amount),
+				),
+			"deductions",
+			"Invalid deductions",
+		);
+	if (h.tableName !== undefined)
+		check(
+			typeof h.tableName === "string" && /^[^\r\n]+$/.test(h.tableName),
+			"tableName",
+			"Expected a table name on one line",
+		);
+	if (h.source !== undefined) {
+		const s = h.source;
+		check(
+			object(s) &&
+				["site", "originalHandId", "playedAt"].every(
+					(k) => typeof s[k] === "string",
+				) &&
+				["headerTime", "fingerprint", "rawText"].every(
+					(k) => s[k] === undefined || typeof s[k] === "string",
 				),
 			"source",
 			"Invalid source",
 		);
+		if (object(s) && s.collected !== undefined)
+			check(
+				Array.isArray(s.collected) &&
+					s.collected.every(
+						(c) =>
+							object(c) &&
+							seats.has(c.seat as number) &&
+							amount(c.amount) &&
+							c.amount > 0,
+					),
+				"source.collected",
+				"Invalid collected amounts",
+			);
+	}
 	if (h.notes !== undefined)
 		check(
 			object(h.notes) &&
