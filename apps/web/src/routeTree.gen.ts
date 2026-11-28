@@ -10,13 +10,20 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as NewRouteImport } from './routes/new'
 import { Route as DevTableRouteImport } from './routes/dev.table'
 import { Route as EmbedPublicIdRouteImport } from './routes/embed.$publicId'
 import { Route as HPublicIdRouteImport } from './routes/h.$publicId'
+import { Route as HPublicIdEditRouteImport } from './routes/h.$publicId_.edit'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NewRoute = NewRouteImport.update({
+  id: '/new',
+  path: '/new',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DevTableRoute = DevTableRouteImport.update({
@@ -34,39 +41,71 @@ const HPublicIdRoute = HPublicIdRouteImport.update({
   path: '/h/$publicId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HPublicIdEditRoute = HPublicIdEditRouteImport.update({
+  id: '/h/$publicId_/edit',
+  path: '/h/$publicId/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/new': typeof NewRoute
   '/dev/table': typeof DevTableRoute
   '/embed/$publicId': typeof EmbedPublicIdRoute
   '/h/$publicId': typeof HPublicIdRoute
+  '/h/$publicId/edit': typeof HPublicIdEditRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/new': typeof NewRoute
   '/dev/table': typeof DevTableRoute
   '/embed/$publicId': typeof EmbedPublicIdRoute
   '/h/$publicId': typeof HPublicIdRoute
+  '/h/$publicId/edit': typeof HPublicIdEditRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/new': typeof NewRoute
   '/dev/table': typeof DevTableRoute
   '/embed/$publicId': typeof EmbedPublicIdRoute
   '/h/$publicId': typeof HPublicIdRoute
+  '/h/$publicId_/edit': typeof HPublicIdEditRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/dev/table' | '/embed/$publicId' | '/h/$publicId'
+  fullPaths:
+    | '/'
+    | '/new'
+    | '/dev/table'
+    | '/embed/$publicId'
+    | '/h/$publicId'
+    | '/h/$publicId/edit'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/dev/table' | '/embed/$publicId' | '/h/$publicId'
-  id: '__root__' | '/' | '/dev/table' | '/embed/$publicId' | '/h/$publicId'
+  to:
+    | '/'
+    | '/new'
+    | '/dev/table'
+    | '/embed/$publicId'
+    | '/h/$publicId'
+    | '/h/$publicId/edit'
+  id:
+    | '__root__'
+    | '/'
+    | '/new'
+    | '/dev/table'
+    | '/embed/$publicId'
+    | '/h/$publicId'
+    | '/h/$publicId_/edit'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  NewRoute: typeof NewRoute
   DevTableRoute: typeof DevTableRoute
   EmbedPublicIdRoute: typeof EmbedPublicIdRoute
   HPublicIdRoute: typeof HPublicIdRoute
+  HPublicIdEditRoute: typeof HPublicIdEditRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -76,6 +115,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/new': {
+      id: '/new'
+      path: '/new'
+      fullPath: '/new'
+      preLoaderRoute: typeof NewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dev/table': {
@@ -99,14 +145,23 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HPublicIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/h/$publicId_/edit': {
+      id: '/h/$publicId_/edit'
+      path: '/h/$publicId/edit'
+      fullPath: '/h/$publicId/edit'
+      preLoaderRoute: typeof HPublicIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  NewRoute: NewRoute,
   DevTableRoute: DevTableRoute,
   EmbedPublicIdRoute: EmbedPublicIdRoute,
   HPublicIdRoute: HPublicIdRoute,
+  HPublicIdEditRoute: HPublicIdEditRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -8,10 +8,19 @@ import {
 	validate,
 } from "@hand-replayer/engine";
 import { convexTest } from "convex-test";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vitest";
 import { api } from "../convex/_generated/api";
 import {
 	BUSY,
+	CHECK_MISCONFIGURED,
 	CHECK_UNAVAILABLE,
 	FULL,
 	MAX_ACTIONS,
@@ -61,7 +70,8 @@ const answer = (body: unknown, status = 200) =>
 /**
  * siteverify as it answers for the three test secrets. Measured on
  * 2026-11-28: the always-pass secret accepts any token, not only the dummy
- * one as the docs say, and an unknown secret gets `invalid-input-secret`.
+ * one as the docs say, and an unknown secret gets HTTP 400 with
+ * `invalid-input-secret`.
  */
 async function cloudflare(url: string | URL | Request, init?: RequestInit) {
 	expect(String(url)).toBe(SITEVERIFY);
@@ -81,7 +91,13 @@ async function cloudflare(url: string | URL | Request, init?: RequestInit) {
 		});
 	if (secret === SPENT_SECRET)
 		return answer({ "error-codes": ["timeout-or-duplicate"], success: false });
-	return answer({ "error-codes": ["invalid-input-secret"], success: false });
+	return answer(
+		{
+			"error-codes": [secret ? "invalid-input-secret" : "missing-input-secret"],
+			success: false,
+		},
+		400,
+	);
 }
 const siteverify = vi.fn(cloudflare);
 
@@ -888,10 +904,13 @@ describe("hands", () => {
 								aborted = true;
 								reject(new DOMException("aborted", "AbortError"));
 							});
-							// Lets the action reach its timer, then runs it out.
-							queueMicrotask(() =>
-								vi.advanceTimersByTime(SITEVERIFY_TIMEOUT_MS),
-							);
+							// Lets the action reach its timer, then runs it out: not
+							// before the full wait, and at it.
+							queueMicrotask(() => {
+								vi.advanceTimersByTime(SITEVERIFY_TIMEOUT_MS - 1);
+								expect(aborted).toBe(false);
+								vi.advanceTimersByTime(1);
+							});
 						}),
 				);
 				await refusedUncounted(t, { turnstileToken: PASS }, CHECK_UNAVAILABLE);
@@ -905,24 +924,67 @@ describe("hands", () => {
 			const t = setup();
 			for (const reply of [
 				() => answer({ success: false, "error-codes": ["internal-error"] }),
+				() => answer({ success: false, "error-codes": ["bad-request"] }, 400),
 				() => answer({}, 500),
+				() => answer({ success: true }, 500),
+				() => answer({ success: true }, 400),
 				() => new Response("<html>bad gateway</html>", { status: 200 }),
 				() => answer(null),
+				// Only `success === true` passes: nothing truthy, and not a
+				// missing `success`.
+				() => answer({}),
+				() => answer({ "error-codes": [] }),
+				() => answer({ success: "true" }),
+				() => answer({ success: 1 }),
+				() => answer({ success: [true] }),
+				() => answer([{ success: true }]),
 			]) {
 				siteverify.mockImplementation(async () => reply());
 				await refusedUncounted(t, { turnstileToken: PASS }, CHECK_UNAVAILABLE);
 			}
-			// A secret Cloudflare doesn't know is this deployment's fault, not
-			// the visitor's.
-			vi.stubEnv("TURNSTILE_SECRET_KEY", "not-a-secret-cloudflare-knows");
-			siteverify.mockImplementation(cloudflare);
-			await refusedUncounted(t, { turnstileToken: PASS }, CHECK_UNAVAILABLE);
 		});
 
-		it("fails closed when the deployment has no secret", async () => {
+		it("tells a secret Cloudflare doesn't know from an outage, in the log and the code", async () => {
+			const logged: string[] = [];
+			const spies = (["warn", "error"] as const).map((level) =>
+				vi.spyOn(console, level).mockImplementation((...args) => {
+					logged.push(args.join(" "));
+				}),
+			);
+			try {
+				const t = setup();
+				// Cloudflare answers this with HTTP 400 (measured).
+				vi.stubEnv("TURNSTILE_SECRET_KEY", "not-a-secret-cloudflare-knows");
+				await refusedUncounted(
+					t,
+					{ turnstileToken: PASS },
+					CHECK_MISCONFIGURED,
+				);
+				expect(logged).toEqual([
+					expect.stringContaining("HTTP 400, invalid-input-secret"),
+				]);
+				expect(logged[0]).toContain("Check the secret");
+				logged.length = 0;
+				siteverify.mockImplementation(async () => {
+					throw new TypeError("fetch failed");
+				});
+				await refusedUncounted(t, { turnstileToken: PASS }, CHECK_UNAVAILABLE);
+				expect(logged).toEqual([
+					expect.stringContaining("couldn't be reached"),
+				]);
+				logged.length = 0;
+				siteverify.mockImplementation(async () => answer({}, 503));
+				await refusedUncounted(t, { turnstileToken: PASS }, CHECK_UNAVAILABLE);
+				expect(logged).toEqual([expect.stringContaining("HTTP 503")]);
+			} finally {
+				for (const spy of spies) spy.mockRestore();
+			}
+		});
+
+		it("refuses as misconfigured when the deployment has no secret", async () => {
 			const t = setup();
 			vi.stubEnv("TURNSTILE_SECRET_KEY", "");
-			await refusedUncounted(t, { turnstileToken: PASS }, CHECK_UNAVAILABLE);
+			await refusedUncounted(t, { turnstileToken: PASS }, CHECK_MISCONFIGURED);
 			expect(siteverify).not.toHaveBeenCalled();
 		});
 
@@ -930,10 +992,15 @@ describe("hands", () => {
 			const secret = "0x4AAAAAAA-this-stands-in-for-the-real-secret";
 			const token = "0.token-that-stands-in-for-a-real-one";
 			const logged: unknown[] = [];
-			for (const level of ["log", "info", "warn", "error", "debug"] as const)
-				vi.spyOn(console, level).mockImplementation((...args) => {
-					logged.push(args);
-				});
+			const spies = (["log", "info", "warn", "error", "debug"] as const).map(
+				(level) =>
+					vi.spyOn(console, level).mockImplementation((...args) => {
+						logged.push(args);
+					}),
+			);
+			onTestFinished(() => {
+				for (const spy of spies) spy.mockRestore();
+			});
 			const seen: unknown[] = [];
 			const t = setup();
 			vi.stubEnv("TURNSTILE_SECRET_KEY", secret);
@@ -943,18 +1010,39 @@ describe("hands", () => {
 					answer({ success: false, "error-codes": ["invalid-input-response"] }),
 				async () =>
 					answer({ success: false, "error-codes": ["invalid-input-secret"] }),
+				async () =>
+					answer(
+						{ success: false, "error-codes": ["invalid-input-secret"] },
+						400,
+					),
 				async () => answer({ echoed: secret }, 500),
+				async () =>
+					answer(
+						{ success: false, "error-codes": [secret, token, "bad-request"] },
+						400,
+					),
+				async () => new Response(`not json: ${secret} ${token}`),
 				async () => {
 					throw new TypeError(`fetch failed for ${secret} ${token}`);
 				},
+				async () => {
+					throw new DOMException(`aborted ${secret} ${token}`, "AbortError");
+				},
 			];
-			for (const reply of replies) {
+			// A token the length guard refuses, before Cloudflare is asked.
+			const tooLong = token.repeat(
+				Math.ceil(MAX_TURNSTILE_TOKEN_LENGTH / token.length) + 1,
+			);
+			for (const [reply, turnstileToken] of [
+				...replies.map((reply) => [reply, token] as const),
+				[replies[0], tooLong] as const,
+			]) {
 				siteverify.mockImplementation(reply);
 				try {
 					seen.push(
 						await t.action(api.hands.create, {
 							record: mtt,
-							turnstileToken: token,
+							turnstileToken,
 						}),
 					);
 				} catch (error) {

@@ -12,13 +12,14 @@ import {
 } from "@hand-replayer/ui/components/dialog";
 import { useAction, useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { PersonCheck } from "./person-check";
 import { forgetToken, rememberToken } from "./saved-hands";
 import { field, label } from "./ui";
 
 export const handPath = (publicId: string) => `/h/${publicId}`;
-const absolute = (path: string) => new URL(path, window.location.origin).href;
+export const absolute = (path: string) =>
+	new URL(path, window.location.origin).href;
 
 export function embedSnippet(publicId: string) {
 	return `<iframe src="${absolute(`/embed/${publicId}`)}" width="960" height="600" style="border:0;max-width:100%" title="Poker hand replay" loading="lazy"></iframe>`;
@@ -36,7 +37,7 @@ export function failureMessage(error: unknown, fallback: string) {
 	return fallback;
 }
 
-async function copy(text: string) {
+export async function copy(text: string) {
 	try {
 		await navigator.clipboard.writeText(text);
 		return true;
@@ -46,58 +47,47 @@ async function copy(text: string) {
 }
 
 /**
+ * Saves a new hand and keeps its edit token in this browser. The one place
+ * a hand is created from, for the replay and for the editor. A save needs
+ * the token of a passed person check (`ShareDialog`'s `onSave` gives it), and
+ * the type says so: a caller without one doesn't compile.
+ */
+export function useCreateHand(): (
+	record: HandRecord,
+	turnstileToken: string,
+) => Promise<string> {
+	const create = useAction(api.hands.create);
+	return async (record, turnstileToken) => {
+		const { publicId, editToken } = await create({ record, turnstileToken });
+		rememberToken(publicId, editToken);
+		return publicId;
+	};
+}
+
+/**
  * "Save & share" in the replay of a pasted hand. Opens the dialog, where the
  * person check runs; "Save" then saves the hand, keeps its edit token in this
  * browser and copies the link, and the dialog shows the link. A hand saved
  * once is shared again, not saved twice.
  */
 export function SaveShareButton({ record }: { record: HandRecord }) {
-	const create = useAction(api.hands.create);
+	const create = useCreateHand();
 	const [saved, setSaved] = useState<string | null>(null);
-	const [saving, setSaving] = useState(false);
 	const [copied, setCopied] = useState(false);
-	const [error, setError] = useState<string | null>(null);
 	const [open, setOpen] = useState(false);
-	const [token, setToken] = useState<string | null>(null);
-	// A token is spent by the attempt that sends it; a new check makes another.
-	const [attempt, setAttempt] = useState(0);
-
-	const save = async () => {
-		if (!token) return;
-		setSaving(true);
-		setError(null);
-		try {
-			const { publicId, editToken } = await create({
-				record,
-				turnstileToken: token,
-			});
-			rememberToken(publicId, editToken);
-			setSaved(publicId);
-			setCopied(await copy(absolute(handPath(publicId))));
-		} catch (e) {
-			setError(failureMessage(e, "Couldn't save the hand. Try again."));
-			setToken(null);
-			setAttempt((n) => n + 1);
-		} finally {
-			setSaving(false);
-		}
-	};
 
 	return (
 		<>
 			<Button
 				variant="outline"
 				size="touch"
-				disabled={saving}
 				aria-label={saved ? "Share" : "Save & share"}
 				onClick={() => {
 					setCopied(false);
 					setOpen(true);
 				}}
 			>
-				{saving ? (
-					"Saving…"
-				) : saved ? (
+				{saved ? (
 					"Share"
 				) : (
 					<>
@@ -109,31 +99,14 @@ export function SaveShareButton({ record }: { record: HandRecord }) {
 			</Button>
 			<ShareDialog
 				open={open}
-				onOpenChange={(next) => {
-					setOpen(next);
-					// The widget goes with the dialog, and its token with it.
-					if (!next) setToken(null);
-				}}
+				onOpenChange={setOpen}
 				publicId={saved}
 				copied={copied}
-				error={error}
-				save={
-					// Drawn only while the dialog is open: Cloudflare's script loads
-					// on the first open, and not on a page that never saves.
-					open && !saved ? (
-						<>
-							<PersonCheck key={attempt} onToken={setToken} />
-							<DialogFooter>
-								<DialogClose render={<Button variant="ghost" size="touch" />}>
-									Cancel
-								</DialogClose>
-								<Button size="touch" disabled={!token || saving} onClick={save}>
-									{saving ? "Saving…" : "Save"}
-								</Button>
-							</DialogFooter>
-						</>
-					) : null
-				}
+				onSave={async (turnstileToken) => {
+					const publicId = await create(record, turnstileToken);
+					setCopied(await copy(absolute(handPath(publicId))));
+					setSaved(publicId);
+				}}
 			/>
 		</>
 	);
@@ -142,32 +115,74 @@ export function SaveShareButton({ record }: { record: HandRecord }) {
 const LINK_GIVES =
 	"Anyone with the link gets the whole hand: every player's screen name, which seat is the hero, and the original hand history. Names start hidden on the page, but anyone can show them.";
 
-/** The link and the embed code of a saved hand, each with its own Copy. */
+/**
+ * The share dialog. With a saved hand: its link and embed code, each with
+ * its own Copy. Before that, with `onSave`: the save state, which owns the
+ * person check, and "Save", which calls `onSave` with the check's token. A
+ * refusal `onSave` throws is shown above a fresh check, since a token is good
+ * for one attempt. Without either, it says only why a save failed (`error`).
+ */
 export function ShareDialog(props: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	publicId: string | null;
 	/** The link was copied when the hand was saved. */
 	copied?: boolean;
+	/** Why a save made elsewhere failed, for the dialog with no `onSave`. */
 	error?: string | null;
 	/**
-	 * The person check and the Save button, for a hand not saved yet. Without
-	 * it, a dialog with no hand says only why the save failed.
+	 * Saves the hand with the person check's token. It throws to refuse; the
+	 * dialog shows why. Once it resolves the dialog stays as it is, so the
+	 * caller sets `publicId` or leaves the page.
 	 */
-	save?: ReactNode;
+	onSave?: (turnstileToken: string) => Promise<void>;
 }) {
-	const { publicId } = props;
-	const failure = props.error && (
+	const { publicId, onSave, open } = props;
+	const [token, setToken] = useState<string | null>(null);
+	const [saving, setSaving] = useState(false);
+	const [refusal, setRefusal] = useState<string | null>(null);
+	// A token is spent by the attempt that sends it; a new check makes another.
+	const [attempt, setAttempt] = useState(0);
+
+	// The check goes with the dialog, and its token and refusal with it.
+	useEffect(() => {
+		if (!open) {
+			setToken(null);
+			setRefusal(null);
+		}
+	}, [open]);
+
+	const save = async () => {
+		if (!token || !onSave) return;
+		setSaving(true);
+		setRefusal(null);
+		try {
+			await onSave(token);
+		} catch (e) {
+			setRefusal(failureMessage(e, "Couldn't save the hand. Try again."));
+			setToken(null);
+			setAttempt((n) => n + 1);
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	const error = onSave ? refusal : props.error;
+	const failure = error && (
 		<p
 			role="alert"
 			className="border-l-4 border-destructive bg-background px-3 py-3"
 		>
-			{props.error}
+			{error}
 		</p>
 	);
 	return (
-		<Dialog open={props.open} onOpenChange={props.onOpenChange}>
-			<DialogContent>
+		<Dialog
+			open={open}
+			// A save in flight finishes in sight: the dialog stays until it has.
+			onOpenChange={(next) => (next || !saving) && props.onOpenChange(next)}
+		>
+			<DialogContent showCloseButton={!saving}>
 				{publicId ? (
 					<>
 						<DialogHeader>
@@ -199,18 +214,31 @@ export function ShareDialog(props: {
 							</a>
 						</DialogFooter>
 					</>
-				) : props.save ? (
+				) : onSave ? (
 					<>
 						<DialogHeader>
 							<DialogTitle>
-								{props.error ? "The hand wasn't saved" : "Save this hand"}
+								{error ? "The hand wasn't saved" : "Save this hand"}
 							</DialogTitle>
 							<DialogDescription>
 								{LINK_GIVES} Saving checks that you're a person first.
 							</DialogDescription>
 						</DialogHeader>
 						{failure}
-						{props.save}
+						{/* Drawn only while the dialog is open: Cloudflare's script loads
+						    on the first open, and not on a page that never saves. */}
+						<PersonCheck key={attempt} onToken={setToken} />
+						<DialogFooter>
+							<DialogClose
+								disabled={saving}
+								render={<Button variant="ghost" size="touch" />}
+							>
+								Cancel
+							</DialogClose>
+							<Button size="touch" disabled={!token || saving} onClick={save}>
+								{saving ? "Saving…" : "Save"}
+							</Button>
+						</DialogFooter>
 					</>
 				) : (
 					<>

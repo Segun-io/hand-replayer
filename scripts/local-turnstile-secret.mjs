@@ -7,10 +7,14 @@
 // deployment or hold a real secret.
 //
 //   node scripts/local-turnstile-secret.mjs [pass|fail] [--wait]
+//   node scripts/local-turnstile-secret.mjs pass --after-pid <pid>
 //
 // `pass` (the default) accepts the token the test site key gives; `fail`
 // refuses every token. `--wait` waits up to two minutes for the backend to
 // start. Playwright uses this; start-local-convex.sh runs it with `--wait`.
+// `--after-pid` waits until that process is gone, then sets `pass`: the
+// always-fail test starts it, so a killed run doesn't leave saving refused.
+import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
@@ -19,6 +23,8 @@ export const TEST_SECRETS = {
 	fail: "2x0000000000000000000000000000000AA",
 };
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const NOT_OURS =
+	"If another checkout started the backend on this port, stop that backend and run again.";
 const STATE = new URL(
 	"../packages/backend/.convex/local/default/config.json",
 	import.meta.url,
@@ -35,7 +41,16 @@ export async function setLocalTurnstileSecret(
 	const deadline = Date.now() + wait;
 	for (;;) {
 		try {
-			const { adminKey } = JSON.parse(await readFile(STATE, "utf8"));
+			let state;
+			try {
+				state = await readFile(STATE, "utf8");
+			} catch (error) {
+				if (error?.code !== "ENOENT") throw error;
+				throw new Error(
+					`This checkout has no local backend (no ${fileURLToPath(STATE)}), so it can't set the backend's Turnstile secret. ${NOT_OURS}`,
+				);
+			}
+			const { adminKey } = JSON.parse(state);
 			const response = await fetch(`${url}/api/update_environment_variables`, {
 				method: "POST",
 				headers: {
@@ -48,7 +63,7 @@ export async function setLocalTurnstileSecret(
 			});
 			if (response.ok) return;
 			throw new Error(
-				`The local backend answered ${response.status}. If another checkout started it, stop that backend and run again.`,
+				`The local backend answered ${response.status}. ${NOT_OURS}`,
 			);
 		} catch (error) {
 			if (Date.now() >= deadline) throw error;
@@ -57,11 +72,54 @@ export async function setLocalTurnstileSecret(
 	}
 }
 
+/**
+ * Starts a process of its own that sets the always-pass secret once `pid`
+ * is gone, however it ended. It exits then, and doesn't keep this one alive.
+ */
+export function restorePassWhenGone(pid) {
+	spawn(
+		process.execPath,
+		[fileURLToPath(import.meta.url), "pass", "--after-pid", String(pid)],
+		{
+			detached: true,
+			stdio: "ignore",
+			env: { ...process.env },
+		},
+	).unref();
+}
+
+const alive = (pid) => {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return error?.code === "EPERM";
+	}
+};
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const args = process.argv.slice(2);
-	const which = args.find((a) => !a.startsWith("--")) ?? "pass";
-	await setLocalTurnstileSecret(which, {
-		wait: args.includes("--wait") ? 120_000 : 0,
-	});
-	console.log(`Local Convex: TURNSTILE_SECRET_KEY is Cloudflare's "${which}" test secret.`);
+	const after = args.indexOf("--after-pid");
+	const which =
+		args.find(
+			(a, i) => !a.startsWith("--") && (after < 0 || i !== after + 1),
+		) ?? "pass";
+	if (after >= 0) {
+		const pid = Number(args[after + 1]);
+		while (alive(pid)) await new Promise((done) => setTimeout(done, 500));
+		// The run may have stopped its backend too; then there is nothing to fix.
+		await setLocalTurnstileSecret("pass").catch(() => {});
+		process.exit(0);
+	}
+	try {
+		await setLocalTurnstileSecret(which, {
+			wait: args.includes("--wait") ? 120_000 : 0,
+		});
+	} catch (error) {
+		console.error(`Local Convex: ${error?.message ?? error}`);
+		process.exit(1);
+	}
+	console.log(
+		`Local Convex: TURNSTILE_SECRET_KEY is Cloudflare's "${which}" test secret.`,
+	);
 }

@@ -28,7 +28,12 @@ type Shot = {
 	units?: "bb";
 	anon?: true;
 	overlay?: true;
+	note?: string;
 };
+
+/** A note with a word far wider than its bubble: a link. */
+const LINK_NOTE =
+	"Solver output for this spot: https://example.com/ranges/btn-vs-bb/3bet-pot/turn-shove?stack=55bb&board=Ks7d2c9h&line=check-raise-all-in&note=compare-with-the-population-read then compare.";
 
 /** Width each shape is drawn at; half of the video sizes. */
 const WIDTH = { wide: 960, tall: 540, square: 720 };
@@ -152,6 +157,22 @@ const shots: [name: string, shot: Shot][] = [
 			theme: "light",
 		},
 	],
+	// A note with a link in it, which is broken where the bubble's line ends.
+	...(
+		[
+			["tall", "dark"],
+			["wide", "light"],
+		] as const
+	).map(([shape, theme]): [string, Shot] => [
+		`note-long-word-${shape}-${theme}`,
+		{
+			fixture: "side-pot",
+			step: stepOfAction(sidePot, 15),
+			shape,
+			theme,
+			note: LINK_NOTE,
+		},
+	]),
 	// Part-way through a tween: the flop bets are flying to the pot.
 	[
 		"side-pot-flop-sweep-wide-dark",

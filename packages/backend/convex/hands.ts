@@ -417,31 +417,52 @@ export const UNVERIFIED = {
 } as const;
 /**
  * What it says when the check couldn't be made: Cloudflare didn't answer in
- * time or answered with something other than a verdict, or this deployment
- * has no secret. The save is refused (it fails closed).
+ * time or answered with something other than a verdict. The save is refused
+ * (it fails closed).
  */
 export const CHECK_UNAVAILABLE = {
 	code: "check_unavailable",
 	message:
 		"Couldn't check that you're a person, so the hand wasn't saved. Try again in a moment.",
 } as const;
+/**
+ * What it says when this deployment's own setup is at fault: it has no
+ * secret, or Cloudflare doesn't know the one it has. Waiting doesn't fix
+ * that, so it is told apart from `CHECK_UNAVAILABLE`, for the owner more than
+ * the visitor. It tells a caller only that nothing can be saved, which any
+ * failed save tells them too.
+ */
+export const CHECK_MISCONFIGURED = {
+	code: "check_misconfigured",
+	message:
+		"The check that you're a person isn't working on this site, so the hand wasn't saved. Try again later.",
+} as const;
 
+/** Cloudflare's error codes that say this deployment's secret is wrong. */
+const SECRET_ERRORS = new Set(["missing-input-secret", "invalid-input-secret"]);
 /** Cloudflare's error codes that are about the request, not the visitor. */
 const SERVER_SIDE_ERRORS = new Set([
-	"missing-input-secret",
-	"invalid-input-secret",
+	...SECRET_ERRORS,
 	"bad-request",
 	"internal-error",
 ]);
+/**
+ * What an error code from Cloudflare looks like. Only codes of this shape are
+ * logged, so a reply can't put anything else, a secret say, into the log.
+ */
+const ERROR_CODE = /^[a-z-]{1,40}$/;
 
 /**
  * Asks Cloudflare whether a Turnstile token is good, and throws
- * `UNVERIFIED` or `CHECK_UNAVAILABLE` if it isn't. The secret is read here
+ * `UNVERIFIED`, `CHECK_UNAVAILABLE` or `CHECK_MISCONFIGURED` if it isn't.
+ * Only `success === true` in a 2xx answer passes. The secret is read here
  * and nowhere else; it goes only into the request body to Cloudflare. Neither
  * it nor the token is logged, and Cloudflare's answer never reaches the
- * client: only the two fixed refusals do. No `remoteip` is sent, because
- * Convex functions don't see the caller's address. A token is single use, so
- * the page gets a fresh one for every attempt.
+ * client: only the fixed refusals do. Cloudflare answers a request it
+ * refuses (a wrong secret) with HTTP 400 and its error codes, so the body is
+ * read whatever the status, and the codes are logged. No `remoteip` is sent,
+ * because Convex functions don't see the caller's address. A token is single
+ * use, so the page gets a fresh one for every attempt.
  */
 async function verifyPerson(token: unknown): Promise<void> {
 	if (
@@ -453,38 +474,62 @@ async function verifyPerson(token: unknown): Promise<void> {
 	const secret = process.env.TURNSTILE_SECRET_KEY;
 	if (!secret) {
 		console.error("Saving is refused: TURNSTILE_SECRET_KEY is not set.");
-		throw new ConvexError(CHECK_UNAVAILABLE);
+		throw new ConvexError(CHECK_MISCONFIGURED);
 	}
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), SITEVERIFY_TIMEOUT_MS);
-	let outcome: { success?: unknown; "error-codes"?: unknown };
+	let status: number;
+	let body: string;
 	try {
 		const response = await fetch(SITEVERIFY, {
 			method: "POST",
 			body: new URLSearchParams({ secret, response: token }),
 			signal: controller.signal,
 		});
-		if (!response.ok) throw new Error(`siteverify answered ${response.status}`);
-		outcome = await response.json();
+		status = response.status;
+		body = await response.text();
 	} catch (error) {
 		// The error is ours or the network's, and holds neither the secret nor
 		// the token; it is logged by name only, to be sure.
 		const reason = error instanceof Error ? error.name : "unknown";
-		console.warn(`Turnstile siteverify failed (${reason}); save refused.`);
+		console.warn(
+			`Turnstile siteverify couldn't be reached (${reason}); save refused.`,
+		);
 		throw new ConvexError(CHECK_UNAVAILABLE);
 	} finally {
 		clearTimeout(timer);
 	}
-	if (typeof outcome !== "object" || outcome === null)
-		throw new ConvexError(CHECK_UNAVAILABLE);
-	if (outcome.success === true) return;
-	const codes = Array.isArray(outcome["error-codes"])
-		? outcome["error-codes"].filter((c) => typeof c === "string")
+	let outcome: unknown;
+	try {
+		outcome = JSON.parse(body);
+	} catch {
+		outcome = null;
+	}
+	const verdict =
+		typeof outcome === "object" && outcome !== null
+			? (outcome as { success?: unknown; "error-codes"?: unknown })
+			: null;
+	const ok = status >= 200 && status < 300;
+	if (ok && verdict?.success === true) return;
+	const codes = Array.isArray(verdict?.["error-codes"])
+		? (verdict["error-codes"] as unknown[]).filter(
+				(c): c is string => typeof c === "string" && ERROR_CODE.test(c),
+			)
 		: [];
-	if (codes.some((code) => SERVER_SIDE_ERRORS.has(code))) {
-		// Cloudflare's own codes name no secret; they say what to fix here.
+	const said = `HTTP ${status}${codes.length > 0 ? `, ${codes.join(", ")}` : ""}`;
+	if (codes.some((code) => SECRET_ERRORS.has(code))) {
 		console.error(
-			`Turnstile siteverify refused the request: ${codes.join(", ")}`,
+			`Turnstile siteverify refused this deployment's secret (${said}); save refused. Check the secret in the Convex environment.`,
+		);
+		throw new ConvexError(CHECK_MISCONFIGURED);
+	}
+	if (
+		!ok ||
+		verdict?.success !== false ||
+		codes.some((code) => SERVER_SIDE_ERRORS.has(code))
+	) {
+		console.warn(
+			`Turnstile siteverify gave no verdict (${said}); save refused.`,
 		);
 		throw new ConvexError(CHECK_UNAVAILABLE);
 	}

@@ -28,8 +28,27 @@ async function served() {
 	}
 }
 
+/**
+ * The saves in these tests need the internet: the page loads Cloudflare's
+ * Turnstile script, and the local backend calls Cloudflare's siteverify. Say
+ * so up front, not as a save that times out.
+ */
+async function cloudflareReachable() {
+	const url = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+	try {
+		const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+		if (response.ok) return;
+		throw new Error(`HTTP ${response.status}`);
+	} catch (error) {
+		throw new Error(
+			`These tests need the internet: they reach Cloudflare Turnstile at challenges.cloudflare.com, from the browser and from the local backend, and ${url} couldn't be fetched (${error instanceof Error ? error.message : error}).`,
+		);
+	}
+}
+
 export default async function backendReady() {
 	if (process.env.E2E_NO_BACKEND) return;
+	await cloudflareReachable();
 	const deadline = Date.now() + TIMEOUT;
 	while (!(await served())) {
 		if (Date.now() > deadline)

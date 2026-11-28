@@ -54,7 +54,7 @@ const STREETS: Street[] = ["preflop", "flop", "turn", "river"];
 
 const DARK = "(prefers-color-scheme: dark)";
 /** The system's theme, which the page's colours follow; the table is drawn in it. */
-function useSystemTheme(): ThemeName {
+export function useSystemTheme(): ThemeName {
 	return useSyncExternalStore(
 		(changed) => {
 			const query = window.matchMedia(DARK);
@@ -292,6 +292,7 @@ function Replay(props: {
 			: null,
 		settled.potTotal > 0 ? `Pot ${amount(settled.potTotal)}.` : null,
 		settled.undecided ? "Winner not recorded." : null,
+		settled.note ? `Note: ${settled.note}` : null,
 	]
 		.filter(Boolean)
 		.join(" ");
@@ -475,8 +476,12 @@ function Toggle(props: {
 	);
 }
 
+/** The height of the stage in the replay view, at each width. */
+const STAGE_SIZE =
+	"h-[min(133vw,calc(100dvh-11rem))] min-h-80 sm:h-[min(72vw,calc(100dvh-11rem))] lg:h-auto lg:min-h-0 lg:flex-1";
+
 /** The canvas the table is drawn on, at the size of the box it is given. */
-function Stage(props: {
+export function Stage(props: {
 	scene: Scene;
 	names: Names;
 	theme: ThemeName;
@@ -484,6 +489,8 @@ function Stage(props: {
 	equity: StepEquity;
 	step: number;
 	description: string;
+	/** The box's size, where it isn't the replay view's. */
+	size?: string;
 }) {
 	const { scene, names, theme, units, equity } = props;
 	const box = useRef<HTMLDivElement>(null);
@@ -543,10 +550,7 @@ function Stage(props: {
 	}, [scene, names, size, theme, units, bySeat, fonts]);
 
 	return (
-		<div
-			ref={box}
-			className="relative h-[min(133vw,calc(100dvh-11rem))] min-h-80 sm:h-[min(72vw,calc(100dvh-11rem))] lg:h-auto lg:min-h-0 lg:flex-1"
-		>
+		<div ref={box} className={`relative ${props.size ?? STAGE_SIZE}`}>
 			<canvas
 				ref={canvas}
 				role="img"
@@ -766,6 +770,16 @@ const Panel = memo(function Panel(props: {
 	);
 });
 
+/** The note on an action, under the action's words in a log row. */
+export function Note({ text }: { text: string }) {
+	return (
+		<span data-note className="mt-0.5 block text-muted-foreground">
+			<span className={`${label} mr-1.5`}>Note</span>
+			{text}
+		</span>
+	);
+}
+
 /** The steps so far, as words. A row goes to its step. */
 const Log = memo(function Log(props: {
 	rows: LogRow[];
@@ -810,6 +824,7 @@ const Log = memo(function Log(props: {
 							>
 								<span className={heading ? "" : "min-w-0 break-words"}>
 									{row.text}
+									{row.note && <Note text={row.note} />}
 								</span>
 								{row.cards.length > 0 && (
 									<span className="flex gap-1">

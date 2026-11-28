@@ -9,6 +9,7 @@ import {
 } from "@hand-replayer/engine";
 import { buildTimeline } from "@hand-replayer/table";
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
+import { CLOUDFLARE_WAIT, saveInDialog } from "./person-check";
 
 // These tests save hands in the local Convex backend that Playwright starts.
 
@@ -73,9 +74,10 @@ async function saveHand(page: Page) {
 	await expect(dialog).toHaveAccessibleName("Save this hand");
 	// The person check runs with Cloudflare's always-pass test key, and the
 	// local backend asks Cloudflare's real siteverify about its token.
-	await dialog.getByRole("button", { name: "Save", exact: true }).click();
+	await saveInDialog(dialog);
 	await expect(dialog).toHaveAccessibleName(
 		/^(Saved\. The link is copied\.|Share this hand)$/,
+		{ timeout: CLOUDFLARE_WAIT },
 	);
 	const link = await dialog.getByRole("textbox", { name: "Link" }).inputValue();
 	expect(link).toMatch(/\/h\/[0-9A-Za-z]{16}$/);
@@ -364,14 +366,18 @@ for (const refusal of paused)
 		await page.getByRole("button", { name: "Replay hand" }).click();
 		await expect(table(page)).toHaveAttribute("data-step", "0");
 		await page.getByRole("button", { name: "Save & share" }).click();
-		await page
-			.getByRole("dialog")
-			.getByRole("button", { name: "Save", exact: true })
-			.click();
+		await saveInDialog(page.getByRole("dialog"));
 		const dialog = page.getByRole("dialog", { name: "The hand wasn't saved" });
 		await expect(dialog.getByRole("alert")).toHaveText(refusal.message);
 		await page.keyboard.press("Escape");
 		await expect(dialog).toBeHidden();
+		// Opened again, it is a new attempt: the old refusal is gone.
+		await page.getByRole("button", { name: "Save & share" }).click();
+		await expect(
+			page.getByRole("dialog", { name: "Save this hand" }),
+		).toBeVisible();
+		await expect(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
+		await page.keyboard.press("Escape");
 		await page.getByRole("button", { name: "Step forward" }).click();
 		await expect(table(page)).toHaveAttribute("data-step", "1");
 		await expect(
@@ -542,5 +548,5 @@ test("Save waits for the person check, and says so when Cloudflare can't be reac
 	await page.getByRole("button", { name: "Save & share" }).click();
 	await expect(
 		dialog.getByRole("button", { name: "Save", exact: true }),
-	).toBeEnabled();
+	).toBeEnabled({ timeout: CLOUDFLARE_WAIT });
 });

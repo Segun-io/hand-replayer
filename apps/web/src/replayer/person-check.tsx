@@ -15,14 +15,20 @@ const SCRIPT =
 	"https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 
 /**
- * Cloudflare's always-pass test site key, used when the build sets none
- * (development and tests). It works on any host, and its token is refused by
- * a real secret, so a production build that lacks the key can't save rather
- * than saving unchecked. `scripts/deploy-web.mjs` sets the real one.
+ * The site key of the `hand-replayer` Turnstile widget (issue #52). It is
+ * public by design, and it is the only key a production build can have: the
+ * build can't lack it, and can't carry a test key in its place (the build
+ * fails if one is in it; see `apps/web/vite.config.ts`).
  */
-const TEST_SITE_KEY = "1x00000000000000000000AA";
-const SITE_KEY: string =
-	import.meta.env.VITE_TURNSTILE_SITE_KEY || TEST_SITE_KEY;
+export const PRODUCTION_SITE_KEY = "0x4AAAAAAGXZY4gu4S8-BaTI";
+/**
+ * In development and tests: `VITE_TURNSTILE_SITE_KEY` if set, or else
+ * Cloudflare's always-pass test site key, which works on any host and whose
+ * token only a test secret accepts. A production build drops this branch.
+ */
+const SITE_KEY: string = import.meta.env.PROD
+	? PRODUCTION_SITE_KEY
+	: import.meta.env.VITE_TURNSTILE_SITE_KEY || "1x00000000000000000000AA";
 
 /** The widget's width at `size: "flexible"` is at least this. */
 const FLEXIBLE_MIN_WIDTH = 300;
@@ -77,8 +83,9 @@ const MESSAGES: Record<State, string> = {
 	loading: "Loading the check that you're a person…",
 	waiting: "",
 	passed: "",
+	// Not "reload": a reload loses the hand that is being saved.
 	failed:
-		"The check that you're a person didn't work. It tries again by itself; if it keeps failing, reload the page.",
+		"The check that you're a person didn't work. Close this and open it again to try once more; the hand stays on the page.",
 	blocked:
 		"The check that you're a person couldn't load, so the hand can't be saved. Check the connection, or let challenges.cloudflare.com through if a blocker stops it, then open this again.",
 };
