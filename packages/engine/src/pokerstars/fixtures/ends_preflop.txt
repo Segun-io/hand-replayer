@@ -1,0 +1,36 @@
+PokerStars Hand #999000000105: Tournament #9990000105, $10.00+$1.00 USD Hold'em No Limit - Level VIII (200/400) - 2026/11/23 01:15:30 UTC [2026/11/22 20:15:30 ET]
+Table '9990000105 7' 9-max Seat #9 is the button
+Seat 1: HRfix_Pam (15200 in chips)
+Seat 2: HRfix_Quin (9800 in chips)
+Seat 3: HRfix_Rex (22450 in chips)
+Seat 4: HRfix_Sal (11000 in chips)
+Seat 5: Hero (18300 in chips)
+Seat 6: HRfix_Tom (7650 in chips)
+Seat 7: HRfix_Uma (13900 in chips)
+Seat 9: HRfix_Vic (26000 in chips)
+HRfix_Quin: posts the ante 400
+HRfix_Pam: posts small blind 200
+HRfix_Quin: posts big blind 400
+*** HOLE CARDS ***
+Dealt to Hero [Kh Qh]
+HRfix_Rex: folds
+HRfix_Sal: folds
+Hero: raises 500 to 900
+HRfix_Tom: folds
+HRfix_Uma: folds
+HRfix_Vic: folds
+HRfix_Pam: folds
+HRfix_Quin: folds
+Uncalled bet (500) returned to Hero
+Hero collected 1400 from pot
+Hero: doesn't show hand
+*** SUMMARY ***
+Total pot 1400 | Rake 0
+Seat 1: HRfix_Pam (small blind) folded before Flop
+Seat 2: HRfix_Quin (big blind) folded before Flop
+Seat 3: HRfix_Rex folded before Flop (didn't bet)
+Seat 4: HRfix_Sal folded before Flop (didn't bet)
+Seat 5: Hero collected (1400)
+Seat 6: HRfix_Tom folded before Flop (didn't bet)
+Seat 7: HRfix_Uma folded before Flop (didn't bet)
+Seat 9: HRfix_Vic (button) folded before Flop (didn't bet)

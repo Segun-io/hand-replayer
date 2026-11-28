@@ -1,0 +1,510 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`exportPokerStars > matches the snapshot for dead_blind_sitting_out.txt 1`] = `
+"PokerStars Hand #999000000106:  Hold'em No Limit ($0.05/$0.10 USD) - 2026/11/24 22:31:02 ET
+Table 'Replayer VI' 6-max Seat #4 is the button
+Seat 1: HRfix_Wes ($10 in chips) 
+Seat 2: HRfix_Xan ($8.75 in chips) 
+Seat 3: HRfix_Hero ($10.40 in chips) 
+Seat 4: HRfix_Yul ($11.10 in chips) 
+Seat 6: HRfix_Abe ($10 in chips) 
+HRfix_Abe: posts small blind $0.05
+HRfix_Wes: posts big blind $0.10
+HRfix_Hero: posts small & big blinds $0.15
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [Kc Js]
+HRfix_Xan: folds 
+HRfix_Hero: checks 
+HRfix_Yul: calls $0.10
+HRfix_Abe: folds 
+HRfix_Wes: checks 
+*** FLOP *** [Jd 6c 2s]
+HRfix_Wes: checks 
+HRfix_Hero: bets $0.30
+HRfix_Yul: folds 
+HRfix_Wes: calls $0.30
+*** TURN *** [Jd 6c 2s] [3h]
+HRfix_Wes: checks 
+HRfix_Hero: bets $0.75
+HRfix_Wes: folds 
+Uncalled bet ($0.75) returned to HRfix_Hero
+HRfix_Hero collected $0.95 from pot
+HRfix_Hero: doesn't show hand 
+*** SUMMARY ***
+Total pot $1 | Rake $0.05 
+Board [Jd 6c 2s 3h]
+Seat 1: HRfix_Wes (big blind) folded on the Turn
+Seat 2: HRfix_Xan folded before Flop (didn't bet)
+Seat 3: HRfix_Hero collected ($0.95)
+Seat 4: HRfix_Yul (button) folded on the Flop
+Seat 6: HRfix_Abe (small blind) folded before Flop
+"
+`;
+
+exports[`exportPokerStars > matches the snapshot for docs/research/gtow/pokerstars_cash_6max_3bet.txt 1`] = `
+"PokerStars Hand #999000000001:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/27 14:05:12 ET
+Table 'Replayer II' 6-max Seat #3 is the button
+Seat 1: HRspike_Ana ($100 in chips) 
+Seat 2: HRspike_Hero ($104.50 in chips) 
+Seat 3: HRspike_Ben ($121.35 in chips) 
+Seat 4: HRspike_Cyd ($87.20 in chips) 
+Seat 5: HRspike_Dee ($100 in chips) 
+Seat 6: HRspike_Eli ($143.75 in chips) 
+HRspike_Cyd: posts small blind $0.50
+HRspike_Dee: posts big blind $1
+*** HOLE CARDS ***
+Dealt to HRspike_Hero [As Kh]
+HRspike_Eli: folds 
+HRspike_Ana: folds 
+HRspike_Hero: raises $1.50 to $2.50
+HRspike_Ben: raises $6 to $8.50
+HRspike_Cyd: folds 
+HRspike_Dee: folds 
+HRspike_Hero: calls $6
+*** FLOP *** [Kd 7c 2s]
+HRspike_Hero: checks 
+HRspike_Ben: bets $6
+HRspike_Hero: calls $6
+*** TURN *** [Kd 7c 2s] [5h]
+HRspike_Hero: checks 
+HRspike_Ben: bets $20
+HRspike_Hero: calls $20
+*** RIVER *** [Kd 7c 2s 5h] [9d]
+HRspike_Hero: checks 
+HRspike_Ben: bets $35
+HRspike_Hero: calls $35
+*** SHOW DOWN ***
+HRspike_Ben: shows [Qs Qc] (a pair of Queens)
+HRspike_Hero: shows [As Kh] (a pair of Kings)
+HRspike_Hero collected $138.50 from pot
+*** SUMMARY ***
+Total pot $140.50 | Rake $2 
+Board [Kd 7c 2s 5h 9d]
+Seat 1: HRspike_Ana folded before Flop (didn't bet)
+Seat 2: HRspike_Hero showed [As Kh] and won ($138.50) with a pair of Kings
+Seat 3: HRspike_Ben (button) showed [Qs Qc] and lost with a pair of Queens
+Seat 4: HRspike_Cyd (small blind) folded before Flop
+Seat 5: HRspike_Dee (big blind) folded before Flop
+Seat 6: HRspike_Eli folded before Flop (didn't bet)
+"
+`;
+
+exports[`exportPokerStars > matches the snapshot for docs/research/gtow/pokerstars_mtt_8max_bbante_allin.txt 1`] = `
+"PokerStars Hand #999000000002: Tournament #9990000002, $10.00+$1.00 USD Hold'em No Limit - Level XII (600/1200) - 2026/11/27 19:42:07 UTC [2026/11/27 14:42:07 ET]
+Table '9990000002 14' 8-max Seat #5 is the button
+Seat 1: HRspike_Fay (31250 in chips)
+Seat 2: HRspike_Gus (18700 in chips)
+Seat 3: HRspike_Hal (44100 in chips)
+Seat 4: Hero (21600 in chips)
+Seat 5: HRspike_Ida (27350 in chips)
+Seat 6: HRspike_Jon (15900 in chips)
+Seat 7: HRspike_Kit (36800 in chips)
+Seat 8: HRspike_Lou (52400 in chips)
+HRspike_Kit: posts the ante 1200
+HRspike_Jon: posts small blind 600
+HRspike_Kit: posts big blind 1200
+*** HOLE CARDS ***
+Dealt to Hero [Ah Kc]
+HRspike_Lou: folds
+HRspike_Fay: folds
+HRspike_Gus: folds
+HRspike_Hal: raises 1440 to 2640
+Hero: raises 18960 to 21600 and is all-in
+HRspike_Ida: folds
+HRspike_Jon: folds
+HRspike_Kit: folds
+HRspike_Hal: calls 18960
+*** FLOP *** [Kd 8h 3s]
+*** TURN *** [Kd 8h 3s] [6c]
+*** RIVER *** [Kd 8h 3s 6c] [2d]
+*** SHOW DOWN ***
+HRspike_Hal: shows [Qs Qd] (a pair of Queens)
+Hero: shows [Ah Kc] (a pair of Kings)
+Hero collected 46200 from pot
+*** SUMMARY ***
+Total pot 46200 | Rake 0
+Board [Kd 8h 3s 6c 2d]
+Seat 1: HRspike_Fay folded before Flop (didn't bet)
+Seat 2: HRspike_Gus folded before Flop (didn't bet)
+Seat 3: HRspike_Hal showed [Qs Qd] and lost with a pair of Queens
+Seat 4: Hero showed [Ah Kc] and won (46200) with a pair of Kings
+Seat 5: HRspike_Ida (button) folded before Flop (didn't bet)
+Seat 6: HRspike_Jon (small blind) folded before Flop
+Seat 7: HRspike_Kit (big blind) folded before Flop
+Seat 8: HRspike_Lou folded before Flop (didn't bet)
+"
+`;
+
+exports[`exportPokerStars > matches the snapshot for docs/research/samples/pokerstars_cash.txt 1`] = `
+"PokerStars Hand #171563428861:  Hold'em No Limit ($0.01/$0.02 USD) - 2017/06/09 20:26:48 UTC [2017/06/09 16:26:48 ET]
+Table 'Romilda' 6-max Seat #3 is the button
+Seat 1: zelittle ($1.30 in chips) 
+Seat 2: yakka34 ($1.26 in chips) 
+Seat 3: Zaco7319 ($2.16 in chips) 
+Seat 4: Pat10man ($1.57 in chips) 
+Seat 6: Rihan2 ($1.19 in chips) 
+Pat10man: posts small blind $0.01
+Rihan2: posts big blind $0.02
+*** HOLE CARDS ***
+Dealt to yakka34 [Qh As]
+zelittle: raises $0.03 to $0.05
+yakka34: calls $0.05
+Zaco7319: folds 
+Pat10man: folds 
+Rihan2: calls $0.03
+*** FLOP *** [4c 6h 2h]
+Rihan2: checks 
+zelittle: checks 
+yakka34: bets $0.02
+Rihan2: calls $0.02
+zelittle: calls $0.02
+*** TURN *** [4c 6h 2h] [Js]
+Rihan2: checks 
+zelittle: checks 
+yakka34: checks 
+*** RIVER *** [4c 6h 2h Js] [4d]
+Rihan2: bets $0.02
+zelittle: calls $0.02
+yakka34: calls $0.02
+*** SHOW DOWN ***
+Rihan2: shows [8s 9h] (a pair of Fours)
+zelittle: shows [7d 7h] (two pair, Sevens and Fours)
+yakka34: mucks hand 
+zelittle collected $0.27 from pot
+*** SUMMARY ***
+Total pot $0.28 | Rake $0.01 
+Board [4c 6h 2h Js 4d]
+Seat 1: zelittle showed [7d 7h] and won ($0.27) with two pair, Sevens and Fours
+Seat 2: yakka34 mucked [Qh As]
+Seat 3: Zaco7319 (button) folded before Flop (didn't bet)
+Seat 4: Pat10man (small blind) folded before Flop
+Seat 6: Rihan2 (big blind) showed [8s 9h] and lost with a pair of Fours
+"
+`;
+
+exports[`exportPokerStars > matches the snapshot for docs/research/samples/pokerstars_mtt.txt 1`] = `
+"PokerStars Hand #156605842579: Tournament #1618015625, $2.00+$2.00+$0.40 USD Hold'em No Limit - Level XVIII (300/600) - 2016/07/29 23:25:05 MSK [2016/07/29 16:25:05 ET]
+Table '1618015625 40' 9-max Seat #7 is the button
+Seat 1: nossoff (22844 in chips)
+Seat 2: Gr0z3LB (27895 in chips)
+Seat 3: yarikkkkk (7005 in chips)
+Seat 4: sigis1313 (18222 in chips)
+Seat 5: S21berlin (25318 in chips)
+Seat 6: Hero (8240 in chips)
+Seat 7: tommesk (8185 in chips)
+Seat 8: gergelyt3 (17912 in chips)
+Seat 9: endreooo (50289 in chips)
+nossoff: posts the ante 90
+Gr0z3LB: posts the ante 90
+yarikkkkk: posts the ante 90
+sigis1313: posts the ante 90
+S21berlin: posts the ante 90
+Hero: posts the ante 90
+tommesk: posts the ante 90
+gergelyt3: posts the ante 90
+endreooo: posts the ante 90
+gergelyt3: posts small blind 300
+endreooo: posts big blind 600
+*** HOLE CARDS ***
+Dealt to Hero [Jd Ac]
+nossoff: raises 600 to 1200
+Gr0z3LB: folds
+yarikkkkk: folds
+sigis1313: folds
+S21berlin: folds
+Hero: raises 6950 to 8150 and is all-in
+tommesk: folds
+gergelyt3: folds
+endreooo: folds
+nossoff: calls 6950
+*** FLOP *** [7h 2h 5s]
+*** TURN *** [7h 2h 5s] [5d]
+*** RIVER *** [7h 2h 5s 5d] [4d]
+*** SHOW DOWN ***
+nossoff: shows [Qd Ah] (a pair of Fives)
+Hero: shows [Jd Ac] (a pair of Fives - lower kicker)
+nossoff collected 18010 from pot
+*** SUMMARY ***
+Total pot 18010 | Rake 0
+Board [7h 2h 5s 5d 4d]
+Seat 1: nossoff showed [Qd Ah] and won (18010) with a pair of Fives
+Seat 2: Gr0z3LB folded before Flop (didn't bet)
+Seat 3: yarikkkkk folded before Flop (didn't bet)
+Seat 4: sigis1313 folded before Flop (didn't bet)
+Seat 5: S21berlin folded before Flop (didn't bet)
+Seat 6: Hero showed [Jd Ac] and lost with a pair of Fives
+Seat 7: tommesk (button) folded before Flop (didn't bet)
+Seat 8: gergelyt3 (small blind) folded before Flop
+Seat 9: endreooo (big blind) folded before Flop
+"
+`;
+
+exports[`exportPokerStars > matches the snapshot for ends_preflop.txt 1`] = `
+"PokerStars Hand #999000000105: Tournament #9990000105, $10.00+$1.00 USD Hold'em No Limit - Level VIII (200/400) - 2026/11/23 01:15:30 UTC [2026/11/22 20:15:30 ET]
+Table '9990000105 7' 9-max Seat #9 is the button
+Seat 1: HRfix_Pam (15200 in chips)
+Seat 2: HRfix_Quin (9800 in chips)
+Seat 3: HRfix_Rex (22450 in chips)
+Seat 4: HRfix_Sal (11000 in chips)
+Seat 5: Hero (18300 in chips)
+Seat 6: HRfix_Tom (7650 in chips)
+Seat 7: HRfix_Uma (13900 in chips)
+Seat 9: HRfix_Vic (26000 in chips)
+HRfix_Quin: posts the ante 400
+HRfix_Pam: posts small blind 200
+HRfix_Quin: posts big blind 400
+*** HOLE CARDS ***
+Dealt to Hero [Kh Qh]
+HRfix_Rex: folds
+HRfix_Sal: folds
+Hero: raises 500 to 900
+HRfix_Tom: folds
+HRfix_Uma: folds
+HRfix_Vic: folds
+HRfix_Pam: folds
+HRfix_Quin: folds
+Uncalled bet (500) returned to Hero
+Hero collected 1400 from pot
+Hero: doesn't show hand
+*** SUMMARY ***
+Total pot 1400 | Rake 0
+Seat 1: HRfix_Pam (small blind) folded before Flop
+Seat 2: HRfix_Quin (big blind) folded before Flop
+Seat 3: HRfix_Rex folded before Flop (didn't bet)
+Seat 4: HRfix_Sal folded before Flop (didn't bet)
+Seat 5: Hero collected (1400)
+Seat 6: HRfix_Tom folded before Flop (didn't bet)
+Seat 7: HRfix_Uma folded before Flop (didn't bet)
+Seat 9: HRfix_Vic (button) folded before Flop (didn't bet)
+"
+`;
+
+exports[`exportPokerStars > matches the snapshot for heads_up.txt 1`] = `
+"PokerStars Hand #999000000104:  Hold'em No Limit ($0.25/$0.50 USD) - 2026/11/22 16:45:09 ET
+Table 'Replayer V' 2-max Seat #1 is the button
+Seat 1: HRfix_Oli ($50 in chips) 
+Seat 2: HRfix_Hero ($62.35 in chips) 
+HRfix_Oli: posts small blind $0.25
+HRfix_Hero: posts big blind $0.50
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [8s 8d]
+HRfix_Oli: raises $1 to $1.50
+HRfix_Hero: calls $1
+*** FLOP *** [Ac 7d 2h]
+HRfix_Hero: checks 
+HRfix_Oli: bets $1
+HRfix_Hero: calls $1
+*** TURN *** [Ac 7d 2h] [Tc]
+HRfix_Hero: checks 
+HRfix_Oli: checks 
+*** RIVER *** [Ac 7d 2h Tc] [5s]
+HRfix_Hero: checks 
+HRfix_Oli: bets $3
+HRfix_Hero: calls $3
+*** SHOW DOWN ***
+HRfix_Oli: shows [As 9c] (a pair of Aces)
+HRfix_Hero: mucks hand 
+HRfix_Oli collected $10.50 from pot
+*** SUMMARY ***
+Total pot $11 | Rake $0.50 
+Board [Ac 7d 2h Tc 5s]
+Seat 1: HRfix_Oli (button) (small blind) showed [As 9c] and won ($10.50) with a pair of Aces
+Seat 2: HRfix_Hero (big blind) mucked [8s 8d]
+"
+`;
+
+exports[`exportPokerStars > matches the snapshot for side_pots_3way_allin.txt 1`] = `
+"PokerStars Hand #999000000101: Tournament #9990000101, $5.00+$0.50 USD Hold'em No Limit - Level V (50/100) - 2026/11/20 18:30:00 UTC [2026/11/20 13:30:00 ET]
+Table '9990000101 3' 6-max Seat #1 is the button
+Seat 1: HRfix_Amy (5000 in chips)
+Seat 2: HRfix_Bo (1200 in chips)
+Seat 3: HRfix_Cal (2500 in chips)
+Seat 4: HRfix_Dot (3000 in chips)
+HRfix_Amy: posts the ante 10
+HRfix_Bo: posts the ante 10
+HRfix_Cal: posts the ante 10
+HRfix_Dot: posts the ante 10
+HRfix_Bo: posts small blind 50
+HRfix_Cal: posts big blind 100
+*** HOLE CARDS ***
+Dealt to HRfix_Dot [Ah Ad]
+HRfix_Dot: raises 2890 to 2990 and is all-in
+HRfix_Amy: folds
+HRfix_Bo: calls 1140 and is all-in
+HRfix_Cal: calls 2390 and is all-in
+Uncalled bet (500) returned to HRfix_Dot
+*** FLOP *** [Kc 9s 4d]
+*** TURN *** [Kc 9s 4d] [7h]
+*** RIVER *** [Kc 9s 4d 7h] [2c]
+*** SHOW DOWN ***
+HRfix_Bo: shows [Kh Kd] (three of a kind, Kings)
+HRfix_Cal: shows [9h 9d] (three of a kind, Nines)
+HRfix_Dot: shows [Ah Ad] (a pair of Aces)
+HRfix_Cal collected 2600 from side pot
+HRfix_Bo collected 3610 from main pot
+*** SUMMARY ***
+Total pot 6210 Main pot 3610. Side pot 2600. | Rake 0
+Board [Kc 9s 4d 7h 2c]
+Seat 1: HRfix_Amy (button) folded before Flop (didn't bet)
+Seat 2: HRfix_Bo (small blind) showed [Kh Kd] and won (3610) with three of a kind, Kings
+Seat 3: HRfix_Cal (big blind) showed [9h 9d] and won (2600) with three of a kind, Nines
+Seat 4: HRfix_Dot showed [Ah Ad] and lost with a pair of Aces
+"
+`;
+
+exports[`exportPokerStars > matches the snapshot for split_pot.txt 1`] = `
+"PokerStars Hand #999000000103:  Hold'em No Limit ($0.10/$0.25 USD) - 2026/11/21 09:02:17 ET
+Table 'Replayer IV' 6-max Seat #5 is the button
+Seat 1: HRfix_Kai ($25 in chips) 
+Seat 2: HRfix_Hero ($25 in chips) 
+Seat 3: HRfix_Lea ($18.60 in chips) 
+Seat 5: HRfix_Max ($31.05 in chips) 
+Seat 6: HRfix_Ned ($25 in chips) 
+HRfix_Ned: posts small blind $0.10
+HRfix_Kai: posts big blind $0.25
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [Ah Tc]
+HRfix_Hero: raises $0.50 to $0.75
+HRfix_Lea: calls $0.75
+HRfix_Max: folds 
+HRfix_Ned: folds 
+HRfix_Kai: folds 
+*** FLOP *** [Kd Qs Jh]
+HRfix_Hero: bets $1.20
+HRfix_Lea: calls $1.20
+*** TURN *** [Kd Qs Jh] [4c]
+HRfix_Hero: checks 
+HRfix_Lea: checks 
+*** RIVER *** [Kd Qs Jh 4c] [2d]
+HRfix_Hero: bets $2.50
+HRfix_Lea: calls $2.50
+*** SHOW DOWN ***
+HRfix_Hero: shows [Ah Tc] (a straight, Ten to Ace)
+HRfix_Lea: shows [Ad Ts] (a straight, Ten to Ace)
+HRfix_Hero collected $4.40 from pot
+HRfix_Lea collected $4.39 from pot
+*** SUMMARY ***
+Total pot $9.25 | Rake $0.46 
+Board [Kd Qs Jh 4c 2d]
+Seat 1: HRfix_Kai (big blind) folded before Flop
+Seat 2: HRfix_Hero showed [Ah Tc] and won ($4.40) with a straight, Ten to Ace
+Seat 3: HRfix_Lea showed [Ad Ts] and won ($4.39) with a straight, Ten to Ace
+Seat 5: HRfix_Max (button) folded before Flop (didn't bet)
+Seat 6: HRfix_Ned (small blind) folded before Flop
+"
+`;
+
+exports[`exportPokerStars > matches the snapshot for uncalled_bet.txt 1`] = `
+"PokerStars Hand #999000000102:  Hold'em No Limit ($0.05/$0.10 USD) - 2026/11/20 21:10:44 ET
+Table 'Replayer III' 6-max Seat #2 is the button
+Seat 1: HRfix_Eve ($10 in chips) 
+Seat 2: HRfix_Fin ($9.45 in chips) 
+Seat 3: HRfix_Gil ($10.20 in chips) 
+Seat 4: HRfix_Hero ($10 in chips) 
+Seat 5: HRfix_Ivy ($4.80 in chips) 
+Seat 6: HRfix_Jay ($12.15 in chips) 
+HRfix_Gil: posts small blind $0.05
+HRfix_Hero: posts big blind $0.10
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [Jc Td]
+HRfix_Ivy: folds 
+HRfix_Jay: raises $0.20 to $0.30
+HRfix_Eve: folds 
+HRfix_Fin: folds 
+HRfix_Gil: folds 
+HRfix_Hero: calls $0.20
+*** FLOP *** [Qs 9h 3c]
+HRfix_Hero: checks 
+HRfix_Jay: bets $0.40
+HRfix_Hero: raises $1.10 to $1.50
+HRfix_Jay: folds 
+Uncalled bet ($1.10) returned to HRfix_Hero
+HRfix_Hero collected $1.37 from pot
+HRfix_Hero: doesn't show hand 
+*** SUMMARY ***
+Total pot $1.45 | Rake $0.08 
+Board [Qs 9h 3c]
+Seat 1: HRfix_Eve folded before Flop (didn't bet)
+Seat 2: HRfix_Fin (button) folded before Flop (didn't bet)
+Seat 3: HRfix_Gil (small blind) folded before Flop
+Seat 4: HRfix_Hero (big blind) collected ($1.37)
+Seat 5: HRfix_Ivy folded before Flop (didn't bet)
+Seat 6: HRfix_Jay folded on the Flop
+"
+`;
+
+exports[`records built in code > export with a synthetic numeric id and table name 1`] = `
+"PokerStars Hand #916280775090:  Hold'em No Limit (€1.00/€2.00 EUR) - 2026/11/28 12:00:00 UTC [2026/11/28 07:00:00 ET]
+Table 'Replayer' 6-max Seat #1 is the button
+Seat 1: Hero (€200 in chips) 
+Seat 3: Villain One (€150.50 in chips) 
+Seat 4: Villain: Two (€310 in chips) 
+Villain One: posts small blind €1
+Villain: Two: posts big blind €2
+*** HOLE CARDS ***
+Dealt to Hero [Qc Qd]
+Hero: raises €4 to €6
+Villain One: calls €5
+Villain: Two: calls €4
+*** FLOP *** [Qs 8d 3c]
+Villain One: checks 
+Villain: Two: bets €12
+Hero: calls €12
+Villain One: folds 
+*** TURN *** [Qs 8d 3c] [Th]
+Villain: Two: checks 
+Hero: checks 
+*** RIVER *** [Qs 8d 3c Th] [2s]
+Villain: Two: bets €25
+Hero: raises €157 to €182 and is all-in
+Villain: Two: calls €157
+*** SHOW DOWN ***
+Hero: shows [Qc Qd] (three of a kind, Queens)
+Villain: Two: shows [Jh Js] (a pair of Jacks)
+Hero collected €403 from pot
+*** SUMMARY ***
+Total pot €406 | Rake €3 
+Board [Qs 8d 3c Th 2s]
+Seat 1: Hero (button) showed [Qc Qd] and won (€403) with three of a kind, Queens
+Seat 3: Villain One (small blind) folded on the Flop
+Seat 4: Villain: Two (big blind) showed [Jh Js] and lost with a pair of Jacks
+"
+`;
+
+exports[`records built in code > round-trip through export 1`] = `
+"PokerStars Hand #245678901234: Tournament #3456789012, $3.00+$0.30 USD Hold'em No Limit - Level IV (100/200) - 2026/07/04 23:59:30 UTC [2026/07/04 19:59:30 ET]
+Table '3456789012 1' 9-max Seat #8 is the button
+Seat 2: short (1000 in chips)
+Seat 5: Hero (4000 in chips)
+Seat 7: middle (2525 in chips)
+Seat 8: folder (9000 in chips)
+short: posts the ante 25
+Hero: posts the ante 25
+middle: posts the ante 25
+folder: posts the ante 25
+short: posts small blind 100
+Hero: posts big blind 200
+*** HOLE CARDS ***
+Dealt to Hero [Ac Kc]
+middle: raises 2300 to 2500 and is all-in
+folder: folds
+short: calls 875 and is all-in
+Hero: calls 2300
+*** FLOP *** [2c 7s Jd]
+*** TURN *** [2c 7s Jd] [5h]
+*** RIVER *** [2c 7s Jd 5h] [Kd]
+*** SHOW DOWN ***
+middle: shows [Th Td] (a pair of Tens)
+short: shows [5c 5d] (three of a kind, Fives)
+Hero: shows [Ac Kc] (a pair of Kings)
+Hero collected 3050 from side pot
+short collected 3025 from main pot
+*** SUMMARY ***
+Total pot 6075 Main pot 3025. Side pot 3050. | Rake 0
+Board [2c 7s Jd 5h Kd]
+Seat 2: short (small blind) showed [5c 5d] and won (3025) with three of a kind, Fives
+Seat 5: Hero (big blind) showed [Ac Kc] and won (3050) with a pair of Kings
+Seat 7: middle showed [Th Td] and lost with a pair of Tens
+Seat 8: folder (button) folded before Flop (didn't bet)
+"
+`;
