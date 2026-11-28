@@ -137,15 +137,212 @@ describe("rules", () => {
 			"actions.2",
 			"Extra post on forced blind or straddle seat",
 		],
+		// A small blind straddle is allowed (#42), but the post is what it adds
+		// to the blind: 4 on top of the 1 makes 5, not the straddle of 4.
 		[
-			"small blind straddle",
+			"small blind straddle that adds the whole straddle to the blind",
 			{
 				...hand(),
 				straddle: 4,
 				actions: [...hand().actions, post(2, "straddle", 4)],
 			},
 			"actions.2",
+			"Incorrect forced post amount",
+		],
+		[
+			"heads-up straddle",
+			{
+				...hand([100, 100], [post(1, "sb", 1), post(2, "bb", 2)]),
+				straddle: 4,
+				actions: [post(1, "sb", 1), post(2, "bb", 2), post(1, "straddle", 3)],
+			},
+			"actions.2",
 			"Incorrect straddle position",
+		],
+		[
+			"straddle with no big blind",
+			{
+				...hand([100, 100, 100], [post(2, "sb", 1), post(3, "straddle", 4)]),
+				straddle: 4,
+			},
+			"actions.1",
+			"Incorrect straddle position",
+		],
+		[
+			"straddle when the record has no straddle",
+			hand([100, 100, 100], [...hand().actions, post(1, "straddle", 4)]),
+			"actions.2",
+			"Incorrect forced post amount",
+		],
+		[
+			"re-straddle that is not twice the bet",
+			{
+				...hand([100, 100, 100, 100]),
+				straddle: 4,
+				actions: [
+					...hand().actions,
+					post(4, "straddle", 4),
+					post(1, "straddle", 6),
+				],
+			},
+			"actions.3",
+			"Incorrect forced post amount",
+		],
+		[
+			"short first straddle that is not all in",
+			{
+				...hand([100, 100, 100, 100]),
+				straddle: 4,
+				actions: [...hand().actions, post(4, "straddle", 3)],
+			},
+			"actions.2",
+			"Incorrect forced post amount",
+		],
+		[
+			"first straddle above the record's straddle, even all in",
+			{
+				...hand([100, 100, 100, 6]),
+				straddle: 4,
+				actions: [...hand().actions, post(4, "straddle", 6)],
+			},
+			"actions.2",
+			"Incorrect forced post amount",
+		],
+		// A later straddle all in for no more than the bet to call is a call,
+		// not a straddle: it can't raise the bet to call or move the action.
+		[
+			"later straddle all in for less than the bet to call",
+			{
+				...hand([100, 100, 100, 1, 100]),
+				straddle: 4,
+				actions: [
+					...hand().actions,
+					post(5, "straddle", 4),
+					post(4, "straddle", 1),
+				],
+			},
+			"actions.3",
+			"Incorrect forced post amount",
+		],
+		[
+			"later straddle all in for exactly the bet to call",
+			{
+				...hand([100, 100, 100, 4, 100]),
+				straddle: 4,
+				actions: [
+					...hand().actions,
+					post(5, "straddle", 4),
+					post(4, "straddle", 4),
+				],
+			},
+			"actions.3",
+			"Incorrect forced post amount",
+		],
+		[
+			"big blind re-straddle all in for no more than the bet to call",
+			{
+				...hand([100, 100, 4, 100]),
+				straddle: 4,
+				actions: [
+					...hand().actions,
+					post(4, "straddle", 4),
+					post(3, "straddle", 2),
+				],
+			},
+			"actions.3",
+			"Incorrect forced post amount",
+		],
+		[
+			"later straddle of the full level from a seat that doesn't have it",
+			{
+				...hand([100, 100, 100, 100, 5]),
+				straddle: 4,
+				actions: [
+					...hand().actions,
+					post(4, "straddle", 4),
+					post(5, "straddle", 8),
+				],
+			},
+			"actions.3",
+			"Incorrect forced post amount",
+		],
+		// A first straddle from a seat other than the one after the big blind
+		// that leaves the seat's bet no higher than the big blind doesn't
+		// raise: it is a short call made out of turn, and read as a straddle
+		// it leaves chips in a pot nobody can win.
+		[
+			"button first straddle all in below the small blind",
+			{
+				...hand([1, 100, 100, 100]),
+				sb: 2,
+				bb: 4,
+				straddle: 8,
+				actions: [
+					post(2, "sb", 2),
+					post(3, "bb", 4),
+					post(1, "straddle", 1),
+					act(2, "fold"),
+					act(3, "fold"),
+					act(4, "fold"),
+				],
+			},
+			"actions.2",
+			"Incorrect forced post amount",
+		],
+		[
+			"button first straddle all in for exactly the big blind",
+			{
+				...hand([2, 100, 100, 100]),
+				straddle: 4,
+				actions: [...hand().actions, post(1, "straddle", 2)],
+			},
+			"actions.2",
+			"Incorrect forced post amount",
+		],
+		[
+			"small blind first straddle all in below an extra big blind",
+			{
+				...hand([100, 3, 100, 100]),
+				sb: 2,
+				bb: 4,
+				straddle: 8,
+				actions: [
+					post(2, "sb", 2),
+					post(3, "bb", 4),
+					post(4, "extraBb", 4),
+					post(2, "straddle", 1),
+					act(3, "fold"),
+					act(4, "fold"),
+					act(1, "fold"),
+				],
+			},
+			"actions.3",
+			"Incorrect forced post amount",
+		],
+		[
+			"small blind first straddle all in for exactly the big blind",
+			{
+				...hand([100, 2, 100, 100]),
+				straddle: 4,
+				actions: [...hand().actions, post(2, "straddle", 1)],
+			},
+			"actions.2",
+			"Incorrect forced post amount",
+		],
+		[
+			"second straddler who also posted an extra blind",
+			{
+				...hand([100, 100, 100, 100, 100]),
+				straddle: 4,
+				actions: [
+					...hand().actions,
+					post(4, "straddle", 4),
+					post(5, "extraBb", 2),
+					post(5, "straddle", 6),
+				],
+			},
+			"actions.3",
+			"Extra post on forced blind or straddle seat",
 		],
 		[
 			"two small blinds",
@@ -321,6 +518,210 @@ describe("rules", () => {
 		});
 		expect(s.toAct).toBe(2);
 		expect(legalActions(s)).toContainEqual({ type: "raise", min: 8, max: 100 });
+	});
+	// GGPoker deals straddles from any seat and lets players re-straddle (#42).
+	describe("straddles from any seat", () => {
+		const six = hand([100, 100, 100, 100, 100, 100]);
+		const straddled = (...posts: Action[]): HandRecord => ({
+			...six,
+			straddle: 4,
+			actions: [...six.actions, ...posts],
+		});
+		it.each([
+			["the button", 1, 2],
+			["the small blind", 2, 3],
+			["the big blind", 3, 4],
+			["the cutoff", 6, 1],
+		])(
+			"from %s, the next seat acts first and the straddler last",
+			(_, seat, first) => {
+				const owed = seat === 2 ? 3 : seat === 3 ? 2 : 4;
+				const s = last(straddled(post(seat, "straddle", owed)));
+				expect(s.toAct).toBe(first);
+				expect(s.currentBet).toBe(4);
+				expect(legalActions(s)).toContainEqual({
+					type: "raise",
+					min: 8,
+					max: 100,
+				});
+				const order = [first];
+				let h = straddled(post(seat, "straddle", owed));
+				for (let i = 0; i < 5; i++) {
+					h = { ...h, actions: [...h.actions, act(order[i], "fold")] };
+					const next = last(h).toAct;
+					if (next !== null) order.push(next);
+				}
+				// Every other seat acts once, clockwise, before the straddler, and
+				// when they all fold the straddler takes the pot.
+				const clockwiseFromFirst = [1, 2, 3, 4, 5, 6]
+					.map((n) => ((first - 1 + n - 1) % 6) + 1)
+					.filter((n) => n !== seat);
+				expect(order).toEqual(clockwiseFromFirst);
+				expect(last(h).toAct).toBeNull();
+				expect(last(h).pots).toMatchObject([{ eligible: [seat] }]);
+			},
+		);
+		it("re-straddles double the bet, and a seat may straddle again", () => {
+			// Button 4, big blind to 8 on top of its 2, button to 16.
+			const s = last(
+				straddled(
+					post(1, "straddle", 4),
+					post(3, "straddle", 6),
+					post(1, "straddle", 12),
+				),
+			);
+			expect(s.toAct).toBe(2);
+			expect(s.currentBet).toBe(16);
+			expect(legalActions(s)).toContainEqual({
+				type: "raise",
+				min: 32,
+				max: 100,
+			});
+			expect(s.players.find((p) => p.seat === 3)?.bet).toBe(8);
+			expect(s.pots).toEqual([{ amount: 25, eligible: [1, 2, 3, 4, 5, 6] }]);
+		});
+		it("with two straddlers, action starts after the last and ends on it", () => {
+			// The seat after the big blind straddles to 4, the button to 8.
+			const h = straddled(post(4, "straddle", 4), post(1, "straddle", 8));
+			let s = last(h);
+			expect(s.currentBet).toBe(8);
+			expect(s.toAct).toBe(2);
+			expect(legalActions(s)).toContainEqual({ type: "call", min: 7, max: 7 });
+			// Everyone calls in turn; the first straddler acts in turn, owing 4.
+			const calls: Action[] = [];
+			for (const [seat, owed] of [
+				[2, 7],
+				[3, 6],
+				[4, 4],
+				[5, 8],
+				[6, 8],
+			]) {
+				s = last({ ...h, actions: [...h.actions, ...calls] });
+				expect(s.toAct).toBe(seat);
+				expect(legalActions(s)).toContainEqual({
+					type: "call",
+					min: owed,
+					max: owed,
+				});
+				calls.push(act(seat, "call", owed));
+			}
+			// The last straddler acts last, with the option to check or raise.
+			s = last({ ...h, actions: [...h.actions, ...calls] });
+			expect(s.toAct).toBe(1);
+			expect(legalActions(s)).toEqual([
+				{ type: "check" },
+				{ type: "fold" },
+				{ type: "raise", min: 16, max: 100 },
+			]);
+			const done = last({
+				...h,
+				actions: [...h.actions, ...calls, act(1, "check")],
+			});
+			expect(done.toAct).toBeNull();
+			expect(done.pots).toEqual([{ amount: 48, eligible: [1, 2, 3, 4, 5, 6] }]);
+		});
+		it("with two straddlers, a raise in turn sends the action back round", () => {
+			// The small blind and the cutoff straddle; the button raises in turn.
+			const h = straddled(post(2, "straddle", 3), post(6, "straddle", 8));
+			expect(last(h).toAct).toBe(1);
+			const raised = last({
+				...h,
+				actions: [...h.actions, act(1, "raise", 16)],
+			});
+			expect(raised.toAct).toBe(2);
+			expect(legalActions(raised)).toContainEqual({
+				type: "call",
+				min: 12,
+				max: 12,
+			});
+		});
+		it("a re-straddle all in for less than its level keeps the level as the bet", () => {
+			// Seat 5 goes all in for 6 where the re-straddle is to 8: the bet to
+			// call is still 8, as for a short big blind, and the next seat acts.
+			const s = last({
+				...straddled(post(4, "straddle", 4), post(5, "straddle", 6)),
+				seats: six.seats.map((p) => (p.seat === 5 ? { ...p, stack: 6 } : p)),
+			});
+			expect(s.players.find((p) => p.seat === 5)).toMatchObject({
+				bet: 6,
+				allIn: true,
+			});
+			expect(s.currentBet).toBe(8);
+			expect(s.toAct).toBe(6);
+			expect(legalActions(s)).toContainEqual({ type: "call", min: 8, max: 8 });
+		});
+		it("a straddle may put the seat all in for more than the next level", () => {
+			const h = {
+				...straddled(post(4, "straddle", 4), post(5, "straddle", 30)),
+				seats: six.seats.map((p) => (p.seat === 5 ? { ...p, stack: 30 } : p)),
+			};
+			const s = last(h);
+			expect(s.toAct).toBe(6);
+			expect(s.currentBet).toBe(30);
+			// The big blind calls, the rest fold: the straddler's 30 is matched.
+			const done = last({
+				...h,
+				actions: [
+					...h.actions,
+					act(6, "fold"),
+					act(1, "fold"),
+					act(2, "fold"),
+					act(3, "call", 28),
+					act(4, "fold"),
+				],
+				board: { flop: ["Ac", "Kd", "2h"], turn: "3s", river: "9d" },
+			});
+			expect(done.pots).toEqual([{ amount: 65, eligible: [3, 5] }]);
+			expect(
+				awardPots(done, { rank: (seat) => (seat === 5 ? 1 : 0) }),
+			).toMatchObject({ 3: 0, 5: 65 });
+		});
+		it("a first straddle all in for more than the big blind is a straddle from any seat", () => {
+			// The button has 3 where the straddle is 4: it raises the big blind
+			// of 2, so it is a short straddle, and the bet to call is the
+			// straddle, as for a short big blind.
+			const s = last({
+				...straddled(post(1, "straddle", 3)),
+				seats: six.seats.map((p) => (p.seat === 1 ? { ...p, stack: 3 } : p)),
+			});
+			expect(s.currentBet).toBe(4);
+			expect(s.toAct).toBe(2);
+		});
+		it.each([
+			["small blind", 2, 2],
+			["big blind", 3, 1],
+		])(
+			"a %s straddle all in counts the blind in the seat's bet",
+			(_, seat, adds) => {
+				// The post adds no more than the big blind of 2, but the seat's bet
+				// of 3 is above it, so it is a short straddle.
+				const s = last({
+					...straddled(post(seat, "straddle", adds)),
+					seats: six.seats.map((p) =>
+						p.seat === seat ? { ...p, stack: 3 } : p,
+					),
+				});
+				expect(s.players.find((p) => p.seat === seat)).toMatchObject({
+					bet: 3,
+					allIn: true,
+				});
+				expect(s.currentBet).toBe(4);
+				expect(s.toAct).toBe(seat + 1);
+			},
+		);
+		it("the seat after the big blind may still straddle all in below it, as on main", () => {
+			// main accepts a short straddle from this seat however short; whether
+			// that should stay is #47's question, so this PR leaves it as it is.
+			const s = last({
+				...straddled(post(4, "straddle", 1)),
+				seats: six.seats.map((p) => (p.seat === 4 ? { ...p, stack: 1 } : p)),
+			});
+			expect(s.players.find((p) => p.seat === 4)).toMatchObject({
+				bet: 1,
+				allIn: true,
+			});
+			expect(s.toAct).toBe(5);
+		});
 	});
 	it("heads up button posts small blind and acts first preflop, last postflop", () => {
 		const h = hand([100, 100], [post(1, "sb", 1), post(2, "bb", 2)]);
