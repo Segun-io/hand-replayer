@@ -330,6 +330,54 @@ Seat 8: 99cc00dd (button) folded before Flop
 "
 `;
 
+exports[`exportGGPoker > snapshots the export of restraddle.txt 1`] = `
+"Poker Hand #HD9990000110: Hold'em No Limit ($0.02/$0.05) - 2026/11/28 10:15:00
+Table 'NLHReplayer3' 6-max Seat #6 is the button
+Seat 1: 1a0b9c8d ($3.2 in chips)
+Seat 2: 7e6f5a4b ($5.3 in chips)
+Seat 3: Hero ($6.05 in chips)
+Seat 4: 3c2d1e0f ($5 in chips)
+Seat 5: 9a8b7c6d ($4.7 in chips)
+Seat 6: 5e4f3a2b ($2.9 in chips)
+1a0b9c8d: posts small blind $0.02
+7e6f5a4b: posts big blind $0.05
+5e4f3a2b: straddle $0.1
+7e6f5a4b: straddle $0.2
+5e4f3a2b: straddle $0.4
+*** HOLE CARDS ***
+Dealt to 1a0b9c8d 
+Dealt to 7e6f5a4b 
+Dealt to Hero [Ad Ac]
+Dealt to 3c2d1e0f 
+Dealt to 9a8b7c6d 
+Dealt to 5e4f3a2b 
+1a0b9c8d: folds
+7e6f5a4b: calls $0.2
+Hero: raises $0.8 to $1.2
+3c2d1e0f: folds
+9a8b7c6d: folds
+5e4f3a2b: raises $1.7 to $2.9 and is all-in
+7e6f5a4b: folds
+Hero: calls $1.7
+Hero: shows [Ad Ac]
+5e4f3a2b: shows [Qh Qs]
+*** FLOP *** [6c Jd 2s]
+*** TURN *** [6c Jd 2s] [Th]
+*** RIVER *** [6c Jd 2s Th] [4h]
+*** SHOWDOWN ***
+Hero collected $5.92 from pot
+*** SUMMARY ***
+Total pot $6.22 | Rake $0.25 | Jackpot $0.05 | Bingo $0 | Fortune $0 | Tax $0
+Board [6c Jd 2s Th 4h]
+Seat 1: 1a0b9c8d (small blind) folded before Flop
+Seat 2: 7e6f5a4b (big blind) folded before Flop
+Seat 3: Hero showed [Ad Ac] and won ($5.92) with Pair of Aces
+Seat 4: 3c2d1e0f folded before Flop (didn't bet)
+Seat 5: 9a8b7c6d folded before Flop (didn't bet)
+Seat 6: 5e4f3a2b (button) showed [Qh Qs] and lost with Pair of Queens
+"
+`;
+
 exports[`exportGGPoker > snapshots the export of run_it_twice.txt 1`] = `
 "Poker Hand #HD9990000101: Hold'em No Limit ($0.05/$0.1) - 2026/11/20 18:02:11
 Table 'NLHReplayer1' 6-max Seat #1 is the button
@@ -474,6 +522,151 @@ Seat 3: Hero folded on the Flop
 Seat 4: 8c9d0e1f folded before Flop (didn't bet)
 Seat 5: 2a3b4c5d won ($0.64)
 Seat 6: 6e7f8a9b (button) folded before Flop (didn't bet)
+"
+`;
+
+exports[`exportGGPoker > snapshots the export of straddle_big_blind.txt 1`] = `
+"Poker Hand #HD9990000108: Hold'em No Limit ($0.02/$0.05) - 2026/11/28 10:05:00
+Table 'NLHReplayer3' 6-max Seat #5 is the button
+Seat 1: 7a6b5c4d ($4.9 in chips)
+Seat 2: 2d3e4f5a ($5 in chips)
+Seat 3: Hero ($5.25 in chips)
+Seat 4: 6b7c8d9e ($8.1 in chips)
+Seat 5: 0f1e2d3c ($5.6 in chips)
+Seat 6: 4b5a6978 ($3.95 in chips)
+4b5a6978: posts small blind $0.02
+7a6b5c4d: posts big blind $0.05
+7a6b5c4d: straddle $0.1
+7a6b5c4d: straddle $0.2
+*** HOLE CARDS ***
+Dealt to 7a6b5c4d 
+Dealt to 2d3e4f5a 
+Dealt to Hero [Jc Ts]
+Dealt to 6b7c8d9e 
+Dealt to 0f1e2d3c 
+Dealt to 4b5a6978 
+2d3e4f5a: folds
+Hero: calls $0.2
+6b7c8d9e: folds
+0f1e2d3c: calls $0.2
+4b5a6978: calls $0.18
+7a6b5c4d: checks
+*** FLOP *** [8h 4d Kc]
+4b5a6978: checks
+7a6b5c4d: checks
+Hero: checks
+0f1e2d3c: bets $0.4
+4b5a6978: folds
+7a6b5c4d: folds
+Hero: calls $0.4
+*** TURN *** [8h 4d Kc] [Qh]
+Hero: checks
+0f1e2d3c: checks
+*** RIVER *** [8h 4d Kc Qh] [9s]
+Hero: bets $1.1
+0f1e2d3c: calls $1.1
+Hero: shows [Jc Ts] (Kings-High Straight)
+0f1e2d3c: shows [Kd 5d] (Pair of Kings)
+*** SHOWDOWN ***
+Hero collected $3.62 from pot
+*** SUMMARY ***
+Total pot $3.8 | Rake $0.18 | Jackpot $0 | Bingo $0 | Fortune $0 | Tax $0
+Board [8h 4d Kc Qh 9s]
+Seat 1: 7a6b5c4d (big blind) folded on the Flop
+Seat 2: 2d3e4f5a folded before Flop (didn't bet)
+Seat 3: Hero showed [Jc Ts] and won ($3.62) with Kings-High Straight
+Seat 4: 6b7c8d9e folded before Flop (didn't bet)
+Seat 5: 0f1e2d3c (button) showed [Kd 5d] and lost with Pair of Kings
+Seat 6: 4b5a6978 (small blind) folded on the Flop
+"
+`;
+
+exports[`exportGGPoker > snapshots the export of straddle_button.txt 1`] = `
+"Poker Hand #HD9990000107: Hold'em No Limit ($0.02/$0.05) - 2026/11/28 10:00:00
+Table 'NLHReplayer3' 6-max Seat #4 is the button
+Seat 1: 1f2e3d4c ($5 in chips)
+Seat 2: Hero ($6.1 in chips)
+Seat 3: 5b6a7988 ($4.75 in chips)
+Seat 4: 9c8d7e6f ($5.2 in chips)
+Seat 5: 0a9b8c7d ($5 in chips)
+Seat 6: 3e4f5a6b ($7.4 in chips)
+0a9b8c7d: posts small blind $0.02
+3e4f5a6b: posts big blind $0.05
+9c8d7e6f: straddle $0.1
+*** HOLE CARDS ***
+Dealt to 1f2e3d4c 
+Dealt to Hero [Ah Qd]
+Dealt to 5b6a7988 
+Dealt to 9c8d7e6f 
+Dealt to 0a9b8c7d 
+Dealt to 3e4f5a6b 
+0a9b8c7d: folds
+3e4f5a6b: folds
+1f2e3d4c: folds
+Hero: raises $0.2 to $0.3
+5b6a7988: folds
+9c8d7e6f: calls $0.2
+*** FLOP *** [Qs 7c 2h]
+Hero: bets $0.35
+9c8d7e6f: calls $0.35
+*** TURN *** [Qs 7c 2h] [9d]
+Hero: checks
+9c8d7e6f: checks
+*** RIVER *** [Qs 7c 2h 9d] [3c]
+Hero: bets $0.6
+9c8d7e6f: calls $0.6
+Hero: shows [Ah Qd] (Pair of Queens)
+9c8d7e6f: shows [Kc Qc] (Pair of Queens)
+*** SHOWDOWN ***
+Hero collected $2.45 from pot
+*** SUMMARY ***
+Total pot $2.57 | Rake $0.12 | Jackpot $0 | Bingo $0 | Fortune $0 | Tax $0
+Board [Qs 7c 2h 9d 3c]
+Seat 1: 1f2e3d4c folded before Flop (didn't bet)
+Seat 2: Hero showed [Ah Qd] and won ($2.45) with Pair of Queens
+Seat 3: 5b6a7988 folded before Flop (didn't bet)
+Seat 4: 9c8d7e6f (button) showed [Kc Qc] and lost with Pair of Queens
+Seat 5: 0a9b8c7d (small blind) folded before Flop
+Seat 6: 3e4f5a6b (big blind) folded before Flop
+"
+`;
+
+exports[`exportGGPoker > snapshots the export of straddle_cutoff.txt 1`] = `
+"Poker Hand #HD9990000109: Hold'em No Limit ($0.02/$0.05) - 2026/11/28 10:10:00
+Table 'NLHReplayer3' 6-max Seat #6 is the button
+Seat 1: 8e9f0a1b ($5 in chips)
+Seat 2: 2c3d4e5f ($6.35 in chips)
+Seat 3: Hero ($5 in chips)
+Seat 4: 6a7b8c9d ($4.4 in chips)
+Seat 5: 0e1f2a3b ($5.15 in chips)
+Seat 6: 4c5d6e7f ($9.8 in chips)
+8e9f0a1b: posts small blind $0.02
+2c3d4e5f: posts big blind $0.05
+0e1f2a3b: straddle $0.1
+*** HOLE CARDS ***
+Dealt to 8e9f0a1b 
+Dealt to 2c3d4e5f 
+Dealt to Hero [Ks Kd]
+Dealt to 6a7b8c9d 
+Dealt to 0e1f2a3b 
+Dealt to 4c5d6e7f 
+4c5d6e7f: folds
+8e9f0a1b: folds
+2c3d4e5f: folds
+Hero: raises $0.25 to $0.35
+6a7b8c9d: folds
+0e1f2a3b: folds
+Uncalled bet ($0.25) returned to Hero
+*** SHOWDOWN ***
+Hero collected $0.26 from pot
+*** SUMMARY ***
+Total pot $0.27 | Rake $0.01 | Jackpot $0 | Bingo $0 | Fortune $0 | Tax $0
+Seat 1: 8e9f0a1b (small blind) folded before Flop
+Seat 2: 2c3d4e5f (big blind) folded before Flop
+Seat 3: Hero collected ($0.26)
+Seat 4: 6a7b8c9d folded before Flop (didn't bet)
+Seat 5: 0e1f2a3b folded before Flop
+Seat 6: 4c5d6e7f (button) folded before Flop (didn't bet)
 "
 `;
 

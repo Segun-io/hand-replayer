@@ -13,13 +13,17 @@ import psDeadBlind from "../pokerstars/fixtures/dead_blind_sitting_out.txt?raw";
 import psReal2009 from "../pokerstars/fixtures/real_2009_mtt_three_allins.txt?raw";
 import psSidePots from "../pokerstars/fixtures/side_pots_3way_allin.txt?raw";
 import psSplitPot from "../pokerstars/fixtures/split_pot.txt?raw";
-import { replay, validate } from "../rules";
+import { awardPots, replay, validate } from "../rules";
 import evCashout from "./fixtures/ev_cashout.txt?raw";
 import bbAnte from "./fixtures/mtt_bb_ante.txt?raw";
 import multiway from "./fixtures/multiway_allin.txt?raw";
+import restraddle from "./fixtures/restraddle.txt?raw";
 import runItTwice from "./fixtures/run_it_twice.txt?raw";
 import sidePotRake from "./fixtures/side_pot_rake.txt?raw";
 import straddle from "./fixtures/straddle.txt?raw";
+import straddleBigBlind from "./fixtures/straddle_big_blind.txt?raw";
+import straddleButton from "./fixtures/straddle_button.txt?raw";
+import straddleCutoff from "./fixtures/straddle_cutoff.txt?raw";
 import { describeHand, formatAmount, parseAmount } from "./format";
 import { exportGGPoker, parseGGPoker } from "./index";
 
@@ -32,6 +36,13 @@ const fixtures = {
 	"mtt_bb_ante.txt": bbAnte,
 	"multiway_allin.txt": multiway,
 	"straddle.txt": straddle,
+	// Straddles from other seats (#42). Written by hand in the layout of real
+	// GGPoker hands (XerOssa/poker `hh/`), whose licence doesn't allow
+	// committing them; none is a real hand.
+	"straddle_button.txt": straddleButton,
+	"straddle_big_blind.txt": straddleBigBlind,
+	"straddle_cutoff.txt": straddleCutoff,
+	"restraddle.txt": restraddle,
 	"side_pot_rake.txt": sidePotRake,
 };
 
@@ -218,6 +229,63 @@ describe("parseGGPoker", () => {
 			kind: "straddle",
 			amount: 10,
 		});
+	});
+
+	// Who is first to act before the flop, the straddle posts as chips added,
+	// and what each seat collects, as the text states it.
+	it.each([
+		// From the button: the small blind acts first, the button last.
+		["straddle_button.txt", straddleButton, [[4, 10]], 5, { 2: 245 }],
+		// From the big blind, raised twice: each line is the seat's whole bet.
+		[
+			"straddle_big_blind.txt",
+			straddleBigBlind,
+			[
+				[1, 5],
+				[1, 10],
+			],
+			2,
+			{ 3: 362 },
+		],
+		// From the cutoff: the button acts first.
+		["straddle_cutoff.txt", straddleCutoff, [[5, 10]], 6, { 3: 26 }],
+		// Button, big blind on top of its blind, then the button again.
+		[
+			"restraddle.txt",
+			restraddle,
+			[
+				[6, 10],
+				[2, 15],
+				[6, 30],
+			],
+			1,
+			{ 3: 592 },
+		],
+	])("reads the straddles in %s", (_, text, posts, first, collected) => {
+		const hand = parseOne(text);
+		expect(hand.straddle).toBe(10);
+		expect(
+			hand.actions
+				.filter((a) => a.type === "post" && a.kind === "straddle")
+				.map((a) => [a.seat, "amount" in a ? a.amount : 0]),
+		).toEqual(posts);
+		const states = replay(hand);
+		expect(states.find((s) => s.toAct !== null)?.toAct).toBe(first);
+		const final = states.at(-1);
+		if (!final) throw new Error("no states");
+		const board = [
+			...(hand.board.flop ?? []),
+			hand.board.turn,
+			hand.board.river,
+		].filter((c): c is Card => !!c);
+		const rank = (seat: number) => {
+			const cards = hand.seats.find((p) => p.seat === seat)?.cards;
+			return cards ? evaluate([...cards, ...board]).value : -1;
+		};
+		const awards = awardPots(final, { rank, rake: hand.rake });
+		expect(
+			Object.fromEntries(Object.entries(awards).filter(([, n]) => n > 0)),
+		).toEqual(collected);
 	});
 
 	it("reads side pots from a four-way all-in", () => {
@@ -482,17 +550,96 @@ describe("what GGPoker writes that the hand record can't hold", () => {
 		]);
 	});
 
-	it("rejects a straddle from any seat but the one after the big blind", () => {
-		// GGPoker deals straddles from the button, the blinds and other seats,
-		// and re-straddles; the rules engine accepts only this one seat. See
-		// the PR for the counts in real hands.
+	it("reads a straddle from any seat, not only the one after the big blind", () => {
+		// This used to be rejected with "Incorrect straddle position" (#42).
+		// GGPoker deals straddles from the button, the blinds and other seats.
+		// Here the straddle moves from Hero to the next seat, which then acts
+		// last before the flop and first after it.
 		const text = straddle
 			.replace("Hero: straddle $0.1", "8c9d0e1f: straddle $0.1")
 			.replace("8c9d0e1f: folds\n", "")
-			.replace("Hero: calls $0.2", "Hero: folds");
+			.replace(
+				"Hero: calls $0.2\n*** FLOP *** [Jh 5s 5d]\nHero: checks\n2a3b4c5d: bets $0.25\nHero: folds",
+				"Hero: folds\n8c9d0e1f: calls $0.2\n*** FLOP *** [Jh 5s 5d]\n8c9d0e1f: checks\n2a3b4c5d: bets $0.25\n8c9d0e1f: folds",
+			)
+			.replace(
+				"Seat 3: Hero folded on the Flop",
+				"Seat 3: Hero folded before Flop (didn't bet)",
+			)
+			.replace(
+				"Seat 4: 8c9d0e1f folded before Flop (didn't bet)",
+				"Seat 4: 8c9d0e1f folded on the Flop",
+			);
+		const hand = parseOne(text);
+		expect(validate(hand)).toEqual([]);
+		expect(replay(hand).find((s) => s.toAct !== null)?.toAct).toBe(5);
+		expect(exportGGPoker(hand)).toBe(text);
+	});
+
+	it("reads a straddle that puts the seat all in for more than the next level", () => {
+		// As in real hands: the seat after the big blind straddles to $0.10
+		// and then goes all in, where a re-straddle would be $0.20.
+		const text = [
+			"Poker Hand #HD9990000111: Hold'em No Limit ($0.02/$0.05) - 2026/11/28 10:20:00",
+			"Table 'NLHReplayer3' 6-max Seat #6 is the button",
+			"Seat 1: 1b2c3d4e ($5 in chips)",
+			"Seat 2: Hero ($5.4 in chips)",
+			"Seat 3: 5f6a7b8c ($1.01 in chips)",
+			"Seat 6: 9d0e1f2a ($6 in chips)",
+			"1b2c3d4e: posts small blind $0.02",
+			"Hero: posts big blind $0.05",
+			"5f6a7b8c: straddle $0.1",
+			"5f6a7b8c: straddle $1.01 and is all-in",
+			"*** HOLE CARDS ***",
+			"Dealt to 1b2c3d4e ",
+			"Dealt to Hero [Ah Kh]",
+			"Dealt to 5f6a7b8c ",
+			"Dealt to 9d0e1f2a ",
+			"9d0e1f2a: folds",
+			"1b2c3d4e: folds",
+			"Hero: calls $0.96",
+			"Hero: shows [Ah Kh]",
+			"5f6a7b8c: shows [7c 7d]",
+			"*** FLOP *** [2s 9c Jd]",
+			"*** TURN *** [2s 9c Jd] [4h]",
+			"*** RIVER *** [2s 9c Jd 4h] [Kc]",
+			"*** SHOWDOWN ***",
+			"Hero collected $1.94 from pot",
+			"*** SUMMARY ***",
+			"Total pot $2.04 | Rake $0.1 | Jackpot $0 | Bingo $0 | Fortune $0 | Tax $0",
+			"Board [2s 9c Jd 4h Kc]",
+			"Seat 1: 1b2c3d4e (small blind) folded before Flop",
+			"Seat 2: Hero (big blind) showed [Ah Kh] and won ($1.94) with Pair of Kings",
+			"Seat 3: 5f6a7b8c showed [7c 7d] and lost with Pair of Sevens",
+			"Seat 6: 9d0e1f2a (button) folded before Flop (didn't bet)",
+		]
+			.join("\n")
+			.concat("\n");
+		const hand = parseOne(text);
+		expect(
+			hand.actions.filter((a) => a.type === "post" && a.kind === "straddle"),
+		).toMatchObject([{ amount: 10 }, { amount: 91 }]);
+		expect(exportGGPoker(hand)).toBe(text);
+	});
+
+	it.each([
+		[
+			"a re-straddle that is not twice the bet",
+			"7e6f5a4b: straddle $0.2",
+			"7e6f5a4b: straddle $0.3",
+			"Incorrect forced post amount (actions.3)",
+		],
+		[
+			"a straddle line that is not more than the seat's bet",
+			"7e6f5a4b: straddle $0.2",
+			"7e6f5a4b: straddle $0.05",
+			"Straddle is not more than the seat's bet",
+		],
+	])("rejects %s", (_, from, to, message) => {
+		const text = restraddle.replace(from, to);
 		expect(rejected(text)[0]).toEqual({
-			line: lineOf(text, "8c9d0e1f: straddle"),
-			message: "Incorrect straddle position (actions.2)",
+			line: lineOf(text, to),
+			message,
 		});
 	});
 });
@@ -567,6 +714,10 @@ describe("exportGGPoker", () => {
 		["mtt_bb_ante.txt", bbAnte],
 		["multiway_allin.txt", multiway],
 		["straddle.txt", straddle],
+		["straddle_button.txt", straddleButton],
+		["straddle_big_blind.txt", straddleBigBlind],
+		["straddle_cutoff.txt", straddleCutoff],
+		["restraddle.txt", restraddle],
 		["side_pot_rake.txt", sidePotRake],
 	])("reproduces %s byte for byte", (_, text) => {
 		expect(exportGGPoker(parseOne(text))).toBe(text);
@@ -807,7 +958,7 @@ describe("between GGPoker and PokerStars", () => {
 	it.each(
 		Object.entries(fixtures).filter(
 			// PokerStars has no run it twice or straddles.
-			([name]) => name !== "run_it_twice.txt" && name !== "straddle.txt",
+			([name]) => name !== "run_it_twice.txt" && !name.includes("straddle"),
 		),
 	)(
 		"a GGPoker hand exported as PokerStars text parses back equal: %s",

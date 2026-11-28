@@ -391,9 +391,29 @@ function parseHand(
 							: post[1] === "missed blind"
 								? "dead"
 								: "straddle";
-			if (kind === "straddle")
-				// A short straddle is all in for less than the nominal 2 big blinds.
-				straddle = Math.max(n, 2 * (bb ?? 0));
+			if (kind === "straddle") {
+				// A straddle line gives the seat's whole bet so far, so a seat that
+				// straddles on top of its blind, or again, adds the difference.
+				// The record's straddle is the first one; a short straddle is all
+				// in for less than the nominal 2 big blinds.
+				straddle ??= Math.max(n, 2 * (bb ?? 0));
+				const bet = actions.reduce(
+					(sum, a) =>
+						a.type === "post" &&
+						a.seat === seat &&
+						a.kind !== "ante" &&
+						a.kind !== "dead"
+							? sum + a.amount
+							: sum,
+					0,
+				);
+				if (n <= bet) {
+					fail(i, "Straddle is not more than the seat's bet");
+					continue;
+				}
+				push({ seat, street, type: "post", kind, amount: n - bet });
+				continue;
+			}
 			push({ seat, street, type: "post", kind, amount: n });
 			continue;
 		}

@@ -1,0 +1,44 @@
+Poker Hand #HD9990000110: Hold'em No Limit ($0.02/$0.05) - 2026/11/28 10:15:00
+Table 'NLHReplayer3' 6-max Seat #6 is the button
+Seat 1: 1a0b9c8d ($3.2 in chips)
+Seat 2: 7e6f5a4b ($5.3 in chips)
+Seat 3: Hero ($6.05 in chips)
+Seat 4: 3c2d1e0f ($5 in chips)
+Seat 5: 9a8b7c6d ($4.7 in chips)
+Seat 6: 5e4f3a2b ($2.9 in chips)
+1a0b9c8d: posts small blind $0.02
+7e6f5a4b: posts big blind $0.05
+5e4f3a2b: straddle $0.1
+7e6f5a4b: straddle $0.2
+5e4f3a2b: straddle $0.4
+*** HOLE CARDS ***
+Dealt to 1a0b9c8d 
+Dealt to 7e6f5a4b 
+Dealt to Hero [Ad Ac]
+Dealt to 3c2d1e0f 
+Dealt to 9a8b7c6d 
+Dealt to 5e4f3a2b 
+1a0b9c8d: folds
+7e6f5a4b: calls $0.2
+Hero: raises $0.8 to $1.2
+3c2d1e0f: folds
+9a8b7c6d: folds
+5e4f3a2b: raises $1.7 to $2.9 and is all-in
+7e6f5a4b: folds
+Hero: calls $1.7
+Hero: shows [Ad Ac]
+5e4f3a2b: shows [Qh Qs]
+*** FLOP *** [6c Jd 2s]
+*** TURN *** [6c Jd 2s] [Th]
+*** RIVER *** [6c Jd 2s Th] [4h]
+*** SHOWDOWN ***
+Hero collected $5.92 from pot
+*** SUMMARY ***
+Total pot $6.22 | Rake $0.25 | Jackpot $0.05 | Bingo $0 | Fortune $0 | Tax $0
+Board [6c Jd 2s Th 4h]
+Seat 1: 1a0b9c8d (small blind) folded before Flop
+Seat 2: 7e6f5a4b (big blind) folded before Flop
+Seat 3: Hero showed [Ad Ac] and won ($5.92) with Pair of Aces
+Seat 4: 3c2d1e0f folded before Flop (didn't bet)
+Seat 5: 9a8b7c6d folded before Flop (didn't bet)
+Seat 6: 5e4f3a2b (button) showed [Qh Qs] and lost with Pair of Queens
