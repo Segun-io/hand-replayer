@@ -82,7 +82,7 @@ GTO Wizard took these made-up values without an error:
 | Table name | `Replayer II` | `9990000002 14` | `7` |
 | Player names | `HRspike_…` | `HRspike_…` and `Hero` | 8-character hex and `Hero` |
 
-Trailing spaces don't matter for PokerStars text. The cash file has them on 14 lines, the MTT file has none, and both imported.
+Trailing spaces were not isolated by this test. The PokerStars cash file has them on 14 lines and was uploaded only with them; the PokerStars MTT file has none and was uploaded only without them; the GGPoker file has them on 7 lines and was uploaded only with them. Each imported as written, which doesn't show whether any of them would import the other way.
 
 ### Not shown by this test
 
@@ -104,12 +104,12 @@ To settle it, a person opens each of the three hands in GTO Wizard and reports w
 ## Recommendation
 
 1. **Build the exporters as planned, with PokerStars text as the default.** GTO Wizard does not reject generated hands for their ids, table names, tournament ids or player names, which was the risk this spike was for.
-2. **Treat these three files as the format to reproduce.** They are the only texts known to import. For these three hands the PokerStars and GGPoker exporters should write the same text line for line, apart from trailing spaces.
+2. **Treat these three files as the format to reproduce.** They are the only texts known to import. For these three hands the PokerStars and GGPoker exporters should write the same text line for line, trailing spaces included, since dropping them is untested.
 3. **Write the GGPoker level as `Level12(600/1,200)`, without the ante.** The parser should still read the form with the ante inside, since the synthetic sample uses it.
 4. **Write a PokerStars big blind ante as one `posts the ante` line from the big blind, before the blinds.** It imports and the result is right. It stays unproven that GTO Wizard treats it as an ante.
 5. **Don't build a list of required header fields from this spike.** It found none.
 6. **Keep the check in the spec's "Only a person can do" list.** A person still uploads real exporter output and confirms that it imports and analyses. That upload also answers the open question.
 
-One thing for the export warnings in issue #14: it says an all-ante structure "doesn't parse" on GTO Wizard. The GGPoker file here has an ante from every player and it imported, with the hero's ante counted. Whether such a hand analyses is part of the open question.
+One thing for the export warnings in issue #14: it says an all-ante structure "doesn't parse" on GTO Wizard. This README reads "all-ante" as an ante from every player. Under that reading the claim doesn't hold for import: the GGPoker file here has an ante from every player and it imported, with the hero's ante counted. If #14 means a game with antes and no blinds, this test says nothing about it. Whether a hand with an ante from every player analyses is part of the open question.
 
 GTO Wizard can change its importer at any time. This result is for 2026-11-28.
