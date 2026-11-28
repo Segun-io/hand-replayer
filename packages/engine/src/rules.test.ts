@@ -90,11 +90,15 @@ describe("rules", () => {
 		).toBe(true);
 	});
 	it("R3: dead button and recorded big blind without small blind", () => {
-		const h = hand([100, 100, 100, 100], [post(4, "bb", 2)]);
+		// Button seat 2 and the small blind seat 3 are both empty.
+		const h = hand([100, 100, 100, 100, 100], [post(4, "bb", 2)]);
 		expect(
-			last({ ...h, buttonSeat: 2, seats: h.seats.filter((p) => p.seat !== 2) })
-				.toAct,
-		).toBe(1);
+			last({
+				...h,
+				buttonSeat: 2,
+				seats: h.seats.filter((p) => p.seat !== 2 && p.seat !== 3),
+			}).toAct,
+		).toBe(5);
 	});
 	it.each([
 		[
@@ -150,6 +154,40 @@ describe("rules", () => {
 			"Incorrect forced post",
 		],
 		[
+			"dead small blind with a deep first seat and BB on the second",
+			hand([100, 100, 100], [post(3, "bb", 2)]),
+			"actions.0",
+			"Incorrect big blind position",
+		],
+		[
+			"BB on the second seat when a bb ante cannot exhaust the first",
+			{
+				...hand([100, 1, 100], [post(3, "ante", 1), post(3, "bb", 2)]),
+				ante: 1,
+				anteType: "bb" as const,
+			},
+			"actions.1",
+			"Incorrect big blind position",
+		],
+		[
+			"BB on the second seat when the first seat's each ante is partial",
+			{
+				...hand(
+					[100, 5, 100],
+					[
+						post(1, "ante", 1),
+						post(2, "ante", 1),
+						post(3, "ante", 1),
+						post(3, "bb", 2),
+					],
+				),
+				ante: 1,
+				anteType: "each" as const,
+			},
+			"actions.3",
+			"Incorrect big blind position",
+		],
+		[
 			"dead small blind skips two seats",
 			hand([100, 100, 100, 100], [post(4, "bb", 2)]),
 			"actions.0",
@@ -189,10 +227,28 @@ describe("rules", () => {
 		expect(s.toAct).toBe(1);
 		expect(s.pots).toEqual([{ amount: 3, eligible: [1, 3, 4] }]);
 	});
-	it.each([2, 3])("R7: dead small blind with BB at seat %i", (bb) => {
-		const s = last(hand([100, 100, 100], [post(bb, "bb", 2)]));
-		expect(s.toAct).toBe(bb === 2 ? 3 : 1);
+	it("R7: dead small blind with BB on the first dealt-in seat", () => {
+		const s = last(hand([100, 100, 100], [post(2, "bb", 2)]));
+		expect(s.toAct).toBe(3);
 		expect(s.pots).toEqual([{ amount: 2, eligible: [1, 2, 3] }]);
+	});
+	it("R9: BB on the second seat when an each ante put the first seat all in", () => {
+		const s = last({
+			...hand(
+				[100, 1, 100],
+				[
+					post(1, "ante", 1),
+					post(2, "ante", 1),
+					post(3, "ante", 1),
+					post(3, "bb", 2),
+				],
+			),
+			ante: 1,
+			anteType: "each",
+		});
+		expect(s.players[1]).toMatchObject({ stack: 0, allIn: true });
+		expect(s.toAct).toBe(1);
+		expect(s.pots.reduce((n, p) => n + p.amount, 0)).toBe(5);
 	});
 	it("R8: a short dead post is capped by remaining stack", () => {
 		const s = last({

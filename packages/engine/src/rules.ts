@@ -120,9 +120,10 @@ function run(record: HandRecord): State[] {
 	);
 	// Clockwise from the button (even an empty one), the first two dealt-in
 	// seats are SB and BB; heads-up the button is SB and the other seat BB.
-	// Without an SB post, the BB may be first or second clockwise (dead SB),
-	// but heads-up still uses the non-button BB. Only the next dealt-in seat
-	// after the BB may straddle, and never a blind seat. Extra live/dead
+	// Without an SB post (dead SB), the BB is the first dealt-in seat, or the
+	// second only when an "each" ante took the first seat's whole stack so it
+	// could not post. Heads-up still uses the non-button BB. Only the next
+	// dealt-in seat after the BB may straddle, and never a blind seat. Extra live/dead
 	// posts belong to other seats, not to a blind or straddle poster.
 	const sbPost = posts.find((a) => a.kind === "sb");
 	const headsUp = players.length === 2;
@@ -135,6 +136,14 @@ function run(record: HandRecord): State[] {
 			a.amount === record.seats.find((p) => p.seat === inferredBb)?.stack,
 	);
 	const bb = bbPost?.seat ?? (exhaustedBb ? inferredBb : undefined);
+	const exhaustedSb =
+		record.anteType === "each" &&
+		posts.some(
+			(a) =>
+				a.kind === "ante" &&
+				a.seat === seats[0] &&
+				a.amount === record.seats.find((p) => p.seat === seats[0])?.stack,
+		);
 	const seenPosts = new Set<string>();
 	const blindSeats = new Set([sbPost?.seat, bb, straddlePost?.seat]);
 	const s: State = {
@@ -267,8 +276,9 @@ function run(record: HandRecord): State[] {
 				fail(i, "Incorrect small blind position");
 			if (
 				a === bbPost &&
-				a.seat !== inferredBb &&
-				(headsUp || sbPost || a.seat !== seats[0])
+				(headsUp || sbPost
+					? a.seat !== inferredBb
+					: a.seat !== (exhaustedSb ? inferredBb : seats[0]))
 			)
 				fail(i, "Incorrect big blind position");
 			if (
