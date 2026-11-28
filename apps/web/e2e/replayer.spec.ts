@@ -4,6 +4,8 @@ import {
 	formatAmount,
 	formatRatio,
 	type HandRecord,
+	type ParseResult,
+	parseGGPoker,
 	parsePokerStars,
 	replay,
 	stats,
@@ -17,20 +19,30 @@ const read = (path: string) =>
 /** A nine-handed tournament hand: all in before the flop, two hands shown. */
 const mttText = read("docs/research/samples/pokerstars_mtt.txt");
 const cashText = read("docs/research/samples/pokerstars_cash.txt");
+/** A four-handed GGPoker cash hand that goes to a showdown on the river. */
 const ggText = read("docs/research/samples/ggpoker_cash.txt");
+/** A GGPoker hand run twice, with a different winner on each board. */
+const runTwiceText = read(
+	"packages/engine/src/ggpoker/fixtures/run_it_twice.txt",
+);
 /** Three players all in before the flop, every hand shown; a fourth folds unseen. */
 const threeWayText = read(
 	"packages/engine/src/pokerstars/fixtures/side_pots_3way_allin.txt",
 );
 
-const only = (text: string): HandRecord => {
-	const { hands, errors } = parsePokerStars(text);
+const only = (
+	text: string,
+	parse: (text: string) => ParseResult = parsePokerStars,
+): HandRecord => {
+	const { hands, errors } = parse(text);
 	expect(errors).toEqual([]);
 	expect(hands).toHaveLength(1);
 	return hands[0];
 };
 const mtt = only(mttText);
 only(threeWayText);
+const gg = only(ggText, parseGGPoker);
+only(runTwiceText, parseGGPoker);
 
 const table = (page: Page) => page.locator('canvas[data-ready="true"]');
 const stat = (page: Page, id: string) => page.locator(`[data-stat="${id}"]`);
@@ -277,13 +289,22 @@ test("the keyboard steps, plays and switches to big blinds", async ({
 	await page.keyboard.press("ArrowRight");
 	await expect(canvas).toHaveAttribute("data-step", String(Number(paused) + 1));
 
-	// In the paste box the keys type; they are not shortcuts.
-	await page.getByRole("button", { name: "New hand" }).click();
-	const box = page.getByLabel("Hand history");
-	await box.fill("");
-	await box.press("b");
-	await box.press("Space");
-	await expect(box).toHaveValue("b ");
+	// A field keeps its keys. On the speed select they are not shortcuts:
+	// neither steps the hand nor switches to big blinds, so the next arrow
+	// key, pressed outside the field, is one step on from before and not two.
+	const before = Number(paused) + 1;
+	const speed = page.getByLabel("Speed");
+	await speed.focus();
+	await page.keyboard.press("ArrowRight");
+	await page.keyboard.press("b");
+	// On macOS an arrow key opens the select's list; close it.
+	await page.keyboard.press("Escape");
+	await speed.blur();
+	await page.keyboard.press("ArrowRight");
+	await expect(canvas).toHaveAttribute("data-step", String(before + 1));
+	await expect(canvas).toHaveAttribute("data-settled", "true");
+	await expect(canvas).toHaveAttribute("data-step", String(before + 1));
+	await expect(page.getByRole("switch", { name: "BB" })).not.toBeChecked();
 });
 
 test.describe("on a 360px phone", () => {
@@ -437,25 +458,220 @@ test("a problem in the text is shown with its line", async ({ page }) => {
 	await expect(table(page)).toBeVisible();
 });
 
-test("GGPoker text is recognised and declined, not misread", async ({
+test("a pasted GGPoker hand replays with the engine's pot and stacks", async ({
+	page,
+}) => {
+	await replayHand(page, ggText);
+	await expect(
+		page.getByRole("heading", { name: "$0.05/$0.10 cash game" }),
+	).toBeVisible();
+	await expect(page.getByRole("banner")).toContainText(
+		"GGPoker · Hand #HD1593691261 · 4 players",
+	);
+
+	// What the engine says the table holds once the river is dealt.
+	const timeline = buildTimeline(gg, { showCards: "known" });
+	const river = timeline.frames.find(
+		(f) => f.kind === "street" && f.street === "river",
+	);
+	if (!river) throw new Error("The hand has no river");
+	const state = replay(gg)[river.state];
+	expect(state.street).toBe("river");
+	const pot = state.pots.reduce((sum, p) => sum + p.amount, 0);
+	expect(pot).toBe(230);
+
+	await streetTab(page, "River").click();
+	await expect(table(page)).toHaveAttribute("data-step", String(river.step));
+	await expect(stat(page, "pot")).toHaveText(formatAmount(pot, gg));
+	await expect(stat(page, "pot")).toHaveText("$2.30");
+	for (const player of state.players)
+		await expect(cell(page, player.seat, "stack")).toHaveText(
+			formatAmount(player.stack, gg),
+		);
+	await expect(cell(page, 1, "stack")).toHaveText("$9.19");
+	await expect(cell(page, 2, "stack")).toHaveText("$5.63");
+
+	// The last step: the winner collects the pot less the rake, as the text says.
+	await page
+		.getByRole("slider", { name: "Step" })
+		.fill(String(timeline.frames.length - 1));
+	await expect(page.getByRole("region", { name: "Action log" })).toContainText(
+		"719055e9 wins $2.19",
+	);
+	await expect(cell(page, 1, "stack")).toHaveText("$11.38");
+	// This hand has one board, so nothing is said about a second.
+	await expect(page.getByText("Run twice.")).toHaveCount(0);
+});
+
+test("a hand run twice says that only the first board is shown", async ({
+	page,
+}) => {
+	await replayHand(page, runTwiceText);
+	await expect(page.getByRole("region", { name: "Hand" })).toContainText(
+		"Run twice. The table, the log and equity follow the first board; the second is not shown yet.",
+	);
+	// Each board had its own winner, so the pot goes to both players.
+	const last = buildTimeline(only(runTwiceText, parseGGPoker)).frames.length;
+	await page.getByRole("slider", { name: "Step" }).fill(String(last - 1));
+	await expect(page.getByRole("region", { name: "Action log" })).toContainText(
+		"Hero wins $8.07 · 5e6f7a8b wins $8.08",
+	);
+});
+
+test("one paste can hold hands from both sites, and problems keep their lines", async ({
+	page,
+}) => {
+	const broken = mttText.replace("(7005 in chips)", "(70x5 in chips)");
+	const [problem] = parsePokerStars(broken).errors;
+	const mixed = `${cashText}\n\n${ggText}\n\n${broken}\n\n${runTwiceText}`;
+	// The broken hand's lines, counted in the whole paste.
+	const before = `${cashText}\n\n${ggText}\n\n`.split("\n").length - 1;
+	const line = "Seat 3: yarikkkkk (70x5 in chips)";
+	expect(mixed.split("\n")[before + problem.line - 1]).toBe(line);
+
+	await replayHand(page, mixed);
+	await expect(
+		page.getByText("Imported 3 hands. 3 problems in the text."),
+	).toBeVisible();
+	const picker = page.getByLabel("Hand 1 of 3");
+	await expect(picker.locator("option")).toHaveText([
+		/^1 · #171563428861 · Q♥︎ A♠︎$/,
+		/^2 · #HD1593691261 · 2♣︎ 2♦︎$/,
+		/^3 · #HD9990000101 · A♥︎ K♥︎$/,
+	]);
+	await expect(page.getByRole("banner")).toContainText("PokerStars · Hand #");
+	await picker.selectOption("1");
+	await expect(page.getByRole("banner")).toContainText(
+		"GGPoker · Hand #HD1593691261",
+	);
+
+	await page.getByRole("button", { name: "Review" }).click();
+	const row = page.getByRole("alert").getByRole("button").first();
+	await expect(row).toContainText(`Line ${before + problem.line}`);
+	await expect(row).toContainText(problem.message);
+	await expect(row).toContainText(line);
+});
+
+test("text from no site it knows is turned down with the sites it reads", async ({
 	page,
 }) => {
 	const box = await openPaste(page);
+	await box.fill("\njust some words");
+	await page.getByRole("button", { name: "Replay hand" }).click();
+	const row = page.getByRole("alert").getByRole("button");
+	await expect(row).toHaveCount(1);
+	await expect(row).toContainText("Line 2");
+	await expect(row).toContainText(
+		"Expected a PokerStars or GGPoker hand header",
+	);
+	await expect(table(page)).toHaveCount(0);
+});
+
+test("a long paste shows its progress, can be stopped, and gives up to 2,000 hands", async ({
+	page,
+	context,
+}) => {
+	test.slow();
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	const box = await openPaste(page);
+	const samples = [ggText, cashText, mttText].map((text) => text.trim());
+	const long = Array.from({ length: 2003 }, (_, i) => samples[i % 3]).join(
+		"\n\n\n",
+	);
+	// The line the 2,001st hand starts on.
+	let starts = 0;
+	const cut = long
+		.split("\n")
+		.findIndex((l) => /^(PokerStars|Poker) Hand #/.test(l) && ++starts > 2000);
+	await page.evaluate((text) => navigator.clipboard.writeText(text), long);
+	// A fast machine reads 2,000 hands in about a second. Slow the processor
+	// down, as a phone's is, so there is time to look and to press Cancel.
+	const cdp = await context.newCDPSession(page);
+	await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+	await box.focus();
+	await page.keyboard.press("ControlOrMeta+V");
+
+	// The page draws while it reads: the count is on screen and moves on.
+	const reading = page.getByText(/^Reading hands · [\d,]+ of 2,000$/);
+	await expect(reading).toBeVisible();
+	const first = await reading.textContent();
+	await expect(reading).not.toHaveText(first ?? "");
+	await expect(page.getByRole("progressbar")).toHaveAttribute("max", "2000");
+	await expect(
+		page.getByRole("button", { name: "Replay hand" }),
+	).toBeDisabled();
+
+	// And it takes a click while it reads: Cancel stops the import.
+	await page.getByRole("button", { name: "Cancel" }).click();
+	await expect(reading).toHaveCount(0);
+	await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+	await page.waitForTimeout(500);
+	await expect(table(page)).toHaveCount(0);
+	expect(await box.evaluate((area: HTMLTextAreaElement) => area.value)).toBe(
+		long,
+	);
+
+	await page.getByRole("button", { name: "Replay hand" }).click();
+	await expect(reading).toBeVisible();
+	await expect(table(page)).toHaveAttribute("data-step", "0", {
+		timeout: 60_000,
+	});
+	await expect(
+		page.getByText("Imported 2,000 hands. 1 problem in the text."),
+	).toBeVisible();
+	await expect(
+		page.getByLabel("Hand 1 of 2,000").locator("option"),
+	).toHaveCount(2000);
+	await page.getByRole("button", { name: "Review" }).click();
+	const row = page.getByRole("alert").getByRole("button");
+	await expect(row).toHaveCount(1);
+	await expect(row).toContainText(`Line ${cut + 1}`);
+	await expect(row).toContainText(
+		"Only the first 2,000 hands of a paste are imported: the 3 from this line on were left out",
+	);
+});
+
+test("back from the replay returns to the paste view with its text, and a reload starts again", async ({
+	page,
+}) => {
+	const box = await openPaste(page);
+	const home = page.url();
 	await box.fill(ggText);
 	await page.getByRole("button", { name: "Replay hand" }).click();
-	const alert = page.getByRole("alert");
-	await expect(alert).toContainText(
-		"GGPoker hand histories are not supported yet",
-	);
-	await expect(alert).not.toContainText("Line");
-	await expect(table(page)).toHaveCount(0);
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	// The replay has no address of its own.
+	expect(page.url()).toBe(home);
 
-	// Text from nowhere gets the importer's own line-numbered error.
-	await box.fill("just some words");
-	await page.getByRole("button", { name: "Replay hand" }).click();
-	await expect(page.getByRole("alert")).toContainText(
-		"Expected a PokerStars hand header",
-	);
+	await page.goBack();
+	await expect(box).toHaveValue(ggText);
+	expect(page.url()).toBe(home);
+	await page.goForward();
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await expect(page.getByRole("banner")).toContainText("GGPoker");
+
+	// "New hand" is the same step back, and the hand can be opened again.
+	await page.getByRole("button", { name: "New hand" }).click();
+	await expect(box).toHaveValue(ggText);
+	await page.getByRole("button", { name: "Back to the replay" }).click();
+	await expect(table(page)).toBeVisible();
+	await page.goBack();
+	await expect(box).toHaveValue(ggText);
+	await page.goForward();
+	await expect(table(page)).toBeVisible();
+
+	// Nothing is saved: a reload forgets the hand and opens the empty paste
+	// view, and going back from there stays on the paste view.
+	await page.reload();
+	await expect(box).toHaveAttribute("data-ready", "true");
+	await expect(box).toHaveValue("");
+	await expect(table(page)).toHaveCount(0);
+	await expect(
+		page.getByRole("button", { name: "Back to the replay" }),
+	).toHaveCount(0);
+	await page.goBack();
+	await expect(box).toHaveAttribute("data-ready", "true");
+	expect(page.url()).toBe(home);
+	await expect(table(page)).toHaveCount(0);
 });
 
 test("hiding names shows Hero and villains by position, in the page and on the table", async ({
@@ -529,5 +745,28 @@ test.describe("with reduced motion", () => {
 			await page.waitForTimeout(100);
 		}
 		expect(steps.size).toBeGreaterThanOrEqual(3);
+	});
+
+	test("Play on the last step starts again from the deal already settled", async ({
+		page,
+	}) => {
+		await replayHand(page, threeWayText);
+		const canvas = table(page);
+		const scrubber = page.getByRole("slider", { name: "Step" });
+		const last = await scrubber.getAttribute("max");
+		await scrubber.fill(String(last));
+		await expect(canvas).toHaveAttribute("data-step", String(last));
+
+		// At half speed the deal stands for two seconds before the next step.
+		await page.getByLabel("Speed").selectOption("0.5");
+		await page.getByRole("button", { name: "Play" }).click();
+		await expect(canvas).toHaveAttribute("data-step", "0");
+		for (let i = 0; i < 8; i++) {
+			expect(await canvas.getAttribute("data-step")).toBe("0");
+			expect(await canvas.getAttribute("data-settled")).toBe("true");
+			await page.waitForTimeout(100);
+		}
+		await expect(canvas).toHaveAttribute("data-step", "1");
+		expect(await canvas.getAttribute("data-settled")).toBe("true");
 	});
 });

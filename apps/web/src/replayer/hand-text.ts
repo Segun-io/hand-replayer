@@ -157,14 +157,14 @@ export const cardText = (card: Card) =>
 	`${card[0] === "T" ? "10" : card[0]}${SUIT_SIGNS[card[1] as Suit]}`;
 
 /** A title and a line of detail for a hand, from what the record knows. */
-export function handTitle(record: HandRecord, site: string) {
+export function handTitle(record: HandRecord) {
 	const money = (n: number) => formatAmount(n, record);
 	const blinds = `${money(record.sb)}/${money(record.bb)}`;
 	const { tournament } = record;
 	return {
 		title: tournament ? `Tournament #${tournament.id}` : `${blinds} cash game`,
 		detail: [
-			site,
+			record.source?.site,
 			record.source && `Hand #${record.source.originalHandId}`,
 			tournament && tournament.level > 0 && `Level ${tournament.level}`,
 			tournament && `Blinds ${blinds}`,

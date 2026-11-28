@@ -105,10 +105,13 @@ export function usePlayback(timeline: Timeline, speed: Speed) {
 		() =>
 			setClock((now) => {
 				if (now.until === duration) return { t: now.t, until: null };
-				const ended = stepAt(timeline, now.t) === last;
-				return { t: ended ? 0 : now.t, until: duration };
+				if (stepAt(timeline, now.t) !== last)
+					return { t: now.t, until: duration };
+				// From the top. Under reduced motion that is the deal already
+				// settled, not the start of its move.
+				return { t: reducedMotion() ? frames[0].settled : 0, until: duration };
 			}),
-		[timeline, duration, last],
+		[timeline, frames, duration, last],
 	);
 
 	return {

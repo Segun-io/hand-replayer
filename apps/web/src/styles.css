@@ -58,3 +58,25 @@ body {
 	border-radius: 0;
 	background: var(--primary);
 }
+
+/*
+ * How far the reading of a long paste has got: the scrubber's track, with
+ * no thumb.
+ */
+.reading {
+	appearance: none;
+	display: block;
+	width: 100%;
+	height: 4px;
+	border: 0;
+	background: var(--input);
+}
+.reading::-webkit-progress-bar {
+	background: var(--input);
+}
+.reading::-webkit-progress-value {
+	background: var(--primary);
+}
+.reading::-moz-progress-bar {
+	background: var(--primary);
+}

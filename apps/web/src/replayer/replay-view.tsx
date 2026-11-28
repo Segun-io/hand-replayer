@@ -71,7 +71,6 @@ function useSystemTheme(): ThemeName {
  * and the panel of numbers for the step on screen.
  */
 export function ReplayView(props: {
-	site: string;
 	hands: HandRecord[];
 	index: number;
 	onPick: (index: number) => void;
@@ -86,7 +85,7 @@ export function ReplayView(props: {
 	const [anonymize, setAnonymize] = useState(false);
 	const [speed, setSpeed] = useState<Speed>(1);
 	const handId = useId();
-	const { title, detail } = handTitle(record, props.site);
+	const { title, detail } = handTitle(record);
 
 	// Study mode: every hand the record knows is face up from the deal, which
 	// is what lets equity be shown on every street.
@@ -101,14 +100,14 @@ export function ReplayView(props: {
 	const hand = (
 		<section
 			aria-label="Hand"
-			className={`flex flex-col gap-2 ${props.problems > 0 || hands.length > 1 ? "" : "lg:hidden"}`}
+			className={`flex flex-col gap-2 ${props.problems > 0 || hands.length > 1 || record.secondBoard ? "" : "lg:hidden"}`}
 		>
 			{props.problems > 0 && (
 				<div className="flex items-center justify-between gap-2 border-l-4 border-destructive bg-card pl-3 text-[15px] leading-[1.4]">
 					<p>
-						Imported {hands.length} {hands.length === 1 ? "hand" : "hands"}.{" "}
-						{props.problems} {props.problems === 1 ? "problem" : "problems"} in
-						the text.
+						Imported {hands.length.toLocaleString("en-US")}{" "}
+						{hands.length === 1 ? "hand" : "hands"}. {props.problems}{" "}
+						{props.problems === 1 ? "problem" : "problems"} in the text.
 					</p>
 					<Button variant="ghost" size="touch" onClick={props.onReview}>
 						Review
@@ -122,10 +121,19 @@ export function ReplayView(props: {
 					{detail}
 				</p>
 			</div>
+			{/* The table draws one board (issue #39); say so where there were two. */}
+			{record.secondBoard && (
+				<p className="text-[15px] leading-[1.4] text-muted-foreground">
+					<span className="font-bold text-foreground">Run twice.</span> The
+					table, the log and equity follow the first board; the second is not
+					shown yet.
+				</p>
+			)}
 			{hands.length > 1 && (
 				<div className="flex flex-col gap-1">
 					<label htmlFor={handId} className={label}>
-						Hand {index + 1} of {hands.length}
+						Hand {(index + 1).toLocaleString("en-US")} of{" "}
+						{hands.length.toLocaleString("en-US")}
 					</label>
 					<select
 						id={handId}
@@ -134,7 +142,9 @@ export function ReplayView(props: {
 						onChange={(event) => props.onPick(Number(event.target.value))}
 					>
 						{hands.map((h, i) => (
-							<option key={h.source?.originalHandId ?? i} value={i}>
+							// The list never changes, and a paste can hold a hand twice.
+							// biome-ignore lint/suspicious/noArrayIndexKey: see above.
+							<option key={i} value={i}>
 								{handOption(h, i)}
 							</option>
 						))}

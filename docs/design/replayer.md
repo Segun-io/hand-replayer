@@ -18,13 +18,15 @@ These are the designer's picks, not the owner's:
 
 ## Where it lives
 
-The home page **is** the replayer. `/` opens on the paste view; a pasted hand replaces it with the replay view, in place and with no navigation, because nothing is saved yet and so no hand has an address.
+The home page **is** the replayer. `/` opens on the paste view; a pasted hand replaces it with the replay view at the same address, because nothing is saved yet and so no hand has an address.
+
+The replay is its own entry in the browser's history, on top of the paste view's. The back button or gesture from the replay returns to the paste view with the text still in the box, and forward opens the replay again. "New hand" and "Review" are that same step back; "Back to the replay" opens the replay again. A reload forgets the hand and opens the empty paste view: the page says nothing is saved, so nothing is kept in the browser either, until hands can be saved (issue #12).
 
 ## Layout
 
 Two views, one at a time.
 
-**Paste view** (the empty state, and what "New hand" opens): one column, at most 720px wide, left-aligned in the centre of the page. A heading, one sentence, the paste box, the import message when there is one, then the "Replay hand" button. Pasting into the box imports at once; the button is for text that was typed or corrected.
+**Paste view** (the empty state, and what "New hand" opens): one column, at most 720px wide, left-aligned in the centre of the page. A heading, one sentence, the paste box, the import message when there is one, the reading progress while a long paste is read, then the "Replay hand" button. Pasting into the box imports at once; the button is for text that was typed or corrected. The text can be from PokerStars or GGPoker, and one paste can hold hands from both.
 
 **Replay view**:
 
@@ -39,10 +41,11 @@ The table measures 4.3px a unit with nine seats at 360px wide when it is at leas
 States:
 
 - **Empty**: the paste view.
-- **Loading**: the table's font loads before the first draw; until then the stage says "Loading the table…". An equity that is still being worked out shows `…`.
+- **Loading**: the table's font loads before the first draw; until then the stage says "Loading the table…". An equity that is still being worked out shows `…`. A paste is read one hand at a time, in slices of 12ms with the browser taking a turn between them, so the page keeps drawing and taking input. A paste that is done within the first slice, as a few hands are, shows nothing; a longer one shows the reading progress under the box until the replay opens, and "Cancel" or any change to the text stops it.
 - **Error**: an import message under the paste box (below). If the font fails, an alert in the stage. If equity can't be worked out, `–`.
 - **Some hands imported, some not**: the replay view opens on the first hand, with a one-line notice above the panel ("Imported 2 hands. 1 problem in the text.") and a "Review" button that opens the paste view with the problems listed.
-- **Long content**: names are cut with an ellipsis in the players table and the log. Amounts are never cut. The log scrolls in its own box and follows the current step. A session of hundreds of hands is a native select. The problem list scrolls after 40% of the screen height.
+- **Long content**: names are cut with an ellipsis in the players table and the log. Amounts are never cut. The log scrolls in its own box and follows the current step. A session of hundreds of hands is a native select. The problem list scrolls after 40% of the screen height, and lists the first 100 problems.
+- **Too much**: one paste gives up to 2,000 hands. The hands past that are left out, and the paste is treated as one with a problem: the replay opens on the first hand with the notice, and the problem names the line the hands were left out from. 2,000 hands (about 3 MB of text) are read in about 2.5 seconds on a laptop and in about 25 with the processor slowed six times, as on a slow phone; the list of hands is still a usable select at that length; and nothing is saved, so a bigger archive has nowhere to live yet.
 
 ## Type
 
@@ -108,24 +111,25 @@ Rules that follow from the numbers:
 
 ## Motion
 
-The only motion is the table's own (see its brief). Play runs the clock at the chosen speed. A step forward plays the move into the next step and stops when it has settled; a step back, a jump to a street, the scrubber and a log row go straight to the settled step. Buttons move down 1px while pressed. Under reduced motion nothing tweens: a step lands settled, and Play goes from one settled step to the next every 1000ms divided by the speed.
+The only motion is the table's own (see its brief). Play runs the clock at the chosen speed. A step forward plays the move into the next step and stops when it has settled; a step back, a jump to a street, the scrubber and a log row go straight to the settled step. Buttons move down 1px while pressed. Under reduced motion nothing tweens: a step lands settled, and Play goes from one settled step to the next every 1000ms divided by the speed; from the last step it starts again on the deal, settled. The reading progress is not motion: its bar is as long as the share of hands read.
 
 ## Components and their states
 
 Every control: **focus** is a 2px accent outline, 2px off the control; **disabled** is 50% opacity and takes no pointer; **active** moves 1px down. Corners are square.
 
 - **Top bar**: the wordmark (label level, tracking 0.14em) on the left; in the replay view, "New hand" (outline button) on the right.
-- **Button**: primary (accent fill, text on accent; hover 85% accent) is used once per view, for "Replay hand" and for Play/Pause. Outline (surface, control edge; hover raised) for step back, step forward, "New hand". Ghost (no edge; hover raised) for "Cancel" and "Review". 44px tall.
+- **Button**: primary (accent fill, text on accent; hover 85% accent) is used once per view, for "Replay hand" and for Play/Pause. Outline (surface, control edge; hover raised) for step back, step forward, "New hand". Ghost (no edge; hover raised) for "Cancel", "Back to the replay" and "Review". 44px tall.
 - **Paste box**: a textarea, mono, surface, control edge, at least 240px tall; the placeholder is the first line of a PokerStars hand.
-- **Import message**: a surface block with a 4px danger bar on its left. A heading ("2 problems in this text", or "GGPoker hand histories are not supported yet"), then one row per problem: a `LINE 12` tag (white on danger), the message, and under it the line itself in mono, muted, cut to one line. A row is a button that selects that line in the paste box; hover is raised.
-- **Stage**: the canvas, `role="img"`, labelled with the street, the step, the action and the pot. Every hand the record knows is face up from the deal, which is what lets equity be shown on every street; equity is drawn on the plates as the renderer rounds it, and to one decimal in the players table.
+- **Reading progress**: only while a long paste is read. A line at the label level, `READING HANDS · 640 OF 2,000`, over the scrubber's track with no thumb: 4px, the control edge colour, filled in the accent as far as the reading has got. "Replay hand" is disabled and "Cancel" (ghost) stands beside it.
+- **Import message**: a surface block with a 4px danger bar on its left. A heading ("2 problems in this text"), then one row per problem: a `LINE 12` tag (white on danger), the message, and under it the line itself in mono, muted, cut to one line. A row is a button that selects that line in the paste box; hover is raised.
+- **Stage**: the canvas, `role="img"`, labelled with the street, the step, the action and the pot. Every hand the record knows is face up from the deal, which is what lets equity be shown on every street; equity is drawn on the plates to a whole percent and written to one decimal in the players table (87% beside 86.6%). That is on purpose: a plate's stack line is 17 units wide, and a stack in big blinds beside a one-decimal equity fills it (`100.4 BB` and `79.1%` touch when the plate also has the bar of the player to act), so the plate keeps the short figure and the table of players has the exact one.
 - **Status line**: label level, muted: `FLOP · STEP 12 OF 23`.
 - **Scrubber**: a range input with one stop per step. A 4px track in the control edge colour, the part behind the thumb in the accent, a square 20px accent thumb. 44px tall to the finger.
 - **Transport**: step back (icon, outline, 44px square), Play/Pause (primary, icon and word, 104px wide), step forward, and the speed select (0.5×, 1×, 2×, 4×).
 - **Street tabs**: Preflop, Flop, Turn, River, equal widths, 44px tall, joined by hairlines. The current street: text colour, raised fill, a 3px accent bar along the bottom. Others: muted text; hover raised. A street the hand did not reach is disabled.
 - **Switch** ("BB", "Hide names"): a label and a square track 36 × 20px with a square thumb. Off: surface track with the control edge, muted thumb on the left. On: accent track, thumb in the text-on-accent colour on the right. The whole label is the 44px target.
 - **Select** (hand, speed): native, 44px tall, surface, control edge.
-- **Hand block**: the title (strong) and one muted line: site, hand number, level, blinds and ante, players. Below 1024px it heads the panel; from 1024px it is one line in the top bar. With several hands, the "Hand" select, labelled `HAND 2 OF 3`, in the panel.
+- **Hand block**: the title (strong) and one muted line: site, hand number, level, blinds and ante, players. Below 1024px it heads the panel; from 1024px it is one line in the top bar. With several hands, the "Hand" select, labelled `HAND 2 OF 3`, in the panel. A hand that was run twice has one more line, which then shows at every width: "**Run twice.** The table, the log and equity follow the first board; the second is not shown yet." The table draws one board until issue #39, so without the line such a hand shows two winners over a board only one of them won on.
 - **Stats grid**: label over value in cells on the surface, divided by hairlines. The first cell spans the row: who is to act. Then Pot, Effective, SPR, To call, Pot odds, Bet size. A figure that does not apply is `–`.
 - **Players table**: position (label level), name, stack, equity, and M in tournaments; figures right-aligned and tabular. To act: a 3px accent bar on the row's left and the word in a visually hidden cell. Folded: the row is muted and says `FOLD`. All in: an `ALL-IN` tag (white on danger). Equity: a percentage to one decimal, `unknown` (muted) when the cards aren't known, `…` while it is worked out, `–` when folded or when no other hand is known. When some hands still in are unknown, a line under the table says equity counts only the known hands.
 - **Action log**: one row per step so far, grouped under street rows that show the board as cards. The current row: raised fill and a 3px accent bar on its left. A row is a button that goes to its step; hover is raised. The box follows the current step. Rows are 36px tall, not 44px: they repeat what the scrubber and the step buttons do, and nine folds at 44px would push the current row out of the box.
@@ -136,8 +140,9 @@ Every control: **focus** is a 2px accent outline, 2px off the control; **disable
 
 - Every number the table shows is also in the page: pot and stats in a definition list, stacks and equity in a table.
 - The canvas is an image with a label for the current step; the status line is a live region.
+- The reading progress is a `progress` element labelled "Reading hands". Its count is not a live region, so a screen reader is not told every change.
 - Tab order follows the page: top bar, scrubber, transport, speed, streets, switches, hand select, log rows.
-- Keys, when the focus is not in a field: `←` and `→` step, `Space` plays and pauses (on a focused button it presses that button), `B` switches between chips and big blinds. On the scrubber the arrow keys step as well.
+- Keys, when the focus is not in a field (the speed and hand selects keep their own keys): `←` and `→` step, `Space` plays and pauses (on a focused button it presses that button), `B` switches between chips and big blinds. On the scrubber the arrow keys step as well.
 - Every control is at least 44px tall, except the rows of the action log and of the problem list (36px and up); the focus outline shows on every surface.
 - At 360px nothing is wider than the page.
 
