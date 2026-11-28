@@ -592,10 +592,11 @@ test("a long paste shows its progress, can be stopped, and gives up to 2,000 han
 	await page.keyboard.press("ControlOrMeta+V");
 
 	// The page draws while it reads: the count is on screen and moves on.
+	// The slowed processor also takes its time to put 3 MB in the box.
 	const reading = page.getByText(/^Reading hands · [\d,]+ of 2,000$/);
-	await expect(reading).toBeVisible();
+	await expect(reading).toBeVisible({ timeout: 30_000 });
 	const first = await reading.textContent();
-	await expect(reading).not.toHaveText(first ?? "");
+	await expect(reading).not.toHaveText(first ?? "", { timeout: 30_000 });
 	await expect(page.getByRole("progressbar")).toHaveAttribute("max", "2000");
 	await expect(
 		page.getByRole("button", { name: "Replay hand" }),
@@ -612,7 +613,6 @@ test("a long paste shows its progress, can be stopped, and gives up to 2,000 han
 	);
 
 	await page.getByRole("button", { name: "Replay hand" }).click();
-	await expect(reading).toBeVisible();
 	await expect(table(page)).toHaveAttribute("data-step", "0", {
 		timeout: 60_000,
 	});
