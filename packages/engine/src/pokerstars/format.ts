@@ -6,14 +6,17 @@ const SYMBOLS: Record<string, string> = { USD: "$", EUR: "€", GBP: "£" };
 export const symbolFor = (currency: string) => SYMBOLS[currency] ?? "";
 
 /**
- * Whether a tournament's name is buy-in text a PokerStars header can carry,
- * with or without a currency code (2009 headers have none). The exporter
- * writes such a name as it is, and the buy-in otherwise. The fingerprint
- * doesn't follow a change here: `contentKey` keeps its own copy of this rule as
- * it was when fingerprints were stored (`NAME_FOR_BUY_IN` in hand.ts, #54).
+ * Whether a tournament's name is buy-in text a PokerStars header can carry:
+ * amounts joined by "+", with or without a currency code (2009 headers have
+ * none), a play-money buy-in such as "1FPP" or "250 SC", or "Freeroll". These
+ * are the forms in real headers (#36, R10, which found "1FPP", "250 SC" and
+ * "₹136.50+₹13.50 INR"). The exporter writes such a name as it is, and the
+ * buy-in otherwise. The fingerprint doesn't follow a change here:
+ * `contentKey` keeps its own copy of this rule as it was when fingerprints
+ * were stored (`NAME_FOR_BUY_IN` in hand.ts, #54).
  */
 export const namesBuyIn = (name: string) =>
-	/^(?:[$€£]?\d+(?:\.\d{2})?(?:\+[$€£]?\d+(?:\.\d{2})?)*(?: [A-Z]{3})?|Freeroll)$/.test(
+	/^(?:[$€£₹]?\d+(?:\.\d{2})?(?:\+[$€£₹]?\d+(?:\.\d{2})?)*(?: [A-Z]{3})?|\d+FPP|\d+ SC|Freeroll)$/.test(
 		name,
 	);
 
@@ -37,7 +40,19 @@ export function formatAmount(n: number, currency: string, cash: boolean) {
 	return `${symbolFor(currency)}${whole}${cents ? `.${String(cents).padStart(2, "0")}` : ""}`;
 }
 
-/** Writes header stakes, always with two decimals: "$0.50/$1.00". */
+/**
+ * Writes header stakes as PokerStars does: with no cents when both blinds are
+ * whole units ("$1/$2", "€1/€2", as real headers have them, #36 R9), and with
+ * two decimals on both otherwise ("$0.50/$1.00").
+ */
+export function formatStakes(sb: number, bb: number, currency: string) {
+	const whole = sb % 100 === 0 && bb % 100 === 0;
+	const one = (n: number) =>
+		whole ? `${symbolFor(currency)}${n / 100}` : formatStake(n, currency);
+	return `${one(sb)}/${one(bb)}`;
+}
+
+/** Writes an amount with two decimals: "$11.00", as a buy-in is written. */
 export function formatStake(n: number, currency: string) {
 	return `${symbolFor(currency)}${Math.floor(n / 100)}.${String(n % 100).padStart(2, "0")}`;
 }
@@ -138,10 +153,18 @@ function zonedToUtc(local: string, zone: string): number | null {
 
 /**
  * Reads the time part of a header, for example
- * "2026/11/27 19:42:07 UTC [2026/11/27 14:42:07 ET]" or "2026/11/27 14:05:12 ET",
- * into an ISO 8601 UTC string.
+ * "2026/11/27 19:42:07 UTC [2026/11/27 14:42:07 ET]", "2026/11/27 14:05:12 ET"
+ * or "2007/10/15 - 05:34:03 (ET)", into an ISO 8601 UTC string.
  */
 export function parseTime(text: string): string | null {
+	// Headers up to 2009 write "2007/10/15 - 05:34:03 (ET)" (#36, R11).
+	const old = /^(\d{4}\/\d{1,2}\/\d{1,2}) - (\d{1,2}:\d{2}:\d{2}) \(ET\)$/.exec(
+		text,
+	);
+	if (old) {
+		const utc = zonedToUtc(`${old[1]} ${old[2]}`, ZONES.ET);
+		return utc === null ? null : new Date(utc).toISOString();
+	}
 	const m =
 		/^(\d{4}\/\d{1,2}\/\d{1,2} \d{1,2}:\d{2}:\d{2}) ([A-Z]+)(?: \[(\d{4}\/\d{1,2}\/\d{1,2} \d{1,2}:\d{2}:\d{2}) ET\])?$/.exec(
 			text,

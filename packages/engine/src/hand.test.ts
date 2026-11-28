@@ -933,14 +933,12 @@ describe("a table name from the other site (R2)", () => {
 });
 
 describe("a PokerStars hand with a cash-out line (R4)", () => {
-	// The awards can't be checked against a cash-out, so the collected lines
-	// may name anyone; the record must still be valid and export.
-	const text = psGtowCash
-		.replace(
-			"HRspike_Hero: calls $35\n",
-			"HRspike_Hero: calls $35\nHRspike_Hero cashed out the hand for $130 | Cash Out Fee $1.30\n",
-		)
-		.replace("HRspike_Hero collected", "Nobody collected");
+	// The record has no place for the cash-out; the record must still be
+	// valid and export. (Its pot lines are checked like any hand's, #36 R17.)
+	const text = psGtowCash.replace(
+		"HRspike_Hero: calls $35\n",
+		"HRspike_Hero: calls $35\nHRspike_Hero cashed out the hand for $130 | Cash Out Fee $1.30\n",
+	);
 
 	it("imports as a valid record that exports", () => {
 		const hand = stars(text);

@@ -12,6 +12,7 @@ import {
 	describeHole,
 	formatAmount,
 	formatStake,
+	formatStakes,
 	formatTime,
 	namesBuyIn,
 	parseTime,
@@ -144,7 +145,7 @@ export function exportPokerStars(
 		);
 	} else {
 		const stakes = money
-			? `${formatStake(record.sb, record.currency)}/${formatStake(record.bb, record.currency)} ${record.currency}`
+			? `${formatStakes(record.sb, record.bb, record.currency)} ${record.currency}`
 			: `${record.sb}/${record.bb}`;
 		out.push(
 			`PokerStars Hand #${handId}:  Hold'em No Limit (${stakes}) - ${time}`,
@@ -158,15 +159,31 @@ export function exportPokerStars(
 		out.push(`Seat ${s.seat}: ${s.name} (${fmt(s.stack)} in chips)${sp}`);
 
 	// Actions, street by street, with uncalled bets returned as each round closes.
+	const actions = record.actions;
 	const stack = new Map(record.seats.map((s) => [s.seat, s.stack]));
 	let bets = new Map<number, number>();
 	let currentBet = 0;
 	let street: Action["street"] = "preflop";
 	let dealt = false;
+	// A big blind all in for less than the blind: PokerStars counts a raise
+	// from the largest bet put in so far, a post or a call, not from the blind
+	// (#36, R18: hands 16429177523 and 61011805711 raise over the short post,
+	// 75726253875 over a call of the full blind).
+	const bbPost = actions.find((a) => a.type === "post" && a.kind === "bb");
+	const shortBb =
+		bbPost !== undefined &&
+		"amount" in bbPost &&
+		bbPost.amount < record.bb &&
+		actions
+			.filter((a) => a.type === "post" && a.seat === bbPost.seat)
+			.reduce((sum, a) => sum + ("amount" in a ? a.amount : 0), 0) ===
+			seatInfo.get(bbPost.seat)?.stack;
 	const deal = () => {
 		if (dealt) return;
 		dealt = true;
-		currentBet = Math.max(record.bb, ...bets.values());
+		currentBet = shortBb
+			? Math.max(0, ...bets.values())
+			: Math.max(record.bb, ...bets.values());
 		out.push("*** HOLE CARDS ***");
 		const hero =
 			record.heroSeat === undefined ? undefined : seatInfo.get(record.heroSeat);
@@ -203,7 +220,6 @@ export function exportPokerStars(
 		if (live) bets.set(seat, (bets.get(seat) ?? 0) + n);
 		return stack.get(seat) === 0 ? " and is all-in" : "";
 	};
-	const actions = record.actions;
 	for (let i = 0; i < actions.length; i++) {
 		const a = actions[i];
 		if (a.type !== "post") deal();
@@ -240,9 +256,11 @@ export function exportPokerStars(
 			out.push(`${who}posts ${what} ${fmt(a.amount)}${allIn}`);
 		} else if (a.type === "fold") out.push(`${who}folds${sp}`);
 		else if (a.type === "check") out.push(`${who}checks${sp}`);
-		else if (a.type === "call")
+		else if (a.type === "call") {
 			out.push(`${who}calls ${fmt(a.amount)}${pay(a.seat, a.amount, true)}`);
-		else if ("amount" in a) {
+			// After a short big blind, a call is the largest bet so far.
+			currentBet = Math.max(currentBet, bets.get(a.seat) ?? 0);
+		} else if ("amount" in a) {
 			const allIn = pay(a.seat, a.amount - (bets.get(a.seat) ?? 0), true);
 			out.push(
 				a.type === "bet"
@@ -261,11 +279,14 @@ export function exportPokerStars(
 			nextStreet(to);
 	closeRound();
 
-	// Awards: each pot to its best shown hand, rake taken from the main pot first.
+	// Awards: each pot to its best shown hand, less that pot's share of the
+	// rake (`potRakes`).
 	const entries = record.showdown ?? [];
+	// One order for a player's cards everywhere they are written, the seat's
+	// when it has them, so the importer reads the same cards each time (#36).
 	const holeOf = (seat: number) =>
-		entries.find((e) => e.seat === seat)?.cards ??
 		seatInfo.get(seat)?.cards ??
+		entries.find((e) => e.seat === seat)?.cards ??
 		undefined;
 	const value = (seat: number) => {
 		const hole = holeOf(seat);
@@ -286,13 +307,15 @@ export function exportPokerStars(
 				);
 	const rank = (seat: number) =>
 		entries.find((e) => e.seat === seat)?.type === "show" ? value(seat) : -1;
-	let rake = record.rake;
 	const won = new Map<number, number>();
 	const potLines: string[][] = [];
 	const pots = final.pots;
+	const rakes = potRakes(
+		pots.map((p) => p.amount),
+		record.rake,
+	);
 	pots.forEach((pot, k) => {
-		const potRake = Math.min(rake, pot.amount);
-		rake -= potRake;
+		const potRake = rakes[k];
 		const awards = awardPots(
 			{ ...final, pots: [pot] },
 			{ rank, rake: potRake },
@@ -364,11 +387,11 @@ export function exportPokerStars(
 	const total = pots.reduce((sum, p) => sum + p.amount, 0);
 	const split =
 		pots.length > 1
-			? ` Main pot ${fmt(pots[0].amount)}.${pots
+			? ` Main pot ${fmt(pots[0].amount - rakes[0])}.${pots
 					.slice(1)
 					.map(
 						(p, k) =>
-							` Side pot${pots.length > 2 ? `-${k + 1}` : ""} ${fmt(p.amount)}.`,
+							` Side pot${pots.length > 2 ? `-${k + 1}` : ""} ${fmt(p.amount - rakes[k + 1])}.`,
 					)
 					.join("")}`
 			: "";
@@ -408,4 +431,45 @@ export function exportPokerStars(
 		out.push(`Seat ${s.seat}: ${s.name}${position} ${outcome}`);
 	}
 	return `${out.join("\n")}\n`;
+}
+
+/**
+ * How much of the hand's rake comes out of each pot, main pot first. The
+ * record holds only the total, so this is an estimate of PokerStars' rule.
+ *
+ * In real hands (#36, R13) PokerStars rakes a share of each pot, and the
+ * summary's pot figures are after it: the rake on the main pot, then on the
+ * main and first side pot together, and so on, is a percentage of that much of
+ * the pot, rounded to the cent, until the hand's rake (which may be capped) is
+ * used up. The percentage isn't in the record, so it is taken as the rake over
+ * the pot, to the nearest half percent and never less than half a percent: a
+ * capped rake on a large pot would otherwise round to no percentage at all,
+ * and the whole rake would come off the last pot instead of the main pot. Of
+ * 10 real raked side-pot hands from 2010 to 2026 this gives 7 exactly; the 3
+ * it misses were capped, where the rake over the pot is below the table's
+ * percentage. 2008 hands, raked in 5-cent steps, mostly differ by a few cents.
+ */
+export function potRakes(pots: number[], rake: number): number[] {
+	const total = pots.reduce((sum, p) => sum + p, 0);
+	if (rake === 0 || total === 0) return pots.map(() => 0);
+	const rate = Math.max(1, Math.round((rake / total) * 200)) / 200;
+	const rakes: number[] = [];
+	let upTo = 0;
+	let taken = 0;
+	pots.forEach((p, k) => {
+		upTo += p;
+		const target =
+			k === pots.length - 1 ? rake : Math.min(rake, Math.round(upTo * rate));
+		const r = Math.min(p, Math.max(0, target - taken));
+		rakes.push(r);
+		taken += r;
+	});
+	// A pot can't give more than it holds: what is left comes from the
+	// earliest pots that still have room.
+	for (let k = 0; taken < rake && k < pots.length; k++) {
+		const more = Math.min(pots[k] - rakes[k], rake - taken);
+		rakes[k] += more;
+		taken += more;
+	}
+	return rakes;
 }
