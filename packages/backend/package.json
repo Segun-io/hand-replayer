@@ -3,6 +3,9 @@
 	"version": "0.0.0",
 	"private": true,
 	"type": "module",
+	"exports": {
+		"./api": "./convex/_generated/api.js"
+	},
 	"scripts": {
 		"dev": "convex dev",
 		"check-types": "tsc --noEmit",

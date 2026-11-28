@@ -13,6 +13,7 @@ export default defineConfig({
 		},
 		{
 			command: "pnpm dev --host 127.0.0.1 --port 4173",
+			env: { VITE_CONVEX_URL: "http://127.0.0.1:3210" },
 			url: "http://127.0.0.1:4173",
 			reuseExistingServer: !process.env.CI,
 			timeout: 120_000,
