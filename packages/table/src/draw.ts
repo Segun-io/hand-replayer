@@ -55,13 +55,20 @@ export function fitText(
 	maxWidth: number,
 ): string {
 	if (textWidth(ctx, text, style) <= maxWidth) return text;
-	let cut = text.length;
-	while (cut > 0 && textWidth(ctx, `${text.slice(0, cut)}…`, style) > maxWidth)
-		cut--;
-	return `${text.slice(0, cut).trimEnd()}…`;
+	// By whole characters, so that an emoji is never cut in half.
+	const chars = Array.from(text);
+	const head = (cut: number) => chars.slice(0, cut).join("");
+	let cut = chars.length;
+	while (cut > 0 && textWidth(ctx, `${head(cut)}…`, style) > maxWidth) cut--;
+	return `${head(cut).trimEnd()}…`;
 }
 
-/** Breaks `text` into at most `maxLines` lines, ending the last with an ellipsis. */
+/**
+ * Breaks `text` into at most `maxLines` lines, none wider than `maxWidth`,
+ * ending the last with an ellipsis. Lines break between words. A word that is
+ * wider than a line by itself, such as a link, starts a line and is broken
+ * wherever the line ends.
+ */
 export function wrapText(
 	ctx: Ctx,
 	text: string,
@@ -71,19 +78,35 @@ export function wrapText(
 ): string[] {
 	const words = text.split(/\s+/).filter(Boolean);
 	const lines: string[] = [];
+	const fits = (t: string) => textWidth(ctx, t, style) <= maxWidth;
+	const onLastLine = () => lines.length === maxLines - 1;
 	let line = "";
 	for (let i = 0; i < words.length; i++) {
 		const next = line ? `${line} ${words[i]}` : words[i];
-		if (!line || textWidth(ctx, next, style) <= maxWidth) {
+		if (fits(next)) {
 			line = next;
 			continue;
 		}
-		if (lines.length === maxLines - 1) {
-			line = `${line} ${words.slice(i).join(" ")}`;
+		if (line) {
+			if (onLastLine()) {
+				line = `${line} ${words.slice(i).join(" ")}`;
+				break;
+			}
+			lines.push(line);
+		}
+		// By whole characters, so that an emoji is never cut in half.
+		let word = Array.from(words[i]);
+		while (!fits(word.join("")) && !onLastLine()) {
+			let cut = 1;
+			while (cut < word.length && fits(word.slice(0, cut + 1).join(""))) cut++;
+			lines.push(word.slice(0, cut).join(""));
+			word = word.slice(cut);
+		}
+		line = word.join("");
+		if (!fits(line)) {
+			line = [line, ...words.slice(i + 1)].join(" ");
 			break;
 		}
-		lines.push(line);
-		line = words[i];
 	}
 	if (line) lines.push(fitText(ctx, line, style, maxWidth));
 	return lines;

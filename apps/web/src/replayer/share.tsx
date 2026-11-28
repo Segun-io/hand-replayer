@@ -46,11 +46,6 @@ export async function copy(text: string) {
 }
 
 /**
- * "Save & share" in the replay of a pasted hand. Saves the hand, keeps its
- * edit token in this browser, copies the link and opens the share dialog.
- * A hand saved once is shared again, not saved twice.
- */
-/**
  * Saves a new hand and keeps its edit token in this browser. The one place
  * a hand is created from, for the replay and for the editor.
  */
@@ -63,6 +58,11 @@ export function useCreateHand() {
 	};
 }
 
+/**
+ * "Save & share" in the replay of a pasted hand. Saves the hand, keeps its
+ * edit token in this browser, copies the link and opens the share dialog.
+ * A hand saved once is shared again, not saved twice.
+ */
 export function SaveShareButton({ record }: { record: HandRecord }) {
 	const create = useCreateHand();
 	const [saved, setSaved] = useState<string | null>(null);
