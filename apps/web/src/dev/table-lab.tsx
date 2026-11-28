@@ -105,7 +105,7 @@ function Toggle(props: {
 
 /**
  * What a caller would put in the renderer's overlay slots: the engine's
- * stats for the step and the exact equity of the hands that are known.
+ * stats for the step and the exact equity of the hands that are face up.
  */
 function overlayFor(
 	timeline: Timeline,
@@ -118,7 +118,10 @@ function overlayFor(
 	const amount = (n: number | null | undefined) =>
 		n == null ? "–" : formatAmount(n, record, units);
 	const live = scene.seats.filter((s) => !s.folded);
-	const known = live.filter((s) => s.cards.length === 2 && s.cards[0].card);
+	// Only hands that are face up: equity must not give away a hidden hand.
+	const known = live.filter(
+		(s) => s.cards.length === 2 && s.cards.every((c) => c.card && c.face === 1),
+	);
 	const board = scene.board.map((c) => c.card);
 	const equity: Record<number, number> = {};
 	// Exact equity is quick from the flop on; before it the dev page skips it.
