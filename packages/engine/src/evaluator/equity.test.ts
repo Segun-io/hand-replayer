@@ -137,8 +137,17 @@ describe("equity input and progress", () => {
 	it("rejects bad input", () => {
 		// Untyped callers can pass a flattened array despite the static API.
 		expect(() => equity({ hands: ["As", "Ah", "Ks", "Kh"] as never })).toThrow(
-			/Each hand/,
+			/Each hand must be an array of 2 cards/,
 		);
+		// A hand with a hole has length 2 but only one card.
+		const holed = new Array(2);
+		holed[1] = "As";
+		expect(() => equity({ hands: [holed, cards("Ks Kh")] as never })).toThrow(
+			/Each card in a hand must be text/,
+		);
+		expect(() =>
+			equity({ hands: [structuredClone(holed), cards("Ks Kh")] as never }),
+		).toThrow(/Each card in a hand must be text/);
 		expect(() => equity({ hands: [cards("As Ah")] })).toThrow(/2 to 9/);
 		expect(() => equity({ hands: [cards("As Ah"), cards("Ks")] })).toThrow(
 			/2 cards/,

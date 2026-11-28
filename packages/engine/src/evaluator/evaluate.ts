@@ -92,11 +92,6 @@ export function evaluateSuitMasks(
 	s2: number,
 	s3: number,
 ): number {
-	for (const mask of [s0, s1, s2, s3]) {
-		if (!Number.isInteger(mask) || mask < 0 || mask >= MASKS) {
-			throw new Error(`Invalid suit mask ${mask}`);
-		}
-	}
 	// With 7 or fewer cards a flush rules out quads and a full house, so it can
 	// be decided first.
 	let flush = 0;

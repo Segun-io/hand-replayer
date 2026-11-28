@@ -51,14 +51,18 @@ export function equity(input: EquityInput): EquityResult {
 		throw new Error(`Expected 2 to 9 hands, got ${hands.length}`);
 	}
 	for (const hand of hands) {
-		if (
-			!Array.isArray(hand) ||
-			hand.length !== 2 ||
-			hand.some((card) => typeof card !== "string")
-		) {
+		if (!Array.isArray(hand)) {
 			throw new Error(
-				`Each hand needs 2 cards, got ${hand?.length ?? "invalid"}`,
+				`Each hand must be an array of 2 cards, got ${typeof hand}`,
 			);
+		}
+		if (hand.length !== 2) {
+			throw new Error(`Each hand needs 2 cards, got ${hand.length}`);
+		}
+		// Index access, not an array method: methods skip the holes of a sparse
+		// array, and a hole must not pass as a card.
+		if (typeof hand[0] !== "string" || typeof hand[1] !== "string") {
+			throw new Error('Each card in a hand must be text such as "As"');
 		}
 	}
 	if (![0, 3, 4, 5].includes(board.length)) {
