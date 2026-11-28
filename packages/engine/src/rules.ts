@@ -57,10 +57,10 @@ function pots(players: PlayerState[], open: boolean): Pot[] {
 		...new Set(players.map((p) => p.contributed).filter((n) => n > 0)),
 	].sort((a, b) => a - b);
 	// Once the betting is over, chips that folded players put in above the
-	// most any player still in put in are dead money, for the players still in
-	// with chips behind, who could have matched them (#47). Nobody all in can
-	// win them, and when every player still in is all in they have gone back
-	// (see `settle` in `run`).
+	// most any player still in put in are dead money, for the one player still
+	// in with chips behind, who could have matched them (#47). `settle` in
+	// `run` has already given back what was above that player's whole stack,
+	// or above every player still in when all of them are all in.
 	const top = Math.max(
 		0,
 		...players.filter((p) => !p.folded).map((p) => p.contributed),
@@ -211,33 +211,37 @@ function run(record: HandRecord): State[] {
 	let lastSeat = record.buttonSeat;
 	const acted = new Set<number>();
 	const active = () => players.filter((p) => !p.folded && !p.allIn);
-	// The uncalled part of the largest bet goes back to the player who made
-	// it. A folded player's chips are dead money and stay in, for the players
-	// still in (#47), with one exception, when every player still in is all in
-	// (see `settle`).
+	// The uncalled part of the largest bet goes back to the player still in
+	// who made it. A folded player's chips are dead money and stay in, for the
+	// players still in (#47); only `settle` gives any of them back.
 	const refund = () => {
 		const sorted = [...players].sort((a, b) => b.bet - a.bet);
 		const excess = sorted[0].bet - sorted[1].bet;
 		const p = sorted[0];
-		if (excess > 0 && (!p.folded || !active().length)) {
+		if (excess > 0 && !p.folded) {
 			p.bet -= excess;
 			p.contributed -= excess;
 			p.stack += excess;
 			p.allIn = false;
 		}
-		if (!active().length) settle();
+		if (active().length <= 1) settle();
 	};
-	// A player all in can win from each other player only what they matched.
-	// So once every player still in is all in, what a folded player put in
-	// above the most any of them put in can be won by nobody, and it goes back
-	// to the folded player who put it in: two extra big blinds that fold to
-	// blinds all in for less, say. While a player still in has chips behind,
-	// they could have matched a folded player's chips and win them, so nothing
-	// goes back. Dead money is not part of a stake and stays in.
+	// A player can win from each other player, folded ones included, at most
+	// what they could have put in: what they put in plus what they have
+	// behind, which is just what they put in once they are all in. While two
+	// or more players can bet, the betting goes on until each has matched
+	// every bet, so nothing can be above that. Once no more than one can, a
+	// folded player's chips above the most any player still in could have put
+	// in can be won by nobody, and they go back to the folded player who put
+	// them in. In the issue's record, seat 7 with 5 in and 1 behind can win 6
+	// of seat 1's folded 10, and seat 1 gets 4 back; with 5 behind or more, it
+	// can win all 10. Two extra big blinds that fold to blinds all in for
+	// less get back what they put in above the bigger blind. Dead money is not
+	// part of a stake and stays in.
 	const settle = () => {
 		const most = Math.max(
 			0,
-			...players.filter((p) => !p.folded).map((p) => p.contributed),
+			...players.filter((p) => !p.folded).map((p) => p.contributed + p.stack),
 		);
 		for (const p of players) {
 			const excess = p.contributed - most;
@@ -397,16 +401,16 @@ function run(record: HandRecord): State[] {
 				// post. A site has no straddle to offer it: the seat acts in its turn
 				// and calls all in for less there, like any short stack. Read as a
 				// straddle, such a post is a short call made out of turn: it moves
-				// the action past a seat that never raised, sets the price for the
-				// table at the straddle level, and leaves the blinds that folded
-				// players put in above the straddler's bet in a pot nobody can win,
-				// so awarding the pots throws. So it is refused. The one exception
-				// is the seat after the big blind, the only seat that could
-				// straddle before #42: it may still straddle all in for less than
-				// the big blind, as on main. #47 keeps that: the blinds' chips
-				// above such a straddle go to whoever still in covers them, or
-				// back to the blinds when nobody still in can (see `settle`), so
-				// its pots can all be won.
+				// the action past a seat that never raised and sets the price for
+				// the table at the straddle level. So it is refused. (Before #47 it
+				// could also leave a pot nobody can win; since #47 no record can,
+				// so that is no longer a reason.) The one exception is
+				// the seat after the big blind, the only seat that could straddle
+				// before #42: it may still straddle all in for less than the big
+				// blind, as on main. #47 keeps that: the blinds' chips above such a
+				// straddle go to the player still in who could have matched them,
+				// up to their whole stack, and the rest back to the blinds (see
+				// `settle`), so its pots can all be won.
 				const mainStraddleSeat =
 					a.seat === clockwise(seats, bb as number)[0] &&
 					a.seat !== bb &&

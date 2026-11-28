@@ -1144,11 +1144,11 @@ describe("a fold by a player all in on a forced post (#37)", () => {
 // into, and each pot goes to the players still in who can win it. The betting
 // is over once no more than one player still in can bet and that player has
 // matched the most any player still in has put in, whatever a folded player
-// put in, so an action after that is refused. A player with chips behind can
-// win all of a folded player's chips; a player all in can win from each other
-// player only what they matched. So only when every player still in is all in
-// do the chips a folded player put in above the most any of them put in go
-// back to that player, since nobody can win them.
+// put in, so an action after that is refused. A player can win from each
+// other player, folded ones included, at most what they could have put in:
+// what they put in plus what they have behind, just what they matched once
+// they are all in. What a folded player put in above that, for every player
+// still in, goes back to the folded player, since nobody can win it.
 describe("a folded player's chips stay in the pot for the players still in (#47)", () => {
 	const seated = (
 		stacks: Record<number, number>,
@@ -1205,7 +1205,7 @@ describe("a folded player's chips stay in the pot for the players still in (#47)
 
 	it("gives seat 1's folded extra big blind to the player still in who covers it", () => {
 		// Seat 8 can win 1 from each player. Seat 7 wins the rest, seat 1's
-		// whole 10 included: seat 1 folded while seat 7 could still match it.
+		// whole 10 included: seat 7 has 853 behind, so it could have matched it.
 		const s = last(issue);
 		expect(s.toAct).toBeNull();
 		expect(s.pots).toEqual([
@@ -1220,6 +1220,74 @@ describe("a folded player's chips stay in the pot for the players still in (#47)
 			8: 3,
 		});
 		expect(chips(issue)).toEqual(chips(issue).map(() => total(issue)));
+	});
+
+	it("lets seat 7 win from seat 1 only what its whole stack could have matched", () => {
+		// The issue's record with seat 7 starting on 5 to 12 chips. Seat 7 can
+		// win from seat 1 at most what it could have put in, its 5 in plus what
+		// it has behind. With 5 it is all in and wins 5 of seat 1's 10; each
+		// chip behind wins one more, up to all 10 from 10 chips on. The rest
+		// goes back to seat 1.
+		for (let stack = 5; stack <= 12; stack++) {
+			const h = {
+				...issue,
+				seats: issue.seats.map((p) => (p.seat === 7 ? { ...p, stack } : p)),
+			};
+			const back = Math.max(0, 10 - stack);
+			const s = last(h);
+			expect(s.toAct, `seat 7 on ${stack}`).toBeNull();
+			expect(stacks(s), `seat 7 on ${stack}`).toEqual({
+				1: 78 + back,
+				2: 87,
+				7: stack - 5,
+				8: 0,
+			});
+			// Seat 8 can win 1 from each player; seat 7, with the best hand,
+			// wins everything left in.
+			expect(
+				awardPots(s, { rank: (seat) => seat }),
+				`seat 7 on ${stack}`,
+			).toEqual({ 1: 0, 2: 0, 7: 13 - back, 8: 3 });
+			expect(
+				awardPots(s, { rank: (seat) => (seat === 7 ? 1 : 0) }),
+				`seat 7 on ${stack}`,
+			).toEqual({ 1: 0, 2: 0, 7: 16 - back, 8: 0 });
+			expect(chips(h)).toEqual(chips(h).map(() => total(h)));
+			// Seat 8, all in on its blind, may still fold as the turn passes it
+			// (#40). Seat 7 is then the only player left, and the limit stays.
+			const folded = last({ ...h, actions: [...h.actions, act(8, "fold")] });
+			expect(stacks(folded), `seat 7 on ${stack}`).toEqual(stacks(s));
+			expect(folded.pots, `seat 7 on ${stack}`).toEqual([
+				{ amount: 16 - back, eligible: [7] },
+			]);
+		}
+	});
+
+	it("limits a player who called the most a player still in bet to their whole stack", () => {
+		// Seat 7 starts on 9 and seat 8's big blind is all in for 8. With seat
+		// 1's extra 10 folded, seat 7 calls 3 to match seat 8 and has 1 behind,
+		// so it can win 9 of seat 1's 10, and 1 goes back.
+		const h = seated(
+			{ 1: 88, 2: 87, 7: 9, 8: 8 },
+			2,
+			[
+				post(7, "sb", 5),
+				post(8, "bb", 8),
+				post(1, "extraBb", 10),
+				act(1, "fold"),
+				act(2, "fold"),
+				act(7, "call", 3),
+			],
+			{ sb: 5, bb: 10 },
+		);
+		const s = last(h);
+		expect(s.toAct).toBeNull();
+		expect(stacks(s)).toEqual({ 1: 79, 2: 87, 7: 1, 8: 0 });
+		expect(s.pots).toEqual([
+			{ amount: 24, eligible: [7, 8] },
+			{ amount: 1, eligible: [7] },
+		]);
+		expect(chips(h)).toEqual(chips(h).map(() => total(h)));
 	});
 
 	it("gives back what folded players put in above every player still in, all of them all in", () => {

@@ -1,6 +1,6 @@
 // #47: `validate` never accepts a record that ends with a pot nobody can
-// win, or one that `awardPots` throws on, and chips are conserved at every
-// step. The fixed records are in `rules.test.ts`; these searches look for
+// win, or one that `awardPots` throws on, chips are conserved at every step,
+// and no player wins from another more than they could have put in. The fixed records are in `rules.test.ts`; these searches look for
 // records nobody thought of. The seeded random search runs with the other
 // tests. The exhaustive walk takes about 16 s, so it runs only when asked:
 // `pnpm --filter @hand-replayer/engine test:walk`.
@@ -35,6 +35,28 @@ const problems = (record: HandRecord, states: State[]) => {
 	if (s.pots.some((p) => !p.eligible.length)) found.push("pot nobody can win");
 	try {
 		awardPots(s, { rank: (seat) => seat });
+		// Once the betting is over, a player with the best hand wins from each
+		// player at most what they could have put in, what they put in plus
+		// what they have behind, and the dead money.
+		const dead =
+			s.pots.reduce((n, p) => n + p.amount, 0) -
+			s.players.reduce((n, p) => n + p.contributed, 0);
+		// The betting is over when nobody is to act once the posts are done,
+		// that is after a player has acted, or when the flop could be dealt.
+		const over =
+			s.toAct === null &&
+			(record.actions.some((a) => a.type !== "post") ||
+				!!record.board.flop ||
+				!validate({ ...record, board: { flop: ["2c", "7d", "9h"] } }).length);
+		for (const best of s.players.filter((p) => over && !p.folded)) {
+			const most = best.contributed + best.stack;
+			const won = awardPots(s, {
+				rank: (seat) => (seat === best.seat ? 1 : 0),
+			})[best.seat];
+			const limit =
+				dead + s.players.reduce((n, p) => n + Math.min(p.contributed, most), 0);
+			if (won > limit) found.push(`seat ${best.seat} wins more than it covers`);
+		}
 	} catch (e) {
 		found.push(String(e));
 	}
