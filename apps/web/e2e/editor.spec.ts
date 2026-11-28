@@ -245,9 +245,14 @@ test("a tournament hand with a side pot is built, noted, saved and shared, then 
 
 		// The share link now shows the changed hand, also where it was open.
 		for (const reader of [page, viewer]) {
-			await toTheEnd(reader);
 			const text = reader.getByRole("region", { name: "Action log" });
-			await expect(text).toContainText("Hero bets 5,000");
+			// The changed hand reaches an open page when the backend sends it,
+			// and its replay then starts again at the first step. So go to the
+			// end until the changed hand is the one shown there.
+			await expect(async () => {
+				await toTheEnd(reader);
+				await expect(text).toContainText("Hero bets 5,000", { timeout: 1_000 });
+			}).toPass({ timeout: 20_000 });
 			await expect(text).toContainText(
 				"Villain UTG wins 9,300 · Hero wins 22,000",
 			);
