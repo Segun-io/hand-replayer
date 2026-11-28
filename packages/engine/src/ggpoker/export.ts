@@ -3,10 +3,9 @@ import {
 	type Action,
 	type Board,
 	type Card,
-	contentKey,
 	fingerprint,
-	fnv1a,
 	type HandRecord,
+	syntheticDigits,
 } from "../hand";
 import type { ExportOptions } from "../pokerstars";
 import { awardPots, type Pot, replay, validate } from "../rules";
@@ -17,13 +16,6 @@ type Later = (typeof STREETS)[number];
 const MARKERS = { flop: "FLOP", turn: "TURN", river: "RIVER" } as const;
 const STREET_NAMES = { flop: "Flop", turn: "Turn", river: "River" } as const;
 const ORDER = ["preflop", "flop", "turn", "river"] as const;
-
-function syntheticId(record: HandRecord, salt: string): string {
-	const text = salt + contentKey(record);
-	const a = fnv1a(text, 2166136261) % 100000;
-	const b = fnv1a(text, 3735928559) % 100000;
-	return `9${String(a * 100000 + b).padStart(10, "0")}`.slice(0, 10);
-}
 
 function clockwise(seats: number[], after: number): number[] {
 	const sorted = [...seats].sort((a, b) => a - b);
@@ -64,7 +56,8 @@ function splitRake(pots: Pot[], rake: number): number[] {
  * A record parsed from GGPoker keeps its hand id while it is unedited (its
  * `source.fingerprint` still matches). Any other record, an edited one
  * included, gets a synthetic id. The table name and the parts of the rake are
- * the record's, or made up.
+ * the record's, or made up; a table name from another site is made up for a
+ * cash hand and written by its number alone for a tournament.
  * Throws for a record that fails `validate`, has not finished, or uses
  * something this layout can't write.
  */
@@ -147,8 +140,17 @@ export function exportGGPoker(
 		/^[A-Z]{2}\d+$/.test(original) &&
 		source?.fingerprint === fingerprint(record)
 			? original
-			: `${prefix}${syntheticId(record, "hand")}`;
-	const table = record.tableName ?? (t ? "1" : "Replayer");
+			: `${prefix}${syntheticDigits(record, 10, "hand")}`;
+	// A table name from another site is written in GGPoker's form, which for
+	// a tournament is the table number alone, as in PokerStars' "<tournament
+	// id> <number>". A cash name from another site, or one that can't be put in
+	// that form, is made up as for a hand with no name.
+	const named = source && !fromGG && !t ? undefined : record.tableName;
+	const table = !t
+		? (named ?? "Replayer")
+		: named !== undefined && (fromGG || /^\d+$/.test(named))
+			? named
+			: (/^\d+ (\d+)$/.exec(named ?? "")?.[1] ?? "1");
 
 	const out: string[] = [];
 	const headerTime = fromGG ? source?.headerTime : undefined;
@@ -159,7 +161,7 @@ export function exportGGPoker(
 	if (t) {
 		const tournamentId = /^\d+$/.test(t.id)
 			? t.id
-			: syntheticId(record, "tournament");
+			: syntheticDigits(record, 10, "tournament");
 		const title =
 			t.name.trim() === t.name && /^[^\r\n]+$/.test(t.name)
 				? t.name
@@ -354,8 +356,7 @@ export function exportGGPoker(
 	// up to the record's rake.
 	const listed = record.deductions;
 	const parts =
-		listed?.length &&
-		listed.reduce((sum, d) => sum + d.amount, 0) === record.rake
+		listed && listed.reduce((sum, d) => sum + d.amount, 0) === record.rake
 			? listed.map(
 					(d) =>
 						`${d.kind[0].toUpperCase()}${d.kind.slice(1)} ${fmt(d.amount)}`,

@@ -517,7 +517,8 @@ function parseHand(
 		...(secondBoard ? { secondBoard: secondBoard as Board } : {}),
 		...(showdown.length ? { showdown } : {}),
 		rake: totalPot?.rake ?? 0,
-		...(totalPot?.deductions.length ? { deductions: totalPot.deductions } : {}),
+		// An empty list is kept: "Total pot 588" is written back without parts.
+		...(totalPot ? { deductions: totalPot.deductions } : {}),
 		tableName: table[1],
 		...(tournament ? { tournament } : {}),
 		source: {
@@ -545,29 +546,9 @@ function parseHand(
 		cashedOut,
 	});
 	if (errors.length) return done();
-	const won = new Map<number, number>();
-	for (const c of collected) {
-		const seat = seatOf.get(c.name) as number;
-		won.set(seat, (won.get(seat) ?? 0) + c.amount);
-	}
 	const source = hand.source as NonNullable<HandRecord["source"]>;
-	const { rawText, ...facts } = source;
 	return {
-		hand: {
-			...hand,
-			source: {
-				...facts,
-				fingerprint: fingerprint(hand),
-				...(won.size
-					? {
-							collected: [...won]
-								.sort((a, b) => a[0] - b[0])
-								.map(([seat, amount]) => ({ seat, amount })),
-						}
-					: {}),
-				rawText,
-			},
-		},
+		hand: { ...hand, source: { ...source, fingerprint: fingerprint(hand) } },
 		errors,
 	};
 }

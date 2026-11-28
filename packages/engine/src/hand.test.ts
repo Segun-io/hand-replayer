@@ -5,13 +5,13 @@ import psGtowMtt from "../../../docs/research/gtow/pokerstars_mtt_8max_bbante_al
 import ggSampleCash from "../../../docs/research/samples/ggpoker_cash.txt?raw";
 import psSampleCash from "../../../docs/research/samples/pokerstars_cash.txt?raw";
 import { exportGGPoker, parseGGPoker } from "./ggpoker";
+import ggRealNoParts from "./ggpoker/fixtures/real_2020_mtt_total_pot_no_parts.txt?raw";
 import ggRunItTwice from "./ggpoker/fixtures/run_it_twice.txt?raw";
 import ggSidePotRake from "./ggpoker/fixtures/side_pot_rake.txt?raw";
-import { fingerprint, type HandRecord, migrate } from "./hand";
+import { fingerprint, type HandRecord, migrate, validateSchema } from "./hand";
 import { exportPokerStars, parsePokerStars } from "./pokerstars";
+import psEndsPreflop from "./pokerstars/fixtures/ends_preflop.txt?raw";
 import psSidePots from "./pokerstars/fixtures/side_pots_3way_allin.txt?raw";
-import psSplitPot from "./pokerstars/fixtures/split_pot.txt?raw";
-import { replay } from "./rules";
 
 const one = (result: { hands: HandRecord[]; errors: unknown[] }) => {
 	expect(result.errors).toEqual([]);
@@ -39,7 +39,6 @@ function asVersion1(h: HandRecord): unknown {
 	const {
 		headerTime: _headerTime,
 		fingerprint: _fingerprint,
-		collected: _collected,
 		...source
 	} = sourceOf(h);
 	return JSON.parse(
@@ -56,15 +55,17 @@ const all: [string, HandRecord][] = [
 	["the GGPoker cash sample", gg(ggSampleCash)],
 	["run_it_twice.txt", gg(ggRunItTwice)],
 	["side_pot_rake.txt", gg(ggSidePotRake)],
+	["real_2020_mtt_total_pot_no_parts.txt", gg(ggRealNoParts)],
 ];
 
 describe("migrate", () => {
 	it.each(all)(
 		"brings a version 1 record of %s to version 2 as the importer makes it",
 		(_, hand) => {
-			const { collected: _collected, ...source } = sourceOf(hand);
-			// Version 1 has no collected amounts, and they are not recovered.
-			expect(migrate(asVersion1(hand))).toEqual({ ...hand, source });
+			const migrated = migrate(asVersion1(hand));
+			expect(migrated).toEqual(hand);
+			// Migrating again changes nothing.
+			expect(migrate(JSON.parse(JSON.stringify(migrated)))).toEqual(hand);
 		},
 	);
 
@@ -108,6 +109,141 @@ describe("fingerprint", () => {
 			fingerprint({ ...hand, source: undefined, notes: { 0: "note" } }),
 		).toBe(fingerprint(hand));
 		expect(sourceOf(hand).fingerprint).toBe(fingerprint(hand));
+	});
+
+	it("is pinned, so a change to what it covers can't pass unnoticed", () => {
+		// Stored fingerprints (#12) are compared with this function: changing
+		// what it covers or how it hashes needs a migration that re-stamps them.
+		expect(fingerprint(stars(psGtowCash))).toBe("1f81354d2826b5da");
+		expect(fingerprint(gg(ggGtowMtt))).toBe("f4fe31ce8b64b4ab");
+	});
+
+	// Each of these means the same hand as played and exports the same text
+	// (review of #45, R3).
+	const cash = withoutRaw(stars(psGtowCash));
+	const mtt = withoutRaw(stars(psGtowMtt));
+	const preflop = withoutRaw(stars(psEndsPreflop));
+	it.each<[string, HandRecord, HandRecord]>([
+		[
+			"the seats in another order",
+			cash,
+			{ ...cash, seats: [...cash.seats].reverse() },
+		],
+		[
+			"cards: null on the seats with no cards",
+			cash,
+			{
+				...cash,
+				seats: cash.seats.map((s) => (s.cards ? s : { ...s, cards: null })),
+			},
+		],
+		[
+			"showdown: [] on a hand with no showdown",
+			preflop,
+			{ ...preflop, showdown: [] },
+		],
+		[
+			"the tournament's players left and payouts filled in",
+			mtt,
+			{
+				...mtt,
+				tournament: {
+					...(mtt.tournament as NonNullable<HandRecord["tournament"]>),
+					playersLeft: 47,
+					payouts: [5000, 3000, 2000],
+				},
+			},
+		],
+	])("stays the same with %s", (_, hand, same) => {
+		expect(preflop.showdown).toBeUndefined();
+		expect(validateSchema(same)).toEqual([]);
+		expect(fingerprint(same)).toBe(fingerprint(hand));
+		expect(exportPokerStars(same)).toBe(exportPokerStars(hand));
+	});
+
+	const ggCash = withoutRaw(gg(ggSampleCash));
+	const action = cash.actions.findIndex((a) => a.type === "raise");
+	it.each<[string, HandRecord, HandRecord]>([
+		[
+			"an action",
+			cash,
+			{
+				...cash,
+				actions: cash.actions.map((a, i) =>
+					i === action && "amount" in a ? { ...a, amount: a.amount + 1 } : a,
+				),
+			},
+		],
+		[
+			"the action order",
+			cash,
+			{ ...cash, actions: [...cash.actions].reverse() },
+		],
+		[
+			"a stack",
+			cash,
+			{
+				...cash,
+				seats: cash.seats.map((s, i) =>
+					i === 0 ? { ...s, stack: s.stack + 1 } : s,
+				),
+			},
+		],
+		[
+			"a name",
+			cash,
+			{
+				...cash,
+				seats: cash.seats.map((s, i) => (i === 0 ? { ...s, name: "X" } : s)),
+			},
+		],
+		[
+			"hole cards dealt",
+			cash,
+			{
+				...cash,
+				seats: cash.seats.map((s, i) =>
+					i === 0 ? { ...s, cards: ["2c", "3c"] as const } : s,
+				),
+			},
+		],
+		["the hero", cash, { ...cash, heroSeat: 1 }],
+		["the button", cash, { ...cash, buttonSeat: 4 }],
+		["the blinds", cash, { ...cash, sb: 25, bb: 50 }],
+		["the currency", cash, { ...cash, currency: "EUR" }],
+		["the board", cash, { ...cash, board: { ...cash.board, river: "2h" } }],
+		[
+			"the showdown order",
+			cash,
+			{ ...cash, showdown: [...(cash.showdown ?? [])].reverse() },
+		],
+		["the rake", cash, { ...cash, rake: cash.rake + 1 }],
+		["the table name", cash, { ...cash, tableName: "Other" }],
+		["the rake's parts", ggCash, { ...ggCash, deductions: undefined }],
+		[
+			"the tournament's level",
+			mtt,
+			{
+				...mtt,
+				tournament: {
+					...(mtt.tournament as NonNullable<HandRecord["tournament"]>),
+					level: 1,
+				},
+			},
+		],
+		[
+			"the tournament's name",
+			mtt,
+			{
+				...mtt,
+				tournament: {
+					...(mtt.tournament as NonNullable<HandRecord["tournament"]>),
+					name: "Other",
+				},
+			},
+		],
+	])("changes with %s", (_, hand, changed) => {
+		expect(fingerprint(changed)).not.toBe(fingerprint(hand));
 	});
 });
 
@@ -161,36 +297,6 @@ describe("an imported hand that was edited", () => {
 	});
 });
 
-describe("collected amounts", () => {
-	it("hold what each seat collected, as the history states it", () => {
-		expect(sourceOf(stars(psGtowCash)).collected).toEqual([
-			{ seat: 2, amount: 13850 },
-		]);
-		expect(sourceOf(stars(psSplitPot)).collected).toEqual([
-			{ seat: 2, amount: 440 },
-			{ seat: 3, amount: 439 },
-		]);
-		expect(sourceOf(gg(ggGtowMtt)).collected).toEqual([
-			{ seat: 2, amount: 21680 },
-		]);
-	});
-
-	it("add up a seat's share of every pot and run", () => {
-		for (const text of [psSidePots, ggRunItTwice, ggSidePotRake]) {
-			const hand = text === psSidePots ? stars(text) : gg(text);
-			const total = (sourceOf(hand).collected ?? []).reduce(
-				(sum, c) => sum + c.amount,
-				0,
-			);
-			const states = replay(hand);
-			const pots = states[states.length - 1].pots;
-			expect(total).toBe(
-				pots.reduce((sum, p) => sum + p.amount, 0) - hand.rake,
-			);
-		}
-	});
-});
-
 describe("GGPoker deductions", () => {
 	it("hold the parts of the rake and are written back while they add up", () => {
 		const hand = withoutRaw(gg(ggSampleCash));
@@ -201,5 +307,122 @@ describe("GGPoker deductions", () => {
 		// Once the rake no longer matches, it is written as rake alone.
 		const text = exportGGPoker({ ...hand, rake: hand.rake - 1 });
 		expect(text).toMatch(/\| Rake \$0\.1 \| Jackpot \$0 \| Bingo \$0 \|/);
+	});
+});
+
+describe("a GGPoker Total pot line that lists no parts (R1)", () => {
+	// The file is in GGPoker's 2020 layout ("Level2 (60/120)"), which the
+	// exporter does not write, so only the Total pot line is compared.
+	it("is written back with no parts, imported or migrated", () => {
+		const hand = withoutRaw(gg(ggRealNoParts));
+		expect(hand.deductions).toEqual([]);
+		const text = exportGGPoker(hand);
+		expect(text.split("\n")).toContain("Total pot 588");
+		expect(ggRealNoParts.split("\n")).toContain("Total pot 588");
+		const migrated = withoutRaw(migrate(asVersion1(gg(ggRealNoParts))));
+		expect(exportGGPoker(migrated)).toBe(text);
+	});
+});
+
+describe("a table name from the other site (R2)", () => {
+	it("is written as PokerStars names a tournament table", () => {
+		const text = exportPokerStars(withoutRaw(gg(ggGtowMtt)));
+		expect(text.split("\n")[1]).toBe(
+			"Table '99900003 7' 8-max Seat #3 is the button",
+		);
+	});
+
+	it("is written as GGPoker names a tournament table", () => {
+		const text = exportGGPoker(withoutRaw(stars(psGtowMtt)));
+		expect(text.split("\n")[1]).toBe("Table '14' 8-max Seat #5 is the button");
+	});
+
+	it("is made up for a cash hand, as before", () => {
+		expect(exportPokerStars(withoutRaw(gg(ggSampleCash))).split("\n")[1]).toBe(
+			"Table 'Replayer' 6-max Seat #4 is the button",
+		);
+		expect(exportGGPoker(withoutRaw(stars(psGtowCash))).split("\n")[1]).toBe(
+			"Table 'Replayer' 6-max Seat #3 is the button",
+		);
+	});
+
+	it("is made up when it has neither site's form", () => {
+		const fromGG = { ...withoutRaw(gg(ggGtowMtt)), tableName: "Final" };
+		expect(exportPokerStars(fromGG).split("\n")[1]).toMatch(
+			/^Table '99900003 1' /,
+		);
+		const fromStars = { ...withoutRaw(stars(psGtowMtt)), tableName: "Final" };
+		expect(exportGGPoker(fromStars).split("\n")[1]).toMatch(/^Table '1' /);
+	});
+});
+
+describe("a PokerStars hand with a cash-out line (R4)", () => {
+	// The awards can't be checked against a cash-out, so the collected lines
+	// may name anyone; the record must still be valid and export.
+	const text = psGtowCash
+		.replace(
+			"HRspike_Hero: calls $35\n",
+			"HRspike_Hero: calls $35\nHRspike_Hero cashed out the hand for $130 | Cash Out Fee $1.30\n",
+		)
+		.replace("HRspike_Hero collected", "Nobody collected");
+
+	it("imports as a valid record that exports", () => {
+		const hand = stars(text);
+		expect(validateSchema(hand)).toEqual([]);
+		expect(Object.keys(sourceOf(hand))).not.toContain("collected");
+		expect(exportPokerStars(hand).split("\n")[0]).toContain("#999000000001:");
+		expect(migrate(asVersion1(hand))).toEqual(hand);
+	});
+});
+
+describe("the version 2 fields' checks", () => {
+	const hand = stars(psGtowCash);
+	const source = sourceOf(hand);
+	it.each<[string, Record<string, unknown>]>([
+		["tableName", { tableName: "Two\nlines" }],
+		["tableName", { tableName: "" }],
+		["tableName", { tableName: 7 }],
+		["deductions", { deductions: "Rake 2" }],
+		["deductions", { deductions: [{ kind: "vig", amount: 1 }] }],
+		["deductions", { deductions: [{ kind: "rake", amount: -1 }] }],
+		["deductions", { deductions: [{ kind: "rake", amount: 0.5 }] }],
+		["source", { source: { ...source, headerTime: 5 } }],
+		["source", { source: { ...source, fingerprint: 5 } }],
+		["source", { source: { ...source, rawText: 5 } }],
+	])("reject a bad %s: %j", (path, patch) => {
+		expect(validateSchema({ ...hand, ...patch })).toEqual([
+			expect.objectContaining({ path }),
+		]);
+	});
+
+	it("write the header time again only while it reads as playedAt", () => {
+		const moved = (h: HandRecord): HandRecord => ({
+			...withoutRaw(h),
+			source: { ...sourceOf(h), playedAt: "2026-11-27T20:05:13.000Z" },
+		});
+		expect(exportPokerStars(moved(hand)).split("\n")[0]).toMatch(
+			/ - 2026\/11\/27 20:05:13 UTC \[2026\/11\/27 15:05:13 ET\]$/,
+		);
+		expect(exportGGPoker(moved(gg(ggGtowMtt))).split("\n")[0]).toMatch(
+			/ - 2026\/11\/27 20:05:13$/,
+		);
+	});
+});
+
+describe("synthetic hand ids", () => {
+	it("take their two parts from independent bits (R6)", () => {
+		const hand = withoutRaw(stars(psGtowCash));
+		const ids = new Set<string>();
+		const gaps = new Set<number>();
+		for (let i = 0; i < 400; i++) {
+			const text = exportPokerStars({ ...hand, tableName: `T${i}` });
+			const id = /#(\d{12}):/.exec(text)?.[1] as string;
+			ids.add(id);
+			// The old ids had their sixth digit block always 2 more than the
+			// first, modulo 4.
+			gaps.add((((Number(id.slice(6)) - Number(id.slice(1, 6))) % 4) + 4) % 4);
+		}
+		expect(ids.size).toBe(400);
+		expect(gaps.size).toBe(4);
 	});
 });

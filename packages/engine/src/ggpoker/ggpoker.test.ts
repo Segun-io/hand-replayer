@@ -17,6 +17,7 @@ import { replay, validate } from "../rules";
 import evCashout from "./fixtures/ev_cashout.txt?raw";
 import bbAnte from "./fixtures/mtt_bb_ante.txt?raw";
 import multiway from "./fixtures/multiway_allin.txt?raw";
+import realNoParts from "./fixtures/real_2020_mtt_total_pot_no_parts.txt?raw";
 import runItTwice from "./fixtures/run_it_twice.txt?raw";
 import sidePotRake from "./fixtures/side_pot_rake.txt?raw";
 import straddle from "./fixtures/straddle.txt?raw";
@@ -33,6 +34,7 @@ const fixtures = {
 	"multiway_allin.txt": multiway,
 	"straddle.txt": straddle,
 	"side_pot_rake.txt": sidePotRake,
+	"real_2020_mtt_total_pot_no_parts.txt": realNoParts,
 };
 
 const parseOne = (text: string) => {
@@ -815,6 +817,10 @@ describe("between GGPoker and PokerStars", () => {
 		const { source: _source, tournament, deductions: _deductions, ...rest } = h;
 		return {
 			...rest,
+			// A PokerStars tournament table is "<tournament id> <table number>",
+			// a GGPoker one the number alone. A cash table from the other site
+			// gets a made-up name.
+			tableName: tournament ? rest.tableName?.replace(/^\d+ /, "") : undefined,
 			showdown:
 				rest.showdown && [...rest.showdown].sort((a, b) => a.seat - b.seat),
 			tournament: tournament && { ...tournament, name: "", buyIn: 0 },

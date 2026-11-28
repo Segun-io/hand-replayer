@@ -2,10 +2,9 @@ import { evaluate } from "../evaluator";
 import {
 	type Action,
 	type Card,
-	contentKey,
 	fingerprint,
-	fnv1a,
 	type HandRecord,
+	syntheticDigits,
 } from "../hand";
 import { awardPots, replay, validate } from "../rules";
 import {
@@ -30,13 +29,6 @@ export interface ExportOptions {
 const MARKERS = { flop: "FLOP", turn: "TURN", river: "RIVER" } as const;
 const STREET_NAMES = { flop: "Flop", turn: "Turn", river: "River" } as const;
 
-function syntheticId(record: HandRecord, digits: number, salt: string) {
-	const text = salt + contentKey(record);
-	const a = fnv1a(text, 2166136261) % 100000;
-	const b = fnv1a(text, 3735928559) % 1000000;
-	return `9${String(a * 1000000 + b).padStart(11, "0")}`.slice(0, digits);
-}
-
 function clockwise(seats: number[], after: number): number[] {
 	const sorted = [...seats].sort((a, b) => a - b);
 	return [
@@ -53,8 +45,10 @@ function clockwise(seats: number[], after: number): number[] {
  * `source.fingerprint` still matches) and its header time while that still
  * reads as `playedAt`. Any other record, an edited one included, gets a
  * numeric 12-digit hand id derived from its content. The table name is the
- * record's, or a made-up one. Throws for a record that fails `validate`, has not
- * finished, or uses something PokerStars can't write (straddles, run it twice).
+ * record's, or a made-up one when it comes from another site's cash table;
+ * another site's tournament table is written in PokerStars' form. Throws for
+ * a record that fails `validate`, has not finished, or uses something
+ * PokerStars can't write (straddles, run it twice).
  */
 export function exportPokerStars(
 	record: HandRecord,
@@ -120,11 +114,20 @@ export function exportPokerStars(
 		/^\d+$/.test(source?.originalHandId ?? "") &&
 		source?.fingerprint === fingerprint(record)
 			? (source?.originalHandId as string)
-			: syntheticId(record, 12, "hand");
+			: syntheticDigits(record, 12, "hand");
 	const t = record.tournament;
 	const tournamentId =
-		t && /^\d+$/.test(t.id) ? t.id : syntheticId(record, 10, "tournament");
-	const table = record.tableName ?? (t ? `${tournamentId} 1` : "Replayer");
+		t && /^\d+$/.test(t.id) ? t.id : syntheticDigits(record, 10, "tournament");
+	// A table name from another site is written in PokerStars' form, which
+	// for a tournament is "<tournament id> <table number>": GGPoker's number
+	// alone goes after the id. A cash name from another site, or one that
+	// can't be put in that form, is made up as for a hand with no name.
+	const named = source && !fromStars && !t ? undefined : record.tableName;
+	const table = !t
+		? (named ?? "Replayer")
+		: named !== undefined && (fromStars || /^\d+ \d+$/.test(named))
+			? named
+			: `${tournamentId} ${named !== undefined && /^\d+$/.test(named) ? named : "1"}`;
 
 	const out: string[] = [];
 	if (t) {

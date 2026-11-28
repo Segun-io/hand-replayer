@@ -371,11 +371,9 @@ describe("records built in code", () => {
 		const text = exportPokerStars(codedTournament);
 		expect(text).toMatchSnapshot();
 		const parsed = withoutRaw(parseOne(text));
-		const {
-			headerTime: _headerTime,
-			collected: _collected,
-			...source
-		} = parsed.source as NonNullable<HandRecord["source"]>;
+		const { headerTime: _headerTime, ...source } = parsed.source as NonNullable<
+			HandRecord["source"]
+		>;
 		expect({ ...parsed, source }).toEqual(codedTournament);
 	});
 
@@ -787,10 +785,15 @@ describe("a sitting-out tournament player all in on a forced post who folds (#37
 
 			// The export writes the fold back. "1FPP" comes back as "Freeroll", the
 			// open buy-in finding R10 on #30, so the name is left out here.
-			const named = (h: HandRecord) => ({
-				...withoutRaw(h),
-				tournament: h.tournament && { ...h.tournament, name: "" },
-			});
+			// The name is part of the fingerprint, so that is left out too.
+			const named = (h: HandRecord) => {
+				const { fingerprint: _f, ...source } = withoutRaw(h).source ?? {};
+				return {
+					...withoutRaw(h),
+					source,
+					tournament: h.tournament && { ...h.tournament, name: "" },
+				};
+			};
 			expect(named(parseOne(exportPokerStars(hand)))).toEqual(named(hand));
 		},
 	);

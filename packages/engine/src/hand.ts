@@ -85,14 +85,11 @@ export interface HandRecord {
 		/**
 		 * `fingerprint(record)` when the hand was imported. A record whose
 		 * fingerprint has changed since has been edited, so it is no longer the
-		 * hand `originalHandId` names, and `collected` may no longer hold.
+		 * hand `originalHandId` names. A migration that changes anything the
+		 * fingerprint covers must store it again, as `migrate()` does for
+		 * version 1.
 		 */
 		fingerprint?: string;
-		/**
-		 * What each seat collected, in total over every pot and run, as the
-		 * history states it, so the winners can be shown without ranking hands.
-		 */
-		collected?: readonly { seat: number; amount: number }[];
 		/** The original text, so the hand can be parsed again. */
 		rawText?: string;
 	};
@@ -102,15 +99,53 @@ export interface HandError {
 	path: string;
 	reason: string;
 }
-/** The record's content as text with its keys sorted, apart from its versions, source and notes. */
+/**
+ * The hand as played, as text: what `fingerprint` and the exporters' synthetic
+ * ids are taken from.
+ *
+ * Two records are the same hand as played when an exporter writes the same
+ * text for both, apart from the hand id. So the key covers every field an exporter
+ * writes: the game, table size and name, blinds, ante, straddle, currency,
+ * button, hero, seats (number, name, stack, cards), actions in order, boards,
+ * showdown in order, rake and its parts, and the tournament's id, name, buy-in
+ * and level. It leaves out what no exporter writes: the versions, `source`,
+ * `notes`, and the tournament's `playersLeft` and `payouts`. Forms that mean
+ * the same are written one way: seats in seat order, `cards` that is `null`
+ * as absent, an empty `showdown` as absent, `undefined` values as absent, and
+ * keys sorted at every depth. Fields this list doesn't name, such as ones a
+ * later version adds, are covered while they are set.
+ *
+ * Changing this changes every fingerprint, so stored records then need a
+ * migration that stores theirs again.
+ */
 export function contentKey(record: HandRecord): string {
 	const {
 		version: _version,
 		schemaVersion: _schemaVersion,
 		source: _source,
 		notes: _notes,
+		seats,
+		showdown,
+		tournament,
 		...hand
 	} = record;
+	const played = {
+		...hand,
+		seats: [...seats]
+			.sort((a, b) => a.seat - b.seat)
+			.map(({ cards, ...seat }) => (cards ? { ...seat, cards } : seat)),
+		...(showdown?.length ? { showdown } : {}),
+		...(tournament
+			? {
+					tournament: {
+						id: tournament.id,
+						name: tournament.name,
+						buyIn: tournament.buyIn,
+						level: tournament.level,
+					},
+				}
+			: {}),
+	};
 	const sorted = (x: unknown): unknown =>
 		Array.isArray(x)
 			? x.map(sorted)
@@ -122,29 +157,59 @@ export function contentKey(record: HandRecord): string {
 							.map((k) => [k, sorted(x[k])]),
 					)
 				: x;
-	return JSON.stringify(sorted(hand));
+	return JSON.stringify(sorted(played));
 }
 
-/** FNV-1a. */
-export function fnv1a(text: string, seed: number): number {
-	let h = seed >>> 0;
+const MASK64 = (1n << 64n) - 1n;
+
+/**
+ * A 64-bit hash of the text's UTF-16 code units: FNV-1a, then MurmurHash3's
+ * 64-bit finaliser, so that every bit of the result, the low ones included,
+ * depends on the whole text.
+ */
+export function hash64(text: string): bigint {
+	// FNV-1a 64 in two 32-bit halves. Its prime is 2^40 + 435.
+	let hi = 0xcbf29ce4;
+	let lo = 0x84222325;
 	for (let i = 0; i < text.length; i++) {
-		h ^= text.charCodeAt(i);
-		h = Math.imul(h, 16777619) >>> 0;
+		lo = (lo ^ text.charCodeAt(i)) >>> 0;
+		const low = lo * 435;
+		const carry = Math.floor(low / 0x100000000);
+		hi = (Math.imul(hi, 435) + carry + (lo << 8)) >>> 0;
+		lo = low >>> 0;
 	}
+	let h = (BigInt(hi) << 32n) | BigInt(lo);
+	h ^= h >> 33n;
+	h = (h * 0xff51afd7ed558ccdn) & MASK64;
+	h ^= h >> 33n;
+	h = (h * 0xc4ceb9fe1a85ec53n) & MASK64;
+	h ^= h >> 33n;
 	return h;
 }
 
 /**
- * A short hash of the hand's content, leaving out its source and notes, so
- * that any change to the setup, the actions, the cards or the result changes
- * it. Importers store it in `source.fingerprint`.
+ * A hand id of `digits` decimal digits, derived from the hand as played
+ * (`contentKey`), so the same hand always gets the same id. It starts with 9,
+ * and the other digits are the hash modulo a power of ten, which spreads
+ * evenly over all of them.
+ */
+export function syntheticDigits(
+	record: HandRecord,
+	digits: number,
+	salt: string,
+): string {
+	const rest = digits - 1;
+	const n = hash64(salt + contentKey(record)) % 10n ** BigInt(rest);
+	return `9${n.toString().padStart(rest, "0")}`;
+}
+
+/**
+ * A 64-bit hash of the hand as played (see `contentKey`), as 16 hex digits.
+ * Importers store it in `source.fingerprint`; an exporter keeps a hand's
+ * original id only while it still matches.
  */
 export function fingerprint(record: HandRecord): string {
-	const text = contentKey(record);
-	return [2166136261, 3735928559]
-		.map((seed) => fnv1a(text, seed).toString(16).padStart(8, "0"))
-		.join("");
+	return hash64(contentKey(record)).toString(16).padStart(16, "0");
 }
 
 const DEDUCTION = /^(Rake|Jackpot|Bingo|Fortune|Tax) (\S+)$/;
@@ -191,8 +256,7 @@ function fromVersion1(h: Record<string, unknown>): Record<string, unknown> {
 					? { kind: m[1].toLowerCase(), amount: n }
 					: undefined;
 			});
-		if (parts?.length && parts.every((p) => p !== undefined))
-			out.deductions = parts;
+		if (parts?.every((p) => p !== undefined)) out.deductions = parts;
 	}
 	out.source = source;
 	if (validateSchema(out).length === 0)
@@ -463,19 +527,6 @@ export function validateSchema(value: unknown): HandError[] {
 			"source",
 			"Invalid source",
 		);
-		if (object(s) && s.collected !== undefined)
-			check(
-				Array.isArray(s.collected) &&
-					s.collected.every(
-						(c) =>
-							object(c) &&
-							seats.has(c.seat as number) &&
-							amount(c.amount) &&
-							c.amount > 0,
-					),
-				"source.collected",
-				"Invalid collected amounts",
-			);
 	}
 	if (h.notes !== undefined)
 		check(
