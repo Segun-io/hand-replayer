@@ -15,6 +15,7 @@ import headsUp from "./fixtures/heads_up.txt?raw";
 import real2009 from "./fixtures/real_2009_mtt_three_allins.txt?raw";
 import realAllInAnteFolds from "./fixtures/real_2010_mtt_allin_ante_folds.txt?raw";
 import realAllInBbFolds from "./fixtures/real_2010_mtt_allin_bb_folds.txt?raw";
+import realAllInSbFoldsHoldem from "./fixtures/real_2010_stt_allin_sb_folds_holdem.txt?raw";
 import realAllInBbFolds2012 from "./fixtures/real_2012_stt_allin_bb_folds.txt?raw";
 import realCash9max from "./fixtures/real_2016_cash_9max.txt?raw";
 import realHeadsUp from "./fixtures/real_2016_cash_heads_up.txt?raw";
@@ -734,6 +735,14 @@ describe("a sitting-out tournament player all in on a forced post who folds (#37
 				{ amount: 100, eligible: [3, 7] },
 				{ amount: 2590, eligible: [3, 7] },
 			],
+		},
+		{
+			// A real Badugi hand rewritten as Hold'em; see fixtures/README.md.
+			// Everyone folds, so PokerStars writes one pot, not a main and side pot.
+			name: "52589452703, all in on the small blind, everyone folds",
+			text: realAllInSbFoldsHoldem,
+			folder: 2,
+			pots: [{ amount: 125, eligible: [1] }],
 		},
 	])(
 		"imports $name and replays to the stated pots",

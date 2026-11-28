@@ -657,4 +657,84 @@ describe("a fold by a player all in on a forced post (#37)", () => {
 			{ path: "actions.4", reason: "Acting out of turn" },
 		]);
 	});
+
+	// Review of #40, R2: a fold that would leave a pot nobody can win.
+	const seated = (
+		stacks: Record<number, number>,
+		buttonSeat: number,
+		actions: Action[],
+	): HandRecord => ({
+		...hand([], actions),
+		tableSize: 9,
+		seats: Object.entries(stacks).map(([seat, stack]) => ({
+			seat: Number(seat),
+			name: `P${seat}`,
+			stack,
+		})),
+		buttonSeat,
+	});
+
+	it("is refused when every other player has folded", () => {
+		// Both blinds are all in for 1 and the button folds. Seat 2 may fold,
+		// since seat 5 can still win its 1, but seat 5 may not fold after it.
+		const h = seated({ 1: 1, 2: 1, 5: 1 }, 1, [
+			post(2, "sb", 1),
+			post(5, "bb", 1),
+			act(1, "fold"),
+			act(2, "fold"),
+			act(5, "fold"),
+		]);
+		expect(validate(h)).toEqual([
+			{ path: "actions.4", reason: "Acting out of turn" },
+		]);
+		const accepted = { ...h, actions: h.actions.slice(0, 4) };
+		expect(validate(accepted)).toEqual([]);
+		expect(replay(accepted).at(-1)?.pots).toEqual([
+			{ amount: 2, eligible: [5] },
+		]);
+	});
+
+	it("is refused when no player still in has put in as much as the folder", () => {
+		// Heads-up, each ante takes a whole stack: seat 7's second chip could
+		// only go to seat 7.
+		const h: HandRecord = {
+			...seated({ 3: 1, 7: 2 }, 7, [
+				post(3, "ante", 1),
+				post(7, "ante", 2),
+				act(7, "fold"),
+			]),
+			sb: 5,
+			bb: 10,
+			ante: 2,
+			anteType: "each",
+		};
+		expect(validate(h)).toEqual([
+			{ path: "actions.2", reason: "Acting out of turn" },
+		]);
+	});
+
+	it("keeps the pot boundary when the folder's stake went in as dead money", () => {
+		// Review of #40, R3: seat 6's BB ante takes its whole stack, so its
+		// stake is dead money below every live pot.
+		const h: HandRecord = {
+			...seated({ 3: 1, 4: 9, 6: 2 }, 3, [
+				post(4, "sb", 1),
+				post(6, "ante", 2),
+				act(3, "call", 1),
+				act(6, "fold"),
+			]),
+			ante: 2,
+			anteType: "bb",
+		};
+		expect(validate(h)).toEqual([]);
+		const states = replay(h);
+		expect(states.at(-2)?.pots).toEqual([
+			{ amount: 2, eligible: [3, 4, 6] },
+			{ amount: 2, eligible: [3, 4] },
+		]);
+		expect(states.at(-1)?.pots).toEqual([
+			{ amount: 2, eligible: [3, 4] },
+			{ amount: 2, eligible: [3, 4] },
+		]);
+	});
 });
