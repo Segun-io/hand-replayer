@@ -1,0 +1,160 @@
+# Replayer page design brief
+
+The design brief for the replayer page at `/` (issue #11). It was written before the page was built and updated to what was built. Change it together with the page.
+
+The code is in `apps/web/src/replayer`; the colours are in `packages/ui/src/styles/globals.css`. The page is built around the table that `packages/table` draws, and takes its look from [the table's brief](table.md): the same paper-and-ink or dark scoreboard colours, the same condensed type, flat fills, square corners, and one accent.
+
+## Purpose and audience
+
+No-Limit Hold'em players who have a hand history on their clipboard and want to study the hand or show it to someone, often on a phone. They must be able to paste the text and be watching the hand a moment later, step through it one action at a time, and read the numbers a player would work out at each step. The one thing the page makes obvious is **the table at the current step**; every control and number is arranged around it and none competes with it.
+
+## References
+
+These are the designer's picks, not the owner's:
+
+- **The table itself** (`docs/design/table.md`): colours by role, Barlow Semi Condensed, labels in small capitals over heavy figures, the accent bar that marks the player to act.
+- **Video players**: one row of transport controls under the picture, a scrubber across the whole width, Space to play.
+- **Sports scoreboards and box scores**: a grid of label-over-figure cells divided by hairlines, and a table of players with right-aligned numbers.
+
+## Where it lives
+
+The home page **is** the replayer. `/` opens on the paste view; a pasted hand replaces it with the replay view, in place and with no navigation, because nothing is saved yet and so no hand has an address.
+
+## Layout
+
+Two views, one at a time.
+
+**Paste view** (the empty state, and what "New hand" opens): one column, at most 720px wide, left-aligned in the centre of the page. A heading, one sentence, the paste box, the import message when there is one, then the "Replay hand" button. Pasting into the box imports at once; the button is for text that was typed or corrected.
+
+**Replay view**:
+
+| Width | Arrangement |
+| --- | --- |
+| Phone (360–639px) | One column. Top bar (48px). The table across the full width with no gutter, as tall as 4:3 upright (`133vw`) but never taller than the screen less the bar and transport (`100dvh - 11rem`), so that the scrubber and the transport row are on the first screen. Then the status line and scrubber, the transport row, the street row, the two switches; then the panel: hand, stats (2 columns), players, action log (its own scroll box, 18rem). 16px gutters. |
+| Tablet (640–1023px) | The same column. The table is `72vw` tall. Transport and streets share a row. Stats in 3 columns. 24px gutters. |
+| Desktop (1024px and up) | The page is exactly one screen tall and does not scroll. Top bar (56px), with the hand's title and detail on one line in it. Left: the table filling the height that is left, with the scrubber and one row of transport, streets and switches under it. Right: a panel 360px wide (400px from 1280px) with stats (2 columns), players, and the action log taking the rest of the height and scrolling inside. With nine players on a screen under about 800px tall the panel is taller than the screen; then the panel scrolls as a whole and the log keeps 9rem. |
+
+The table measures 4.3px a unit with nine seats at 360px wide when it is at least 420px tall, and 5.1px with six seats at 460px, which is why the phone shape is 4:3 upright (480px tall at 360px).
+
+States:
+
+- **Empty**: the paste view.
+- **Loading**: the table's font loads before the first draw; until then the stage says "Loading the table…". An equity that is still being worked out shows `…`.
+- **Error**: an import message under the paste box (below). If the font fails, an alert in the stage. If equity can't be worked out, `–`.
+- **Some hands imported, some not**: the replay view opens on the first hand, with a one-line notice above the panel ("Imported 2 hands. 1 problem in the text.") and a "Review" button that opens the paste view with the problems listed.
+- **Long content**: names are cut with an ellipsis in the players table and the log. Amounts are never cut. The log scrolls in its own box and follows the current step. A session of hundreds of hands is a native select. The problem list scrolls after 40% of the screen height.
+
+## Type
+
+**Barlow Semi Condensed** (already bundled for the table), weights 500, 600 and 700, for everything except pasted text.
+
+| Level | Size, weight, line height | Used for |
+| --- | --- | --- |
+| Display | 32px (44px from 768px), 700, 1.05 | Paste view heading |
+| Value | 22px, 700, 1.1, tabular figures | Stat values |
+| Body | 15px, 500, 1.4 | Sentences, log rows, names, messages |
+| Strong | 15px, 700 | Amounts in rows, message headings |
+| Control | 14px, 600 | Buttons, selects, street tabs, switch labels |
+| Label | 12px, 600, uppercase, tracking 0.06em | Stat labels, column heads, section titles, status line, tags |
+| Mono | 13px, 400, 1.5, the system monospace | The paste box and quoted lines of pasted text |
+
+## Spacing
+
+One scale: **4** (inside tags, between a label and its value), **8** (between controls in a row, cell padding top and bottom), **12** (cell padding left and right, between rows of controls), **16** (phone gutter, panel padding), **24** (between sections, tablet and desktop gutter), **32** (above the paste view heading).
+
+## Colour
+
+Tokens by role, defined once in `packages/ui/src/styles/globals.css` as the UI kit's variables, so the kit's components take them. The values are the table's (`packages/table/src/theme.ts`); the page follows the system's light or dark setting and the table is drawn in the same theme. The page background is the canvas background, so the canvas has no visible edge.
+
+| Role | Kit variable | Dark | Light |
+| --- | --- | --- | --- |
+| Background | `--background` | `#0E1311` | `#F3F0E8` |
+| Surface (panel cells, fields) | `--card` | `#141A17` | `#FFFFFF` |
+| Raised (hover, current row, tags) | `--muted`, `--secondary`, `--accent` | `#2B3731` | `#E6E2D6` |
+| Text | `--foreground` | `#F4F0E7` | `#18201C` |
+| Muted text | `--muted-foreground` | `#A7B2A9` | `#56615A` |
+| Hairline (dividers, not a control's edge) | `--border` | `#27332D` | `#D5D0C2` |
+| Control edge | `--input` | `#6F8177` | `#7C857E` |
+| Accent (the table's accent) | `--primary`, `--ring` | `#F2B33D` | `#B4530A` |
+| Text on accent | `--primary-foreground` | `#1A1408` | `#FFFFFF` |
+| Danger | `--destructive` | `#C8372F` | `#C8372F` |
+| Card face, suits | `--card-face`, `--suit-*` | `#FAF8F2`, the table's four | `#FFFFFF`, the same |
+
+Contrast, calculated (WCAG):
+
+| Pairing | Dark | Light |
+| --- | --- | --- |
+| Text on background | 16.5 | 14.6 |
+| Text on surface | 15.5 | 16.6 |
+| Text on raised | 10.9 | 12.9 |
+| Muted on background | 8.6 | 5.7 |
+| Muted on surface | 8.1 | 6.5 |
+| Muted on raised | 5.7 | 5.0 |
+| Text on accent (Play button, fresh tag) | 9.8 | 5.0 |
+| White on danger (`LINE 12` tag, all-in tag) | 5.2 | 5.2 |
+| Spade, heart, diamond, club on card face | 16.7, 5.1, 5.7, 5.1 | 17.7, 5.4, 6.0, 5.4 |
+| Accent on background (focus outline, bars, switch; not text) | 10.1 | 4.4 |
+| Accent on surface, on raised (bars; not text) | 9.5, 6.7 | 5.0, 3.9 |
+| Danger on background, on surface (bar; not text) | 3.6, 3.4 | 4.6, 5.2 |
+| Control edge on background, on surface (not text) | 4.5, 4.3 | 3.3, 3.8 |
+
+Rules that follow from the numbers:
+
+- The accent is never the colour of small text: on the light background it is 4.4:1. It is a fill with its own text colour, a bar, an outline or a switch.
+- Danger is never a text colour (3.6:1 on the dark background). An error is normal text beside a danger bar, with the line number on a danger tag.
+- The hairline is decoration (1.4:1) and never the only edge of a control; controls use the control edge.
+- Cards in the page are small card faces with the suit's colour on them, as on the table, so a spade is never dark ink on the dark background. In the light theme a card face has a 1px ink border.
+- Colour is never the only signal: the player to act has a bar and the words "to act", a fold and an all-in are words, a switch moves its thumb, the current street has a bar.
+
+## Motion
+
+The only motion is the table's own (see its brief). Play runs the clock at the chosen speed. A step forward plays the move into the next step and stops when it has settled; a step back, a jump to a street, the scrubber and a log row go straight to the settled step. Buttons move down 1px while pressed. Under reduced motion nothing tweens: a step lands settled, and Play goes from one settled step to the next every 1000ms divided by the speed.
+
+## Components and their states
+
+Every control: **focus** is a 2px accent outline, 2px off the control; **disabled** is 50% opacity and takes no pointer; **active** moves 1px down. Corners are square.
+
+- **Top bar**: the wordmark (label level, tracking 0.14em) on the left; in the replay view, "New hand" (outline button) on the right.
+- **Button**: primary (accent fill, text on accent; hover 85% accent) is used once per view, for "Replay hand" and for Play/Pause. Outline (surface, control edge; hover raised) for step back, step forward, "New hand". Ghost (no edge; hover raised) for "Cancel" and "Review". 44px tall.
+- **Paste box**: a textarea, mono, surface, control edge, at least 240px tall; the placeholder is the first line of a PokerStars hand.
+- **Import message**: a surface block with a 4px danger bar on its left. A heading ("2 problems in this text", or "GGPoker hand histories are not supported yet"), then one row per problem: a `LINE 12` tag (white on danger), the message, and under it the line itself in mono, muted, cut to one line. A row is a button that selects that line in the paste box; hover is raised.
+- **Stage**: the canvas, `role="img"`, labelled with the street, the step, the action and the pot. Every hand the record knows is face up from the deal, which is what lets equity be shown on every street; equity is drawn on the plates as the renderer rounds it, and to one decimal in the players table.
+- **Status line**: label level, muted: `FLOP · STEP 12 OF 23`.
+- **Scrubber**: a range input with one stop per step. A 4px track in the control edge colour, the part behind the thumb in the accent, a square 20px accent thumb. 44px tall to the finger.
+- **Transport**: step back (icon, outline, 44px square), Play/Pause (primary, icon and word, 104px wide), step forward, and the speed select (0.5×, 1×, 2×, 4×).
+- **Street tabs**: Preflop, Flop, Turn, River, equal widths, 44px tall, joined by hairlines. The current street: text colour, raised fill, a 3px accent bar along the bottom. Others: muted text; hover raised. A street the hand did not reach is disabled.
+- **Switch** ("BB", "Hide names"): a label and a square track 36 × 20px with a square thumb. Off: surface track with the control edge, muted thumb on the left. On: accent track, thumb in the text-on-accent colour on the right. The whole label is the 44px target.
+- **Select** (hand, speed): native, 44px tall, surface, control edge.
+- **Hand block**: the title (strong) and one muted line: site, hand number, level, blinds and ante, players. Below 1024px it heads the panel; from 1024px it is one line in the top bar. With several hands, the "Hand" select, labelled `HAND 2 OF 3`, in the panel.
+- **Stats grid**: label over value in cells on the surface, divided by hairlines. The first cell spans the row: who is to act. Then Pot, Effective, SPR, To call, Pot odds, Bet size. A figure that does not apply is `–`.
+- **Players table**: position (label level), name, stack, equity, and M in tournaments; figures right-aligned and tabular. To act: a 3px accent bar on the row's left and the word in a visually hidden cell. Folded: the row is muted and says `FOLD`. All in: an `ALL-IN` tag (white on danger). Equity: a percentage to one decimal, `unknown` (muted) when the cards aren't known, `…` while it is worked out, `–` when folded or when no other hand is known. When some hands still in are unknown, a line under the table says equity counts only the known hands.
+- **Action log**: one row per step so far, grouped under street rows that show the board as cards. The current row: raised fill and a 3px accent bar on its left. A row is a button that goes to its step; hover is raised. The box follows the current step. Rows are 36px tall, not 44px: they repeat what the scrubber and the step buttons do, and nine folds at 44px would push the current row out of the box.
+- **Card**: a small card face, rank and suit side by side in the suit's colour, 700.
+- **Shortcut hint** (desktop only): `←` `→` step, `Space` play, `B` big blinds, as key caps in the label level.
+
+## Access
+
+- Every number the table shows is also in the page: pot and stats in a definition list, stacks and equity in a table.
+- The canvas is an image with a label for the current step; the status line is a live region.
+- Tab order follows the page: top bar, scrubber, transport, speed, streets, switches, hand select, log rows.
+- Keys, when the focus is not in a field: `←` and `→` step, `Space` plays and pauses (on a focused button it presses that button), `B` switches between chips and big blinds. On the scrubber the arrow keys step as well.
+- Every control is at least 44px tall, except the rows of the action log and of the problem list (36px and up); the focus outline shows on every surface.
+- At 360px nothing is wider than the page.
+
+## Measured on the page
+
+Measured from the computed styles of the rendered page at 1440px, in both themes (the smallest text of each pairing):
+
+| Pairing | Dark | Light |
+| --- | --- | --- |
+| Text on background (13px) | 16.49 | 14.61 |
+| Muted on background (12px labels) | 8.56 | 5.67 |
+| Text on surface (12px key caps, 13px mono) | 15.52 | 16.64 |
+| Muted on surface (12px labels, 13px quoted lines) | 8.05 | 6.46 |
+| Text on raised (current street, current log row) | 10.90 | 12.85 |
+| Text on accent (Play, `WINS`) | 9.84 | 5.02 |
+| White on danger (`LINE 5`, `ALL-IN`) | 5.19 | 5.19 |
+| Control edge on the page, on its own fill (not text) | 4.54, 4.27 | 3.34, 3.81 |
+| Accent fill, bar and focus outline on the page (not text) | 10.08 | 4.41 |
+
+Every control shows the 2px accent outline when reached with Tab, 2px off it (inside the box for log rows), in both themes.
