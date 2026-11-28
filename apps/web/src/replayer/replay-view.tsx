@@ -29,6 +29,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { type StepEquity, useEquity } from "./equity";
+import { ExportTextButton } from "./export-text";
 import {
 	handOption,
 	handTitle,
@@ -189,6 +190,7 @@ export function ReplayView(props: {
 					onAnonymize={setAnonymize}
 					speed={speed}
 					onSpeed={setSpeed}
+					exportable={!props.embed}
 				/>
 			) : (
 				<main className="flex flex-col gap-6 p-4 sm:p-6">
@@ -215,6 +217,8 @@ function Replay(props: {
 	onAnonymize: (anonymize: boolean) => void;
 	speed: Speed;
 	onSpeed: (speed: Speed) => void;
+	/** Offers hand-history export; the embed doesn't. */
+	exportable: boolean;
 }) {
 	const { timeline, units, anonymize, speed, onUnits } = props;
 	const { record, frames } = timeline;
@@ -414,7 +418,7 @@ function Replay(props: {
 							})}
 						</fieldset>
 
-						<div className="flex items-center gap-4 lg:ml-auto">
+						<div className="flex flex-wrap items-center gap-x-4 lg:ml-auto">
 							<Toggle
 								label="BB"
 								checked={units === "bb"}
@@ -425,6 +429,9 @@ function Replay(props: {
 								checked={anonymize}
 								onChange={props.onAnonymize}
 							/>
+							{props.exportable && (
+								<ExportTextButton timeline={timeline} anonymize={anonymize} />
+							)}
 						</div>
 					</div>
 				</div>

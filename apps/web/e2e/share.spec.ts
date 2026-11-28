@@ -325,6 +325,37 @@ test("/embed/:id renders the replayer alone, and any site may frame it", async (
 	}
 });
 
+test("a saved hand's page exports its text with names hidden as the page hides them, and the embed has no Export text", async ({
+	page,
+}) => {
+	const { path, publicId } = await saveHand(page);
+	await page.goto(path);
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await page.getByRole("button", { name: "Export text" }).click();
+	const dialog = page.getByRole("dialog", { name: "Export hand history" });
+	// Names start hidden on the page, and so in the text.
+	await expect(dialog.getByRole("switch")).toBeChecked();
+	const box = dialog.getByLabel("PokerStars text");
+	const text = await box.inputValue();
+	expect(text).toContain("Dealt to Hero [");
+	for (const seat of mtt.seats)
+		if (seat.seat !== hero.seat) expect(text).not.toContain(seat.name);
+	expect(text).not.toContain(handNumber);
+	expect(text).not.toContain(tournamentNumber);
+	// Shown, the names give the history's own text back, number and all.
+	await dialog.getByRole("switch").click();
+	await expect(box).toHaveValue(new RegExp(`^PokerStars Hand #${handNumber}:`));
+	const shown = await box.inputValue();
+	for (const seat of mtt.seats) expect(shown).toContain(`: ${seat.name} (`);
+	await page.keyboard.press("Escape");
+
+	await page.goto(`/embed/${publicId}`);
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await expect(page.getByRole("button", { name: "Export text" })).toHaveCount(
+		0,
+	);
+});
+
 test("the share dialog says what anyone with the link gets", async ({
 	page,
 }) => {
