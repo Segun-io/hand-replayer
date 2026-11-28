@@ -210,6 +210,30 @@ function run(record: HandRecord): State[] {
 			p.stack += excess;
 			p.allIn = false;
 		}
+		settle();
+	};
+	// Once no more chips can go in (one player is left, or no more than one
+	// can still bet), a player can win from each other player no more than
+	// they put in themselves (#47). So what any player put in above the most
+	// that a player still in put in goes back to them, like the uncalled bet
+	// above, even when two players or more put it in and folded: an extra big
+	// blind and a small blind that fold to a big blind all in for less, say,
+	// or blinds that fold to a straddle all in for less. Without this those
+	// chips make a pot nobody can win. While two players or more can still
+	// bet, the chips stay in, since one of them may yet match them. Dead money
+	// is not part of a stake and stays in.
+	const settle = () => {
+		const left = players.filter((p) => !p.folded);
+		if (left.length > 1 && active().length > 1) return;
+		const most = Math.max(0, ...left.map((p) => p.contributed));
+		for (const p of players) {
+			const excess = p.contributed - most;
+			if (excess <= 0) continue;
+			p.bet = Math.max(0, p.bet - excess);
+			p.contributed -= excess;
+			p.stack += excess;
+			p.allIn = false;
+		}
 	};
 	const choose = (after: number) => {
 		if (players.filter((p) => !p.folded).length <= 1) {
@@ -360,7 +384,9 @@ function run(record: HandRecord): State[] {
 				// so awarding the pots throws. So it is refused. The one exception
 				// is the seat after the big blind, the only seat that could
 				// straddle before #42: it may still straddle all in for less than
-				// the big blind, as on main, and #47 decides whether that stays.
+				// the big blind, as on main. #47 keeps that: what the blinds put
+				// in above such a straddle goes back to them once the betting is
+				// over (see `settle`), so its pots can all be won.
 				const mainStraddleSeat =
 					a.seat === clockwise(seats, bb as number)[0] &&
 					a.seat !== bb &&
@@ -467,6 +493,8 @@ function run(record: HandRecord): State[] {
 			})()
 		) {
 			p.folded = true;
+			// The fold may leave one player, or none who can still bet.
+			if (s.toAct === null) settle();
 		} else {
 			if (!postsComplete) fail(i, "Missing forced posts");
 			if (a.seat !== s.toAct) fail(i, "Acting out of turn");

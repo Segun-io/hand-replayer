@@ -710,8 +710,8 @@ describe("rules", () => {
 			},
 		);
 		it("the seat after the big blind may still straddle all in below it, as on main", () => {
-			// main accepts a short straddle from this seat however short; whether
-			// that should stay is #47's question, so this PR leaves it as it is.
+			// main accepts a short straddle from this seat however short, and #47
+			// keeps it, making its pots winnable instead.
 			const s = last({
 				...straddled(post(4, "straddle", 1)),
 				seats: six.seats.map((p) => (p.seat === 4 ? { ...p, stack: 1 } : p)),
@@ -1136,6 +1136,116 @@ describe("a fold by a player all in on a forced post (#37)", () => {
 		expect(states.at(-1)?.pots).toEqual([
 			{ amount: 2, eligible: [3, 4] },
 			{ amount: 2, eligible: [3, 4] },
+		]);
+	});
+});
+
+// #47: when the betting is over, a player can win from each other player no
+// more than they put in themselves, so chips above what every player still
+// in put in go back to the players who put them in.
+describe("chips nobody still in can win go back to who put them in (#47)", () => {
+	const seated = (
+		stacks: Record<number, number>,
+		buttonSeat: number,
+		actions: Action[],
+		blinds: Partial<HandRecord> = {},
+	): HandRecord => ({
+		...hand([], actions),
+		tableSize: 9,
+		seats: Object.entries(stacks).map(([seat, stack]) => ({
+			seat: Number(seat),
+			name: `P${seat}`,
+			stack,
+		})),
+		buttonSeat,
+		...blinds,
+	});
+	const stacks = (s: { players: { seat: number; stack: number }[] }) =>
+		Object.fromEntries(s.players.map((p) => [p.seat, p.stack]));
+
+	it("an extra big blind and the small blind fold to a short all-in big blind", () => {
+		// The issue's record: seat 8's big blind is 1, all it has.
+		const h = seated(
+			{ 1: 88, 2: 87, 7: 858, 8: 1 },
+			2,
+			[
+				post(7, "sb", 5),
+				post(8, "bb", 1),
+				post(1, "extraBb", 10),
+				act(1, "fold"),
+				act(2, "fold"),
+				act(7, "fold"),
+			],
+			{ sb: 5, bb: 10 },
+		);
+		const s = last(h);
+		// Seat 8 wins 1 from seat 1 and 1 from seat 7; the other 9 and 4 they
+		// put in go back to them.
+		expect(s.pots).toEqual([{ amount: 3, eligible: [8] }]);
+		expect(stacks(s)).toEqual({ 1: 87, 2: 87, 7: 857, 8: 0 });
+		expect(awardPots(s, { rank: () => 0 })).toEqual({ 1: 0, 2: 0, 7: 0, 8: 3 });
+	});
+
+	it("an extra big blind and the small blind fold to a short straddle and a short big blind", () => {
+		// The seat after the big blind straddles all in for 1, below both
+		// blinds, as it may since before #42. Seats 1 and 2 are all in for 1
+		// each, so each wins 1 from seat 4 and 1 from seat 5, and the rest of
+		// what seats 4 and 5 put in goes back to them.
+		const h = seated(
+			{ 1: 1, 2: 1, 4: 9, 5: 3 },
+			4,
+			[
+				post(5, "sb", 2),
+				post(1, "bb", 1),
+				post(4, "extraBb", 4),
+				post(2, "straddle", 1),
+				act(4, "fold"),
+				act(5, "fold"),
+			],
+			{ sb: 2, bb: 4, straddle: 8 },
+		);
+		const s = last(h);
+		expect(s.toAct).toBeNull();
+		expect(s.pots).toEqual([{ amount: 4, eligible: [1, 2] }]);
+		expect(stacks(s)).toEqual({ 1: 0, 2: 0, 4: 8, 5: 2 });
+		expect(awardPots(s, { rank: (seat) => seat })).toEqual({
+			1: 0,
+			2: 4,
+			4: 0,
+			5: 0,
+		});
+		// Seat 1, all in on its blind, may still fold as the turn passes it
+		// (#40); seat 2 then wins the same 4.
+		const folded = last({ ...h, actions: [...h.actions, act(1, "fold")] });
+		expect(folded.pots).toEqual([{ amount: 4, eligible: [2] }]);
+		expect(stacks(folded)).toEqual({ 1: 0, 2: 0, 4: 8, 5: 2 });
+		expect(awardPots(folded, { rank: () => 0 })).toEqual({
+			1: 0,
+			2: 4,
+			4: 0,
+			5: 0,
+		});
+	});
+
+	it("leaves the chips in while a player still in can match them", () => {
+		// Seat 4 is all in for less than both blinds, but seats 2 and 3 can
+		// still bet, so what they put in above seat 4 stays in.
+		const h = seated(
+			{ 1: 100, 2: 100, 3: 100, 4: 1 },
+			1,
+			[
+				post(2, "sb", 2),
+				post(3, "bb", 4),
+				post(4, "straddle", 1),
+				act(1, "fold"),
+			],
+			{ sb: 2, bb: 4, straddle: 8 },
+		);
+		const s = last(h);
+		expect(s.toAct).toBe(2);
+		expect(s.pots).toEqual([
+			{ amount: 3, eligible: [2, 3, 4] },
+			{ amount: 4, eligible: [2, 3] },
 		]);
 	});
 });
