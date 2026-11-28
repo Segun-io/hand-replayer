@@ -1,0 +1,48 @@
+Poker Hand #TM9990000103: Tournament #99900010, Replayer Fixture $11 Hold'em No Limit - Level9(400/800) - 2026/11/20 19:00:05
+Table '3' 8-max Seat #2 is the button
+Seat 1: c1d2e3f4 (31,200 in chips)
+Seat 2: a5b6c7d8 (18,450 in chips)
+Seat 3: e9f0a1b2 (24,000 in chips)
+Seat 4: c3d4e5f6 (40,615 in chips)
+Seat 5: a7b8c9d0 (12,980 in chips)
+Seat 6: Hero (27,330 in chips)
+Seat 7: e1f2a3b4 (9,875 in chips)
+Seat 8: c5d6e7f8 (35,550 in chips)
+c3d4e5f6: posts the ante 800
+e9f0a1b2: posts small blind 400
+c3d4e5f6: posts big blind 800
+*** HOLE CARDS ***
+Dealt to c1d2e3f4 
+Dealt to a5b6c7d8 
+Dealt to e9f0a1b2 
+Dealt to c3d4e5f6 
+Dealt to a7b8c9d0 
+Dealt to Hero [Ac Qd]
+Dealt to e1f2a3b4 
+Dealt to c5d6e7f8 
+a7b8c9d0: folds
+Hero: raises 960 to 1,760
+e1f2a3b4: folds
+c5d6e7f8: folds
+c1d2e3f4: folds
+a5b6c7d8: folds
+e9f0a1b2: folds
+c3d4e5f6: calls 960
+*** FLOP *** [Td 6h 2c]
+c3d4e5f6: checks
+Hero: bets 1,900
+c3d4e5f6: folds
+Uncalled bet (1,900) returned to Hero
+*** SHOWDOWN ***
+Hero collected 4,720 from pot
+*** SUMMARY ***
+Total pot 4,720 | Rake 0 | Jackpot 0 | Bingo 0 | Fortune 0 | Tax 0
+Board [Td 6h 2c]
+Seat 1: c1d2e3f4 folded before Flop (didn't bet)
+Seat 2: a5b6c7d8 (button) folded before Flop (didn't bet)
+Seat 3: e9f0a1b2 (small blind) folded before Flop
+Seat 4: c3d4e5f6 (big blind) folded on the Flop
+Seat 5: a7b8c9d0 folded before Flop (didn't bet)
+Seat 6: Hero won (4,720)
+Seat 7: e1f2a3b4 folded before Flop (didn't bet)
+Seat 8: c5d6e7f8 folded before Flop (didn't bet)

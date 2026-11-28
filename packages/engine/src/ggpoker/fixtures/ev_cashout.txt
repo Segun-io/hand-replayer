@@ -1,0 +1,46 @@
+Poker Hand #HD9990000102: Hold'em No Limit ($0.02/$0.05) - 2026/11/20 18:15:40
+Table 'NLHReplayer1' 6-max Seat #3 is the button
+Seat 1: 2b3c4d5e ($5 in chips)
+Seat 2: 6f7a8b9c ($6.2 in chips)
+Seat 3: Hero ($5.48 in chips)
+Seat 4: 0d1e2f3a ($4.1 in chips)
+Seat 5: 4b5c6d7e ($5.05 in chips)
+Seat 6: 8f9a0b1c ($7.75 in chips)
+0d1e2f3a: posts small blind $0.02
+4b5c6d7e: posts big blind $0.05
+*** HOLE CARDS ***
+Dealt to 2b3c4d5e 
+Dealt to 6f7a8b9c 
+Dealt to Hero [Qs Qd]
+Dealt to 0d1e2f3a 
+Dealt to 4b5c6d7e 
+Dealt to 8f9a0b1c 
+8f9a0b1c: folds
+2b3c4d5e: raises $0.1 to $0.15
+6f7a8b9c: folds
+Hero: raises $0.35 to $0.5
+0d1e2f3a: folds
+4b5c6d7e: folds
+2b3c4d5e: calls $0.35
+*** FLOP *** [Qh 9c 4d]
+2b3c4d5e: checks
+Hero: bets $0.6
+2b3c4d5e: raises $3.9 to $4.5 and is all-in
+Hero: calls $3.9
+Hero: shows [Qs Qd] (Three Queens)
+2b3c4d5e: shows [Jc Tc] (Queen-High)
+Hero: Chooses to EV Cashout 
+*** TURN *** [Qh 9c 4d] [8s]
+*** RIVER *** [Qh 9c 4d 8s] [2c]
+Hero: Receives Cashout ($7.8)
+*** SHOWDOWN ***
+2b3c4d5e collected $9.72 from pot
+*** SUMMARY ***
+Total pot $10.07 | Rake $0.3 | Jackpot $0.05 | Bingo $0 | Fortune $0 | Tax $0
+Board [Qh 9c 4d 8s 2c]
+Seat 1: 2b3c4d5e showed [Jc Tc] and won ($9.72) with Queens-High Straight
+Seat 2: 6f7a8b9c folded before Flop (didn't bet)
+Seat 3: Hero (button) showed [Qs Qd] and lost with Three Queens, EV Cashout ($7.8)
+Seat 4: 0d1e2f3a (small blind) folded before Flop
+Seat 5: 4b5c6d7e (big blind) folded before Flop
+Seat 6: 8f9a0b1c folded before Flop (didn't bet)

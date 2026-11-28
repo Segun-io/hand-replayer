@@ -1,0 +1,40 @@
+Poker Hand #HD9990000105: Hold'em No Limit ($0.02/$0.05) - 2026/11/21 10:00:00
+Table 'NLHReplayer2' 6-max Seat #6 is the button
+Seat 1: 0a1b2c3d ($5 in chips)
+Seat 2: 4e5f6a7b ($5.3 in chips)
+Seat 3: Hero ($5 in chips)
+Seat 4: 8c9d0e1f ($4.8 in chips)
+Seat 5: 2a3b4c5d ($6 in chips)
+Seat 6: 6e7f8a9b ($5.12 in chips)
+0a1b2c3d: posts small blind $0.02
+4e5f6a7b: posts big blind $0.05
+Hero: straddle $0.1
+*** HOLE CARDS ***
+Dealt to 0a1b2c3d 
+Dealt to 4e5f6a7b 
+Dealt to Hero [9s 8s]
+Dealt to 8c9d0e1f 
+Dealt to 2a3b4c5d 
+Dealt to 6e7f8a9b 
+8c9d0e1f: folds
+2a3b4c5d: raises $0.2 to $0.3
+6e7f8a9b: folds
+0a1b2c3d: folds
+4e5f6a7b: folds
+Hero: calls $0.2
+*** FLOP *** [Jh 5s 5d]
+Hero: checks
+2a3b4c5d: bets $0.25
+Hero: folds
+Uncalled bet ($0.25) returned to 2a3b4c5d
+*** SHOWDOWN ***
+2a3b4c5d collected $0.64 from pot
+*** SUMMARY ***
+Total pot $0.67 | Rake $0.03 | Jackpot $0 | Bingo $0 | Fortune $0 | Tax $0
+Board [Jh 5s 5d]
+Seat 1: 0a1b2c3d (small blind) folded before Flop
+Seat 2: 4e5f6a7b (big blind) folded before Flop
+Seat 3: Hero folded on the Flop
+Seat 4: 8c9d0e1f folded before Flop (didn't bet)
+Seat 5: 2a3b4c5d won ($0.64)
+Seat 6: 6e7f8a9b (button) folded before Flop (didn't bet)

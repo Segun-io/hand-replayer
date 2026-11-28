@@ -1,0 +1,47 @@
+Poker Hand #HD9990000106: Hold'em No Limit ($0.02/$0.05) - 2026/11/21 11:30:00
+Table 'NLHReplayer3' 6-max Seat #1 is the button
+Seat 1: Hero ($5.32 in chips)
+Seat 2: 3e4f5a6b ($3.98 in chips)
+Seat 3: 7c8d9e0f ($3.86 in chips)
+Seat 4: 1a2b3c4e ($5 in chips)
+Seat 5: 5f6a7b8c ($7.77 in chips)
+Seat 6: 9d0e1f2a ($6.85 in chips)
+3e4f5a6b: posts small blind $0.02
+7c8d9e0f: posts big blind $0.05
+*** HOLE CARDS ***
+Dealt to Hero [Kd Ks]
+Dealt to 3e4f5a6b 
+Dealt to 7c8d9e0f 
+Dealt to 1a2b3c4e 
+Dealt to 5f6a7b8c 
+Dealt to 9d0e1f2a 
+1a2b3c4e: folds
+5f6a7b8c: folds
+9d0e1f2a: folds
+Hero: raises $0.07 to $0.12
+3e4f5a6b: raises $0.39 to $0.51
+7c8d9e0f: calls $0.46
+Hero: calls $0.39
+*** FLOP *** [Jc 6d 4h]
+3e4f5a6b: bets $1.15
+7c8d9e0f: raises $2.2 to $3.35 and is all-in
+Hero: raises $1.46 to $4.81 and is all-in
+3e4f5a6b: calls $2.32 and is all-in
+Uncalled bet ($1.34) returned to Hero
+Hero: shows [Kd Ks] (Pair of Kings)
+3e4f5a6b: shows [Ah Qh] (Ace-High)
+7c8d9e0f: shows [Jd Td] (Pair of Jacks)
+*** TURN *** [Jc 6d 4h] [2s]
+*** RIVER *** [Jc 6d 4h 2s] [8c]
+*** SHOWDOWN ***
+Hero collected $11.05 from pot
+Hero collected $0.23 from pot
+*** SUMMARY ***
+Total pot $11.82 | Rake $0.49 | Jackpot $0.05 | Bingo $0 | Fortune $0 | Tax $0
+Board [Jc 6d 4h 2s 8c]
+Seat 1: Hero (button) showed [Kd Ks] and won ($11.28) with Pair of Kings
+Seat 2: 3e4f5a6b (small blind) showed [Ah Qh] and lost with Ace-High
+Seat 3: 7c8d9e0f (big blind) showed [Jd Td] and lost with Pair of Jacks
+Seat 4: 1a2b3c4e folded before Flop (didn't bet)
+Seat 5: 5f6a7b8c folded before Flop (didn't bet)
+Seat 6: 9d0e1f2a folded before Flop (didn't bet)

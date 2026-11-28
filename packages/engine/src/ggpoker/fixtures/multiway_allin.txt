@@ -1,0 +1,50 @@
+Poker Hand #TM9990000104: Tournament #99900010, Replayer Fixture $11 Hold'em No Limit - Level15(1,500/3,000) - 2026/11/20 20:30:44
+Table '3' 8-max Seat #8 is the button
+Seat 1: Hero (48,250 in chips)
+Seat 2: aa11bb22 (21,400 in chips)
+Seat 4: cc33dd44 (63,900 in chips)
+Seat 5: ee55ff66 (12,375 in chips)
+Seat 7: 77aa88bb (90,120 in chips)
+Seat 8: 99cc00dd (35,000 in chips)
+Hero: posts the ante 375
+aa11bb22: posts the ante 375
+cc33dd44: posts the ante 375
+ee55ff66: posts the ante 375
+77aa88bb: posts the ante 375
+99cc00dd: posts the ante 375
+Hero: posts small blind 1,500
+aa11bb22: posts big blind 3,000
+*** HOLE CARDS ***
+Dealt to Hero [Ah Ad]
+Dealt to aa11bb22 
+Dealt to cc33dd44 
+Dealt to ee55ff66 
+Dealt to 77aa88bb 
+Dealt to 99cc00dd 
+cc33dd44: raises 3,600 to 6,600
+ee55ff66: raises 5,400 to 12,000 and is all-in
+77aa88bb: folds
+99cc00dd: folds
+Hero: raises 35,875 to 47,875 and is all-in
+aa11bb22: calls 18,025 and is all-in
+cc33dd44: calls 41,275
+ee55ff66: shows [6c 7c]
+Hero: shows [Ah Ad]
+aa11bb22: shows [Kc Ks]
+cc33dd44: shows [Qh Qs]
+*** FLOP *** [8d 9h Kd]
+*** TURN *** [8d 9h Kd] [2s]
+*** RIVER *** [8d 9h Kd 2s] [5c]
+*** SHOWDOWN ***
+ee55ff66 collected 50,250 from pot
+aa11bb22 collected 27,075 from pot
+Hero collected 53,700 from pot
+*** SUMMARY ***
+Total pot 131,025 | Rake 0 | Jackpot 0 | Bingo 0 | Fortune 0 | Tax 0
+Board [8d 9h Kd 2s 5c]
+Seat 1: Hero (small blind) showed [Ah Ad] and won (53,700) with Pair of Aces
+Seat 2: aa11bb22 (big blind) showed [Kc Ks] and won (27,075) with Three Kings
+Seat 4: cc33dd44 showed [Qh Qs] and lost with Pair of Queens
+Seat 5: ee55ff66 showed [6c 7c] and won (50,250) with Nines-High Straight
+Seat 7: 77aa88bb folded before Flop
+Seat 8: 99cc00dd (button) folded before Flop
