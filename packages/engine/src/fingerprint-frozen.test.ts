@@ -5,24 +5,23 @@ import { fingerprint, type HandRecord } from "./hand";
 import { exportPokerStars, parsePokerStars } from "./pokerstars";
 
 // The exporters' rules for when a tournament's name is written, changed as a
-// later fix might change them. Stored fingerprints must not move with them
+// later fix might change them: under its flag each mock gives the opposite of
+// the real rule, so the export changes whatever the real rule says (#36 will
+// widen `namesBuyIn` to rupees). Stored fingerprints must not move with them
 // (#54), so `contentKey` keeps its own copy of these rules.
-const changed = vi.hoisted(() => ({ rupees: false, noTitles: false }));
+const flipped = vi.hoisted(() => ({ buyIn: false, title: false }));
 vi.mock("./pokerstars/format", async (original) => {
 	const format = await original<typeof import("./pokerstars/format")>();
 	return {
 		...format,
-		// What #36 needs: buy-ins in rupees.
-		namesBuyIn: (name: string) =>
-			format.namesBuyIn(name) ||
-			(changed.rupees && /^₹\d+\.\d{2}\+₹\d+\.\d{2} INR$/.test(name)),
+		namesBuyIn: (name: string) => flipped.buyIn !== format.namesBuyIn(name),
 	};
 });
 vi.mock("./ggpoker/format", async (original) => {
 	const format = await original<typeof import("./ggpoker/format")>();
 	return {
 		...format,
-		namesTitle: (name: string) => !changed.noTitles && format.namesTitle(name),
+		namesTitle: (name: string) => flipped.title !== format.namesTitle(name),
 	};
 });
 
@@ -37,27 +36,26 @@ const named = (name: string): HandRecord => ({
 
 // The fingerprints are the ones fingerprint.pins.json pins for these hands.
 describe("the fingerprint", () => {
-	it("doesn't change when the PokerStars exporter writes more names", () => {
+	it("doesn't change when the PokerStars exporter's rule for names does", () => {
 		const rupees = named("₹136.50+₹13.50 INR");
 		const before = exportPokerStars(rupees);
-		changed.rupees = true;
+		flipped.buyIn = true;
 		try {
 			expect(exportPokerStars(rupees)).not.toBe(before);
-			expect(exportPokerStars(rupees)).toContain(", ₹136.50+₹13.50 INR ");
 			expect(fingerprint(rupees)).toBe("92bad592ca970c01");
 		} finally {
-			changed.rupees = false;
+			flipped.buyIn = false;
 		}
 	});
 
-	it("doesn't change when the GGPoker exporter writes fewer names", () => {
+	it("doesn't change when the GGPoker exporter's rule for names does", () => {
 		const before = exportGGPoker(mtt);
-		changed.noTitles = true;
+		flipped.title = true;
 		try {
 			expect(exportGGPoker(mtt)).not.toBe(before);
 			expect(fingerprint(mtt)).toBe("522eb5d1a50d9393");
 		} finally {
-			changed.noTitles = false;
+			flipped.title = false;
 		}
 	});
 });

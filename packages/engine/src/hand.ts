@@ -292,7 +292,9 @@ const NAME_FOR_BUY_IN = (name: string) =>
 
 /**
  * Finds the first item with a given `seat`, as `items.find((x) => x.seat ===
- * seat)` does, in constant time after one pass over the items.
+ * seat)` does, in constant time after one pass over the items. `contentKey`
+ * uses it, so stored fingerprints depend on it (#54): never change it without
+ * the migration `contentKey` describes.
  */
 function firstBySeat<T extends { seat?: unknown }>(
 	items: readonly T[],
@@ -308,7 +310,8 @@ const MASK64 = (1n << 64n) - 1n;
 /**
  * A 64-bit hash of the text's UTF-16 code units: FNV-1a, then MurmurHash3's
  * 64-bit finaliser, so that every bit of the result, the low ones included,
- * depends on the whole text.
+ * depends on the whole text. Stored fingerprints depend on it (#54): never
+ * change it without the migration `contentKey` describes.
  */
 export function hash64(text: string): bigint {
 	// FNV-1a 64 in two 32-bit halves. Its prime is 2^40 + 435.
@@ -349,7 +352,8 @@ export function syntheticDigits(
 /**
  * A 64-bit hash of the hand as played (see `contentKey`), as 16 hex digits.
  * Importers store it in `source.fingerprint`; an exporter keeps a hand's
- * original id only while it still matches.
+ * original id only while it still matches. Never change it, how it writes the
+ * hash included, without the migration `contentKey` describes (#54).
  */
 export function fingerprint(record: HandRecord): string {
 	return hash64(contentKey(record)).toString(16).padStart(16, "0");
