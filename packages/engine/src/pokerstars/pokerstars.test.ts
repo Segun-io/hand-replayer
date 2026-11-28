@@ -8,6 +8,7 @@ import { validate } from "../rules";
 import deadBlind from "./fixtures/dead_blind_sitting_out.txt?raw";
 import endsPreflop from "./fixtures/ends_preflop.txt?raw";
 import headsUp from "./fixtures/heads_up.txt?raw";
+import real2009 from "./fixtures/real_2009_mtt_three_allins.txt?raw";
 import sidePots from "./fixtures/side_pots_3way_allin.txt?raw";
 import splitPot from "./fixtures/split_pot.txt?raw";
 import uncalledBet from "./fixtures/uncalled_bet.txt?raw";
@@ -354,5 +355,169 @@ describe("records built in code", () => {
 				board: {},
 			}),
 		).toThrow("has not finished");
+	});
+});
+
+/** The error list for a text that should give no hand. */
+const rejected = (text: string) => {
+	const result = parsePokerStars(text);
+	expect(result.hands).toEqual([]);
+	return result.errors;
+};
+const lineOf = (text: string, needle: string) =>
+	text.split("\n").findIndex((l) => l.startsWith(needle)) + 1;
+
+describe("tournament seats marked sitting out (R1)", () => {
+	it("keeps the seat in the real 2009 hand, where that player antes and folds", () => {
+		const hand = parseOne(
+			real2009.replace("PokerStars Game #", "PokerStars Hand #"),
+		);
+		expect(validate(hand)).toEqual([]);
+		expect(hand.seats.find((s) => s.seat === 2)).toEqual({
+			seat: 2,
+			name: "618shooter",
+			stack: 25711,
+		});
+		expect(hand.actions.filter((a) => a.seat === 2)).toEqual([
+			{ seat: 2, street: "preflop", type: "post", kind: "ante", amount: 60 },
+			{ seat: 2, street: "preflop", type: "fold" },
+		]);
+	});
+
+	it("keeps the seat in the repo's tournament sample with the mark added", () => {
+		const text = sampleMtt.replace(
+			"Seat 2: Gr0z3LB (27895 in chips)",
+			"Seat 2: Gr0z3LB (27895 in chips) is sitting out",
+		);
+		const hand = parseOne(text);
+		expect(hand.seats.map((s) => s.seat)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+		expect(withoutRaw(hand)).toEqual(withoutRaw(parseOne(sampleMtt)));
+	});
+
+	it("still leaves a sitting-out seat out of a cash hand", () => {
+		expect(parseOne(deadBlind).seats.map((s) => s.name)).not.toContain(
+			"HRfix_Zoe",
+		);
+	});
+});
+
+describe("side-pot showdown order (R2)", () => {
+	it("writes each pot's collected lines after its players show, top side pot first", () => {
+		const text = exportPokerStars(parseOne(real2009));
+		const lines = text.split("\n");
+		const from = lines.indexOf("*** SHOW DOWN ***");
+		const to = lines.indexOf("*** SUMMARY ***");
+		// The real hand's block, without the "has returned" line and the stray
+		// trailing space after "side pot-2" and "side pot-1".
+		expect(lines.slice(from + 1, to)).toEqual([
+			"Phontaz: shows [9s 9h] (two pair, Nines and Deuces)",
+			"ElT007: shows [Qd Qc] (two pair, Queens and Deuces)",
+			"ElT007 collected 11018 from side pot-2",
+			"Orlando I: shows [5d 5h] (two pair, Fives and Deuces)",
+			"ElT007 collected 29073 from side pot-1",
+			"kovilen007: shows [Kh As] (a pair of Deuces)",
+			"ElT007 collected 34212 from main pot",
+		]);
+		// Everything after the showdown matches the real hand line for line.
+		const real = real2009.split("\n").map((l) => l.trimEnd());
+		expect(lines.slice(to)).toEqual(
+			real.slice(real.indexOf("*** SUMMARY ***")),
+		);
+	});
+});
+
+describe("tournament winner line (R3)", () => {
+	it.each([
+		"nossoff wins the tournament and receives $60.00 - congratulations!",
+		"nossoff wins the tournament and received $60.00 - congratulations!",
+	])("ignores %s", (line) => {
+		parseOne(
+			sampleMtt.replace("Hero finished the tournament in 5028th place", line),
+		);
+	});
+});
+
+describe("what the text states is checked against the replay (R4)", () => {
+	it("rejects a hand cut right after *** SUMMARY ***", () => {
+		const cut = sampleCash.slice(
+			0,
+			sampleCash.indexOf("*** SUMMARY ***") + "*** SUMMARY ***".length,
+		);
+		expect(rejected(cut)).toEqual([
+			{ line: 39, message: "Missing the Total pot line" },
+		]);
+	});
+
+	it("rejects a hand missing its last call", () => {
+		expect(
+			rejected(sampleCash.replace("yakka34: calls $0.02\n", "")),
+		).toContainEqual({
+			line: 38,
+			message: "The hand has not finished: seat 2 is still to act",
+		});
+	});
+
+	it("rejects collected and Total pot amounts the actions don't give", () => {
+		const errors = rejected(
+			sampleCash
+				.replace("collected $0.27", "collected $9.99")
+				.replace("Total pot $0.28", "Total pot $5")
+				.replace("won ($0.27)", "won ($9.99)"),
+		);
+		expect(errors).toContainEqual({
+			line: 40,
+			message: "Total pot $5 does not match the actions, which give $0.28",
+		});
+		expect(errors).toContainEqual({
+			line: 38,
+			message:
+				"Collected amounts add up to $9.99, but the pot less rake is $0.27",
+		});
+	});
+
+	it("rejects a summary amount that differs from the collected lines", () => {
+		expect(rejected(sampleCash.replace("won ($0.27)", "won ($0.20)"))).toEqual([
+			{
+				line: 42,
+				message:
+					"The summary says zelittle won $0.20, but the collected lines give $0.27",
+			},
+		]);
+	});
+
+	it("rejects a rake larger than the pot", () => {
+		expect(
+			rejected(sampleCash.replace("Rake $0.01", "Rake $5")),
+		).toContainEqual({
+			line: 40,
+			message: "Rake $5 is more than the pot, $0.28",
+		});
+	});
+
+	it("rejects a pot collected by a player who folded", () => {
+		const text = gtowCash.replace(
+			"HRspike_Hero collected $138.50 from pot",
+			"HRspike_Ana collected $138.50 from pot",
+		);
+		expect(rejected(text)).toContainEqual({
+			line: 35,
+			message: '"HRspike_Ana" collects a pot but is not in it',
+		});
+	});
+
+	it("checks each pot's collected amount when there is no rake", () => {
+		const text = real2009
+			.replace(
+				"collected 11018 from side pot-2",
+				"collected 11000 from side pot-2",
+			)
+			.replace(
+				"collected 29073 from side pot-1",
+				"collected 29091 from side pot-1",
+			);
+		expect(rejected(text)).toContainEqual({
+			line: lineOf(text, "ElT007 collected 11000"),
+			message: "Collected 11000 from side pot-2, but that pot is 11018",
+		});
 	});
 });
