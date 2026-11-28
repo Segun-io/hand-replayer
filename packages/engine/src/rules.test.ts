@@ -1140,10 +1140,16 @@ describe("a fold by a player all in on a forced post (#37)", () => {
 	});
 });
 
-// #47: when the betting is over, a player can win from each other player no
-// more than they put in themselves, so chips above what every player still
-// in put in go back to the players who put them in.
-describe("chips nobody still in can win go back to who put them in (#47)", () => {
+// #47: a folded player's chips are dead money. They stay in the pots they went
+// into, and each pot goes to the players still in who can win it. The betting
+// is over once no more than one player still in can bet and that player has
+// matched the most any player still in has put in, whatever a folded player
+// put in, so an action after that is refused. A player with chips behind can
+// win all of a folded player's chips; a player all in can win from each other
+// player only what they matched. So only when every player still in is all in
+// do the chips a folded player put in above the most any of them put in go
+// back to that player, since nobody can win them.
+describe("a folded player's chips stay in the pot for the players still in (#47)", () => {
 	const seated = (
 		stacks: Record<number, number>,
 		buttonSeat: number,
@@ -1162,68 +1168,167 @@ describe("chips nobody still in can win go back to who put them in (#47)", () =>
 	});
 	const stacks = (s: { players: { seat: number; stack: number }[] }) =>
 		Object.fromEntries(s.players.map((p) => [p.seat, p.stack]));
+	const chips = (h: HandRecord) =>
+		replay(h).map(
+			(s) =>
+				s.players.reduce((n, p) => n + p.stack, 0) +
+				s.pots.reduce((n, p) => n + p.amount, 0),
+		);
+	const total = (h: HandRecord) => h.seats.reduce((n, p) => n + p.stack, 0);
 
-	it("an extra big blind and the small blind fold to a short all-in big blind", () => {
-		// The issue's record: seat 8's big blind is 1, all it has.
+	// The issue's record without its last action: seat 8's big blind is 1, all
+	// it has, seat 1 posts an extra big blind, and seats 1 and 2 fold.
+	const issue = seated(
+		{ 1: 88, 2: 87, 7: 858, 8: 1 },
+		2,
+		[
+			post(7, "sb", 5),
+			post(8, "bb", 1),
+			post(1, "extraBb", 10),
+			act(1, "fold"),
+			act(2, "fold"),
+		],
+		{ sb: 5, bb: 10 },
+	);
+
+	it("ends the betting when the one player who can bet covers everyone still in", () => {
+		// Seat 7 is the only player who can still bet, and its 5 is more than
+		// seat 8's 1, so it has nothing to call: seat 1's 10 is not a bet any
+		// more, since seat 1 folded.
+		const s = last(issue);
+		expect(s.toAct).toBeNull();
+		for (const a of [act(7, "fold"), act(7, "call", 5), act(7, "check")])
+			expect(validate({ ...issue, actions: [...issue.actions, a] })).toEqual([
+				{ path: "actions.5", reason: "Acting out of turn" },
+			]);
+	});
+
+	it("gives seat 1's folded extra big blind to the player still in who covers it", () => {
+		// Seat 8 can win 1 from each player. Seat 7 wins the rest, seat 1's
+		// whole 10 included: seat 1 folded while seat 7 could still match it.
+		const s = last(issue);
+		expect(s.toAct).toBeNull();
+		expect(s.pots).toEqual([
+			{ amount: 3, eligible: [7, 8] },
+			{ amount: 13, eligible: [7] },
+		]);
+		expect(stacks(s)).toEqual({ 1: 78, 2: 87, 7: 853, 8: 0 });
+		expect(awardPots(s, { rank: (seat) => seat })).toEqual({
+			1: 0,
+			2: 0,
+			7: 13,
+			8: 3,
+		});
+		expect(chips(issue)).toEqual(chips(issue).map(() => total(issue)));
+	});
+
+	it("gives back what folded players put in above every player still in, all of them all in", () => {
+		// Seats 7 and 8 are all in on their blinds for 5 and 1. Seats 9 and 1
+		// post extra big blinds and fold. Seat 7 can win from each of them only
+		// the 5 it matched, so nobody can win their other 5, and it goes back.
 		const h = seated(
-			{ 1: 88, 2: 87, 7: 858, 8: 1 },
+			{ 1: 88, 2: 87, 7: 5, 8: 1, 9: 50 },
 			2,
 			[
 				post(7, "sb", 5),
 				post(8, "bb", 1),
+				post(9, "extraBb", 10),
 				post(1, "extraBb", 10),
+				act(9, "fold"),
 				act(1, "fold"),
 				act(2, "fold"),
-				act(7, "fold"),
 			],
 			{ sb: 5, bb: 10 },
 		);
 		const s = last(h);
-		// Seat 8 wins 1 from seat 1 and 1 from seat 7; the other 9 and 4 they
-		// put in go back to them.
-		expect(s.pots).toEqual([{ amount: 3, eligible: [8] }]);
-		expect(stacks(s)).toEqual({ 1: 87, 2: 87, 7: 857, 8: 0 });
-		expect(awardPots(s, { rank: () => 0 })).toEqual({ 1: 0, 2: 0, 7: 0, 8: 3 });
-	});
-
-	it("an extra big blind and the small blind fold to a short straddle and a short big blind", () => {
-		// The seat after the big blind straddles all in for 1, below both
-		// blinds, as it may since before #42. Seats 1 and 2 are all in for 1
-		// each, so each wins 1 from seat 4 and 1 from seat 5, and the rest of
-		// what seats 4 and 5 put in goes back to them.
-		const h = seated(
-			{ 1: 1, 2: 1, 4: 9, 5: 3 },
-			4,
-			[
-				post(5, "sb", 2),
-				post(1, "bb", 1),
-				post(4, "extraBb", 4),
-				post(2, "straddle", 1),
-				act(4, "fold"),
-				act(5, "fold"),
-			],
-			{ sb: 2, bb: 4, straddle: 8 },
-		);
-		const s = last(h);
 		expect(s.toAct).toBeNull();
-		expect(s.pots).toEqual([{ amount: 4, eligible: [1, 2] }]);
-		expect(stacks(s)).toEqual({ 1: 0, 2: 0, 4: 8, 5: 2 });
+		expect(s.pots).toEqual([
+			{ amount: 4, eligible: [7, 8] },
+			{ amount: 12, eligible: [7] },
+		]);
+		expect(stacks(s)).toEqual({ 1: 83, 2: 87, 7: 0, 8: 0, 9: 45 });
 		expect(awardPots(s, { rank: (seat) => seat })).toEqual({
 			1: 0,
-			2: 4,
-			4: 0,
-			5: 0,
+			2: 0,
+			7: 12,
+			8: 4,
+			9: 0,
 		});
-		// Seat 1, all in on its blind, may still fold as the turn passes it
-		// (#40); seat 2 then wins the same 4.
-		const folded = last({ ...h, actions: [...h.actions, act(1, "fold")] });
-		expect(folded.pots).toEqual([{ amount: 4, eligible: [2] }]);
-		expect(stacks(folded)).toEqual({ 1: 0, 2: 0, 4: 8, 5: 2 });
-		expect(awardPots(folded, { rank: () => 0 })).toEqual({
-			1: 0,
-			2: 4,
-			4: 0,
-			5: 0,
+		expect(chips(h)).toEqual(chips(h).map(() => total(h)));
+		// Seat 8, all in on its blind, may still fold as the turn passes it
+		// (#40); seat 7 then wins all 16.
+		const folded = last({ ...h, actions: [...h.actions, act(8, "fold")] });
+		expect(folded.pots).toEqual([{ amount: 16, eligible: [7] }]);
+		expect(stacks(folded)).toEqual(stacks(s));
+	});
+
+	describe("a short straddle from the seat after the big blind", () => {
+		// Blinds 5/10, straddle 20. Seat 3's big blind is all in for 4 and seat
+		// 4, the seat after it, straddles all in for 3, below both blinds, as it
+		// may since before #42. Seat 5 posts an extra big blind.
+		const straddled = (
+			more: Record<number, number>,
+			extra: Action[],
+			actions: Action[],
+			sb = 100,
+		) =>
+			seated(
+				{ 1: 100, 2: sb, 3: 4, 4: 3, 5: 100, ...more },
+				1,
+				[
+					post(2, "sb", 5),
+					post(3, "bb", 4),
+					post(5, "extraBb", 10),
+					...extra,
+					post(4, "straddle", 3),
+					...actions,
+				],
+				{ sb: 5, bb: 10, straddle: 20 },
+			);
+
+		it("ends the betting once the small blind is the one player who can bet", () => {
+			const h = straddled({}, [], [act(5, "fold"), act(1, "fold")]);
+			const s = last(h);
+			expect(s.toAct).toBeNull();
+			expect(
+				validate({ ...h, actions: [...h.actions, act(2, "fold")] }),
+			).toEqual([{ path: "actions.6", reason: "Acting out of turn" }]);
+			// Seat 5's folded 10 goes to the small blind, who covers it.
+			expect(s.pots).toEqual([
+				{ amount: 12, eligible: [2, 3, 4] },
+				{ amount: 3, eligible: [2, 3] },
+				{ amount: 7, eligible: [2] },
+			]);
+			expect(stacks(s)).toEqual({ 1: 100, 2: 95, 3: 0, 4: 0, 5: 90 });
+			expect(awardPots(s, { rank: (seat) => seat })).toEqual({
+				1: 0,
+				2: 7,
+				3: 3,
+				4: 12,
+				5: 0,
+			});
+			expect(chips(h)).toEqual(chips(h).map(() => total(h)));
+		});
+
+		it("gives back what nobody still in can win when every player still in is all in", () => {
+			// The small blind is all in for 5 too, seats 5 and 6 post extra big
+			// blinds, and everyone else folds. The most a player still in put in
+			// is 5, so seats 5 and 6 get back the other 5 each.
+			const h = straddled(
+				{ 6: 100 },
+				[post(6, "extraBb", 10)],
+				[act(5, "fold"), act(6, "fold"), act(1, "fold")],
+				5,
+			);
+			const s = last(h);
+			expect(s.toAct).toBeNull();
+			expect(s.pots).toEqual([
+				{ amount: 15, eligible: [2, 3, 4] },
+				{ amount: 4, eligible: [2, 3] },
+				{ amount: 3, eligible: [2] },
+			]);
+			expect(stacks(s)).toEqual({ 1: 100, 2: 0, 3: 0, 4: 0, 5: 95, 6: 95 });
+			expect(chips(h)).toEqual(chips(h).map(() => total(h)));
 		});
 	});
 

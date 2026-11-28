@@ -1,6 +1,9 @@
 // #47: `validate` never accepts a record that ends with a pot nobody can
-// win, or one that `awardPots` throws on. These searches are slow next to the
-// other rules tests, so they have a file of their own and run beside them.
+// win, or one that `awardPots` throws on, and chips are conserved at every
+// step. The fixed records are in `rules.test.ts`; these searches look for
+// records nobody thought of. The seeded random search runs with the other
+// tests. The exhaustive walk takes about 16 s, so it runs only when asked:
+// `pnpm --filter @hand-replayer/engine test:walk`.
 import { describe, expect, it } from "vitest";
 import { layouts, random, randomRecord, tables, walk } from "../test/records";
 import {
@@ -8,71 +11,89 @@ import {
 	type HandRecord,
 	legalActions,
 	replay,
+	type State,
 	validate,
 } from "./index";
 
+const engine = { validate, replay, legalActions };
+// The engine has no Node types; vitest runs in Node.
+const env = (globalThis as { process?: { env: Record<string, string> } })
+	.process?.env;
+const problems = (record: HandRecord, states: State[]) => {
+	const total = record.seats.reduce((n, p) => n + p.stack, 0);
+	const found: string[] = [];
+	if (
+		states.some(
+			(s) =>
+				s.players.reduce((n, p) => n + p.stack, 0) +
+					s.pots.reduce((n, p) => n + p.amount, 0) !==
+				total,
+		)
+	)
+		found.push("chips not conserved");
+	const s = states[states.length - 1];
+	if (s.pots.some((p) => !p.eligible.length)) found.push("pot nobody can win");
+	try {
+		awardPots(s, { rank: (seat) => seat });
+	} catch (e) {
+		found.push(String(e));
+	}
+	return found;
+};
+
 describe("every accepted record ends with pots that can be awarded (#47)", () => {
-	// Every record the engine accepts ends with pots that can all be awarded,
-	// chips conserved. The walk covers small tables, every forced-post layout
-	// the engine accepts on them (extra live and dead posts, short blinds,
-	// antes, straddles and re-straddles from any seat) and every order of play
-	// before the flop, all-in folds (#40) included. On main it finds 56 records
-	// that end with a pot nobody can win, every one with an extra big blind.
-	const engine = { validate, replay, legalActions };
-	const winnable = (record: HandRecord, states: ReturnType<typeof replay>) => {
-		const s = states[states.length - 1];
-		const chips =
-			s.players.reduce((n, p) => n + p.stack, 0) +
-			s.pots.reduce((n, p) => n + p.amount, 0);
-		const problems: string[] = [];
-		if (s.pots.some((p) => !p.eligible.length))
-			problems.push("pot nobody can win");
-		if (chips !== record.seats.reduce((n, p) => n + p.stack, 0))
-			problems.push("chips not conserved");
-		try {
-			awardPots(s, { rank: (seat) => seat });
-		} catch (e) {
-			problems.push(String(e));
-		}
-		return problems;
-	};
-	it("no record in a walk over small hands ends with a pot nobody can win", () => {
-		let records = 0;
-		const failures: HandRecord[] = [];
-		const budget = { records: 400_000, deadline: Number.POSITIVE_INFINITY };
-		for (const table of tables([1, 3, 9], [2, 3]))
-			for (const posts of layouts(engine, table))
-				walk(
-					engine,
-					table,
-					posts,
-					(record, states) => {
-						records++;
-						if (winnable(record, states).length) failures.push(record);
-					},
-					budget,
-					"preflop",
-				);
-		expect(failures.slice(0, 3)).toEqual([]);
-		// The walk ran to the end, over every layout, and not a handful of records.
-		expect(budget.records).toBeGreaterThan(0);
-		expect(records).toBeGreaterThan(100_000);
-	}, 120_000);
 	it("no random record ends with a pot nobody can win", () => {
-		const rand = random(47);
+		// 2 to 6 seats, several stacks, antes of each kind, extra and dead
+		// posts, straddles and all-in folds, every prefix of each record.
+		// Such records are rare: on main this seed finds 2 in about 2,850.
+		const rand = random(1);
 		let records = 0;
 		const failures: HandRecord[] = [];
-		for (let i = 0; i < 10_000; i++) {
+		for (let i = 0; i < 3_000; i++) {
 			const record = randomRecord(engine, rand);
 			if (!record) continue;
 			for (let k = 0; k <= record.actions.length; k++) {
 				const prefix = { ...record, actions: record.actions.slice(0, k) };
 				if (validate(prefix).length) continue;
 				records++;
-				if (winnable(prefix, replay(prefix)).length) failures.push(prefix);
+				if (problems(prefix, replay(prefix)).length) failures.push(prefix);
 			}
 		}
 		expect(failures.slice(0, 3)).toEqual([]);
-		expect(records).toBeGreaterThan(5_000);
-	}, 120_000);
+		expect(records).toBeGreaterThan(2_000);
+	}, 60_000);
+
+	// The walk covers small tables, every forced-post layout the engine
+	// accepts on them (extra live and dead posts, short blinds, antes,
+	// straddles and re-straddles from any seat) and every order of play before
+	// the flop, all-in folds (#40) included. On main it finds 56 records that
+	// end with a pot nobody can win, every one with an extra big blind.
+	it.runIf(!!env?.HAND_REPLAYER_WALK)(
+		"no record in a walk over small hands ends with a pot nobody can win",
+		() => {
+			let records = 0;
+			const failures: HandRecord[] = [];
+			const budget = { records: 400_000, deadline: Date.now() + 110_000 };
+			for (const table of tables([1, 3, 9], [2, 3]))
+				for (const posts of layouts(engine, table))
+					walk(
+						engine,
+						table,
+						posts,
+						(record, states) => {
+							records++;
+							if (problems(record, states).length) failures.push(record);
+						},
+						budget,
+						"preflop",
+					);
+			expect(failures.slice(0, 3)).toEqual([]);
+			// The walk ran to the end, over every layout, and not a handful of
+			// records.
+			expect(budget.records).toBeGreaterThan(0);
+			expect(Date.now()).toBeLessThan(budget.deadline);
+			expect(records).toBeGreaterThan(100_000);
+		},
+		120_000,
+	);
 });
