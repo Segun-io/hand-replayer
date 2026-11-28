@@ -92,8 +92,12 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 	);
 }
 
-/** The record version this build of the page reads. */
-const RECORD_VERSION: HandRecord["version"] = 1;
+/**
+ * The record version this build of the page reads. The engine exports no
+ * constant for it; typing it as the record's version makes the type check
+ * fail here when the engine moves on.
+ */
+const RECORD_VERSION: HandRecord["version"] = 2;
 const newer = (record: HandRecord) =>
 	typeof record.version === "number" && record.version > RECORD_VERSION;
 

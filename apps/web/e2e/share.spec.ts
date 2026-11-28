@@ -196,6 +196,59 @@ test("Delete in the browser that saved the hand makes its link say not found", a
 	}
 });
 
+/** Saves a record through the local backend's HTTP API, as any client could. */
+async function saveDirectly(record: unknown) {
+	const response = await fetch("http://127.0.0.1:3210/api/action", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			path: "hands:create",
+			args: { record },
+			format: "json",
+		}),
+	});
+	const body = (await response.json()) as {
+		status: string;
+		value?: { publicId: string };
+	};
+	expect(body.status).toBe("success");
+	return `/h/${body.value?.publicId}`;
+}
+
+const source = mtt.source;
+if (!source) throw new Error("The fixture has a source");
+const { rawText: _raw, ...withoutText } = source;
+
+test("a hand saved as a version 1 record opens as version 2 and replays", async ({
+	page,
+}) => {
+	// What version 1 kept: no table name, header time or fingerprint.
+	const { tableName: _t, deductions: _d, ...rest } = mtt;
+	const { headerTime: _h, fingerprint: _f, ...v1Source } = source;
+	const path = await saveDirectly({
+		...rest,
+		version: 1,
+		schemaVersion: 1,
+		source: v1Source,
+	});
+	await page.goto(path);
+	await expect(
+		page.getByRole("heading", { name: "Tournament hand" }),
+	).toBeVisible();
+	await checkRiver(page);
+});
+
+test("a hand saved without its original text replays", async ({ page }) => {
+	const path = await saveDirectly({ ...mtt, source: withoutText });
+	await page.goto(path);
+	await expect(
+		page.getByRole("heading", { name: "Tournament hand" }),
+	).toBeVisible();
+	await checkRiver(page);
+	await page.getByRole("switch", { name: "Hide names" }).click();
+	await expect(cell(page, hero.seat, "name")).toHaveText(hero.name);
+});
+
 test("a link that was never saved says not found", async ({ page }) => {
 	await page.goto("/h/0123456789abcdef");
 	await expect(
@@ -263,44 +316,54 @@ test("the share dialog says what anyone with the link gets", async ({
 	);
 });
 
-test("when saving is paused, the page says so and the replay goes on", async ({
-	page,
-}) => {
-	await routeConvex(page, {
-		answer: (message) =>
-			message.type === "Action" && message.udfPath === "hands:create"
-				? {
-						type: "ActionResponse",
-						requestId: message.requestId,
-						success: false,
-						result: "Saving is temporarily unavailable. Try again later.",
-						logLines: [],
-						errorData: {
-							code: "busy",
-							message: "Saving is temporarily unavailable. Try again later.",
-						},
-					}
-				: undefined,
+// The backend's two refusals, as `hands.ts` words them.
+const paused = [
+	{
+		code: "busy",
+		message:
+			"Saving is paused because many hands were saved this hour. It starts again within the hour.",
+	},
+	{
+		code: "full",
+		message:
+			"Saving is paused because the space for saved hands is full. Hands already saved, and their links, still work.",
+	},
+];
+
+for (const refusal of paused)
+	test(`when saving is paused (${refusal.code}), the page says so and the replay goes on`, async ({
+		page,
+	}) => {
+		await routeConvex(page, {
+			answer: (message) =>
+				message.type === "Action" && message.udfPath === "hands:create"
+					? {
+							type: "ActionResponse",
+							requestId: message.requestId,
+							success: false,
+							result: refusal.message,
+							logLines: [],
+							errorData: refusal,
+						}
+					: undefined,
+		});
+		await page.goto("/");
+		const box = page.getByLabel("Hand history");
+		await expect(box).toHaveAttribute("data-ready", "true");
+		await box.fill(mttText);
+		await page.getByRole("button", { name: "Replay hand" }).click();
+		await expect(table(page)).toHaveAttribute("data-step", "0");
+		await page.getByRole("button", { name: "Save & share" }).click();
+		const dialog = page.getByRole("dialog", { name: "The hand wasn't saved" });
+		await expect(dialog.getByRole("alert")).toHaveText(refusal.message);
+		await page.keyboard.press("Escape");
+		await expect(dialog).toBeHidden();
+		await page.getByRole("button", { name: "Step forward" }).click();
+		await expect(table(page)).toHaveAttribute("data-step", "1");
+		await expect(
+			page.getByRole("button", { name: "Save & share" }),
+		).toBeEnabled();
 	});
-	await page.goto("/");
-	const box = page.getByLabel("Hand history");
-	await expect(box).toHaveAttribute("data-ready", "true");
-	await box.fill(mttText);
-	await page.getByRole("button", { name: "Replay hand" }).click();
-	await expect(table(page)).toHaveAttribute("data-step", "0");
-	await page.getByRole("button", { name: "Save & share" }).click();
-	const dialog = page.getByRole("dialog", { name: "The hand wasn't saved" });
-	await expect(dialog.getByRole("alert")).toHaveText(
-		"Saving is temporarily unavailable. Try again later.",
-	);
-	await page.keyboard.press("Escape");
-	await expect(dialog).toBeHidden();
-	await page.getByRole("button", { name: "Step forward" }).click();
-	await expect(table(page)).toHaveAttribute("data-step", "1");
-	await expect(
-		page.getByRole("button", { name: "Save & share" }),
-	).toBeEnabled();
-});
 
 test("a reconnect keeps the replay where it was", async ({ page, browser }) => {
 	const { path } = await saveHand(page);
@@ -339,7 +402,7 @@ test("a hand saved by a newer version asks for a reload", async ({
 		const bump = (value: unknown) => {
 			if (typeof value !== "object" || value === null) return;
 			if ("schemaVersion" in value && "version" in value)
-				(value as { version: number }).version = 2;
+				(value as { version: number }).version = 3;
 			for (const child of Object.values(value)) bump(child);
 		};
 		await routeConvex(viewer, { change: bump });

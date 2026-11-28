@@ -1,4 +1,10 @@
-import type { Action, Board, HandRecord, Seat } from "@hand-replayer/engine";
+import type {
+	Action,
+	Board,
+	Deduction,
+	HandRecord,
+	Seat,
+} from "@hand-replayer/engine";
 import { migrate, validate } from "@hand-replayer/engine";
 import { positionNames } from "@hand-replayer/table/positions";
 import { ConvexError, v } from "convex/values";
@@ -19,21 +25,28 @@ import {
  */
 
 // The guard. Anyone on the internet can save, so these three numbers bound
-// what they can store. They are defaults the owner can change: raise them
-// when real use needs more.
+// what they can store. The owner set them on issue #51; change them there
+// first. They count only what this app stores as record JSON: they are not
+// Convex's own storage or billing, which also counts each document's other
+// fields, and prices each index as another copy of the table.
 
 /**
- * The largest record kept, as UTF-8 JSON, raw text included. The issue said
- * 256 KB; the largest real hand in the repo is 4.9 KB, so 64 KB leaves room
- * for any real hand and stores a quarter as much junk per call.
+ * The largest record kept: 64 KiB of UTF-8 JSON, raw text included, measured
+ * both as sent and as stored (after `migrate()`, which can make an older
+ * record larger). The issue said 256 KB; the largest real hand in the repo
+ * is 4.9 KB, so 64 KiB leaves room for any real hand.
  */
 export const MAX_RECORD_BYTES = 64 * 1024;
 /**
  * Saves (creates and updates, valid or not) across the whole deployment in
- * one clock hour. Past it, saving waits for the next hour; links still work.
+ * one clock hour (UTC). Past it, saving waits for the next hour; links still
+ * work.
  */
 export const MAX_SAVES_PER_HOUR = 300;
-/** All saved hands together, as UTF-8 JSON. */
+/**
+ * All saved records together: 200 MiB (209,715,200 bytes) of UTF-8 JSON.
+ * It doesn't clear by itself; only deleting hands gives bytes back.
+ */
 export const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
 
 const HOUR = 60 * 60 * 1000;
@@ -54,12 +67,25 @@ const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 /** What `update` and `remove` say for an unknown id and a wrong token alike. */
 const NO_SUCH_HAND = "No saved hand has that id and edit token.";
 
-type Failure = { code: "too_large" | "invalid" | "busy"; message: string };
+type Failure = {
+	code: "too_large" | "invalid" | "busy" | "full";
+	message: string;
+};
 
-/** What `create` and `update` say when a ceiling of the guard is reached. */
-const BUSY: Failure = {
+/** What `create` and `update` say once this hour's saves are used up. */
+export const BUSY: Failure = {
 	code: "busy",
-	message: "Saving is temporarily unavailable. Try again later.",
+	message:
+		"Saving is paused because many hands were saved this hour. It starts again within the hour.",
+};
+/**
+ * What they say once the total is reached. Waiting doesn't help: it lasts
+ * until hands are deleted, so the message doesn't say to try again.
+ */
+export const FULL: Failure = {
+	code: "full",
+	message:
+		"Saving is paused because the space for saved hands is full. Hands already saved, and their links, still work.",
 };
 
 class Rejected extends Error {
@@ -72,7 +98,7 @@ function reject(code: Failure["code"], message: string): never {
 	throw new Rejected({ code, message });
 }
 
-/** At most a few problems, each cut short: the message stays small. */
+/** At most a few problems, each cut to 80 characters: the message stays small. */
 function problems(messages: string[]) {
 	return messages
 		.slice(0, ERRORS_SHOWN)
@@ -82,14 +108,22 @@ function problems(messages: string[]) {
 
 const bytesOf = (json: string) => new TextEncoder().encode(json).length;
 
+const TOO_LARGE = `The hand is larger than ${MAX_RECORD_BYTES / 1024} KiB, so it can't be saved.`;
+
 /**
  * Checks a record from a client and returns it at the engine's current
- * version, holding only the fields the engine knows, or throws `Rejected`.
- * The work is bounded before the engine runs: the record is measured as JSON
- * first, and its actions are counted before it is replayed. Untrusted input
- * reaches this only inside a mutation, whose time limit bounds it.
+ * version, holding only the fields the engine knows, with its size as
+ * stored, or throws `Rejected`. The work is bounded before the engine runs:
+ * the record is measured as JSON first, and its actions are counted before
+ * it is replayed. `migrate()` is linear and reads only a few lines of the raw
+ * text, but can make a version 1 record several times larger, so the record
+ * is measured again as it will be stored. Untrusted input reaches this only
+ * inside a mutation, whose time limit bounds it.
  */
-export function checkRecord(input: unknown): HandRecord {
+export function checkRecord(input: unknown): {
+	record: HandRecord;
+	bytes: number;
+} {
 	let json: string | undefined;
 	try {
 		json = JSON.stringify(input);
@@ -97,11 +131,7 @@ export function checkRecord(input: unknown): HandRecord {
 		json = undefined;
 	}
 	if (json === undefined) reject("invalid", "The hand is not a JSON object.");
-	if (bytesOf(json) > MAX_RECORD_BYTES)
-		reject(
-			"too_large",
-			`The hand is larger than ${MAX_RECORD_BYTES / 1024} KB, so it can't be saved.`,
-		);
+	if (bytesOf(json) > MAX_RECORD_BYTES) reject("too_large", TOO_LARGE);
 	// The JSON's own copy: only plain JSON is kept, whatever else came in.
 	const value: unknown = JSON.parse(json);
 	const actions =
@@ -127,7 +157,10 @@ export function checkRecord(input: unknown): HandRecord {
 			"invalid",
 			`The hand is not a valid record: ${problems(errors.map((e) => `${e.path}: ${e.reason}`))}`,
 		);
-	return known(record);
+	const kept = known(record);
+	const bytes = bytesOf(JSON.stringify(kept));
+	if (bytes > MAX_RECORD_BYTES) reject("too_large", TOO_LARGE);
+	return { record: kept, bytes };
 }
 
 /**
@@ -157,6 +190,8 @@ const RECORD_KEYS: Keys<HandRecord> = {
 	secondBoard: true,
 	showdown: true,
 	rake: true,
+	deductions: true,
+	tableName: true,
 	tournament: true,
 	source: true,
 	notes: true,
@@ -176,6 +211,7 @@ const ACTION_KEYS: Keys<Action> = {
 };
 const BOARD_KEYS: Keys<Board> = { flop: true, turn: true, river: true };
 const SHOWDOWN_KEYS: Keys<Showdown> = { seat: true, type: true, cards: true };
+const DEDUCTION_KEYS: Keys<Deduction> = { kind: true, amount: true };
 const TOURNAMENT_KEYS: Keys<NonNullable<HandRecord["tournament"]>> = {
 	id: true,
 	name: true,
@@ -188,6 +224,8 @@ const SOURCE_KEYS: Keys<NonNullable<HandRecord["source"]>> = {
 	site: true,
 	originalHandId: true,
 	playedAt: true,
+	headerTime: true,
+	fingerprint: true,
 	rawText: true,
 };
 
@@ -208,6 +246,7 @@ function known(record: HandRecord): HandRecord {
 		board: pick(record.board, BOARD_KEYS),
 		secondBoard: maybe(record.secondBoard, BOARD_KEYS),
 		showdown: record.showdown?.map((s) => pick(s, SHOWDOWN_KEYS)),
+		deductions: record.deductions?.map((d) => pick(d, DEDUCTION_KEYS)),
 		tournament: maybe(record.tournament, TOURNAMENT_KEYS),
 		source: maybe(record.source, SOURCE_KEYS),
 	};
@@ -326,14 +365,18 @@ async function usageOf(ctx: MutationCtx) {
  * nothing written when the hour is used up. Otherwise the count is written
  * whatever the record turns out to be, so a stream of bad records is
  * bounded by the hour like good ones; the caller then returns the failure
- * instead of throwing, which would undo the count.
+ * instead of throwing, which would undo the count. That holds only for a
+ * record rejected within the mutation's time limit: one that ran past it
+ * would be killed with its count. The checks are linear in a record of at
+ * most 64 KiB and take a few milliseconds (measured on PR #50), well inside
+ * it.
  */
 async function admit(ctx: MutationCtx, record: unknown, freedBytes: number) {
 	const counter = await usageOf(ctx);
 	const { usage } = counter;
 	if (usage.savesThisHour >= MAX_SAVES_PER_HOUR) throw new ConvexError(BUSY);
 	usage.savesThisHour += 1;
-	let checked: HandRecord;
+	let checked: ReturnType<typeof checkRecord>;
 	try {
 		checked = checkRecord(record);
 	} catch (error) {
@@ -341,13 +384,18 @@ async function admit(ctx: MutationCtx, record: unknown, freedBytes: number) {
 		await counter.write();
 		return { ok: false as const, failure: error.failure };
 	}
-	const bytes = bytesOf(JSON.stringify(checked));
+	const { bytes } = checked;
 	if (usage.bytes - freedBytes + bytes > MAX_TOTAL_BYTES) {
 		await counter.write();
-		return { ok: false as const, failure: BUSY };
+		return { ok: false as const, failure: FULL };
 	}
 	usage.bytes += bytes - freedBytes;
-	return { ok: true as const, checked, bytes, write: counter.write };
+	return {
+		ok: true as const,
+		checked: checked.record,
+		bytes,
+		write: counter.write,
+	};
 }
 
 /**
