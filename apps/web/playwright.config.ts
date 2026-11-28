@@ -5,6 +5,10 @@ export default defineConfig({
 	// Runs once the web servers are up: waits for the functions themselves.
 	globalSetup: "./e2e/backend-ready.ts",
 	fullyParallel: true,
+	// Named projects would add the project's name to every screenshot file.
+	// The table's baselines are named without one, so keep that naming.
+	snapshotPathTemplate:
+		"{testDir}/{testFilePath}-snapshots/{arg}{-snapshotSuffix}{ext}",
 	use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:4173" },
 	projects: [
 		{ name: "chromium", testIgnore: /turnstile-refused\.spec\.ts/ },
