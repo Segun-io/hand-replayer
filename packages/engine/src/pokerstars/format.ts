@@ -8,7 +8,9 @@ export const symbolFor = (currency: string) => SYMBOLS[currency] ?? "";
 /**
  * Whether a tournament's name is buy-in text a PokerStars header can carry,
  * with or without a currency code (2009 headers have none). The exporter
- * writes such a name as it is, and the buy-in otherwise.
+ * writes such a name as it is, and the buy-in otherwise. The fingerprint
+ * doesn't follow a change here: `contentKey` keeps its own copy of this rule as
+ * it was when fingerprints were stored (`NAME_FOR_BUY_IN` in hand.ts, #54).
  */
 export const namesBuyIn = (name: string) =>
 	/^(?:[$€£]?\d+(?:\.\d{2})?(?:\+[$€£]?\d+(?:\.\d{2})?)*(?: [A-Z]{3})?|Freeroll)$/.test(
