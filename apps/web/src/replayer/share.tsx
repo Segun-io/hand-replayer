@@ -17,7 +17,8 @@ import { forgetToken, rememberToken } from "./saved-hands";
 import { field, label } from "./ui";
 
 export const handPath = (publicId: string) => `/h/${publicId}`;
-const absolute = (path: string) => new URL(path, window.location.origin).href;
+export const absolute = (path: string) =>
+	new URL(path, window.location.origin).href;
 
 export function embedSnippet(publicId: string) {
 	return `<iframe src="${absolute(`/embed/${publicId}`)}" width="960" height="600" style="border:0;max-width:100%" title="Poker hand replay" loading="lazy"></iframe>`;
@@ -35,7 +36,7 @@ export function failureMessage(error: unknown, fallback: string) {
 	return fallback;
 }
 
-async function copy(text: string) {
+export async function copy(text: string) {
 	try {
 		await navigator.clipboard.writeText(text);
 		return true;
@@ -45,12 +46,25 @@ async function copy(text: string) {
 }
 
 /**
+ * Saves a new hand and keeps its edit token in this browser. The one place
+ * a hand is created from, for the replay and for the editor.
+ */
+export function useCreateHand() {
+	const create = useAction(api.hands.create);
+	return async (record: HandRecord) => {
+		const { publicId, editToken } = await create({ record });
+		rememberToken(publicId, editToken);
+		return publicId;
+	};
+}
+
+/**
  * "Save & share" in the replay of a pasted hand. Saves the hand, keeps its
  * edit token in this browser, copies the link and opens the share dialog.
  * A hand saved once is shared again, not saved twice.
  */
 export function SaveShareButton({ record }: { record: HandRecord }) {
-	const create = useAction(api.hands.create);
+	const create = useCreateHand();
 	const [saved, setSaved] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [copied, setCopied] = useState(false);
@@ -66,8 +80,7 @@ export function SaveShareButton({ record }: { record: HandRecord }) {
 		setSaving(true);
 		setError(null);
 		try {
-			const { publicId, editToken } = await create({ record });
-			rememberToken(publicId, editToken);
+			const publicId = await create(record);
 			setSaved(publicId);
 			setCopied(await copy(absolute(handPath(publicId))));
 		} catch (e) {

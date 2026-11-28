@@ -1,4 +1,5 @@
 import { Button } from "@hand-replayer/ui/components/button";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ImportProgress, ImportResult } from "./import-hands";
 import { field, label, TopBar } from "./ui";
@@ -179,6 +180,15 @@ export function PasteView(props: {
 						>
 							Replay hand
 						</Button>
+						{/* No hand history to paste: build the hand in the editor. */}
+						{!progress && (
+							<Link
+								to="/new"
+								className="inline-flex h-11 items-center px-4 text-sm font-semibold outline-none hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+							>
+								Build a hand
+							</Link>
+						)}
 						{progress && (
 							<Button
 								type="button"
