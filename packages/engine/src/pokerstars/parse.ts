@@ -394,8 +394,9 @@ function parseHand(
 			}
 			continue;
 		}
-		// A fold may show a card, as in "folds [Ks]"; the record has no place
-		// for one card, so it is read as a plain fold.
+		// A fold may show one card or both, as in "folds [Ks]" and
+		// "folds [Th 3d]". The record has no place for one card, and both forms
+		// are read as a plain fold: the shown cards are not kept.
 		const move =
 			/^(folds)(?: \[\S\S(?: \S\S)?\])?$/.exec(rest) ??
 			/^(checks)$/.exec(rest) ??

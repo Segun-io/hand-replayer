@@ -885,6 +885,28 @@ describe("follow-ups from real hands (#36)", () => {
 		// side pot of 1, so the main pot gives the other 3.
 		expect(potRakes([2000, 1], 54)).toEqual([53, 1]);
 		expect(potRakes([100, 100], 0)).toEqual([0, 0]);
+		// A capped rake under a quarter of a percent of the pot still comes
+		// from the main pot first (review of #69, R1): a $3 rake on $2,050.
+		expect(potRakes([200000, 5000], 300)).toEqual([300, 0]);
+		expect(potRakes([300000, 100000], 500)).toEqual([500, 0]);
+		// The same two rules over many made-up pots and rakes (a fixed
+		// sequence, so a failure repeats).
+		let n = 12345;
+		const next = (below: number) => {
+			n = (n * 1103515245 + 12345) % 2147483648;
+			return n % below;
+		};
+		for (let i = 0; i < 500; i++) {
+			const pots = Array.from({ length: 1 + next(4) }, () => 1 + next(5000));
+			const total = pots.reduce((sum, p) => sum + p, 0);
+			const rake = next(Math.min(total, 400) + 1);
+			const rakes = potRakes(pots, rake);
+			expect(rakes.reduce((sum, r) => sum + r, 0)).toBe(rake);
+			rakes.forEach((r, k) => {
+				expect(r).toBeGreaterThanOrEqual(0);
+				expect(r).toBeLessThanOrEqual(pots[k]);
+			});
+		}
 	});
 
 	it("writes each pot after its own rake, in the collected lines and the summary (R13)", () => {
@@ -1016,6 +1038,7 @@ describe("follow-ups from real hands (#36)", () => {
 			" wins the tournament and receives x",
 			" finished the tournament and received x",
 			" wins x for eliminating x",
+			" wins the x bounty for eliminating x",
 		]) {
 			const line = `${phrase.repeat(Math.ceil(400_000 / phrase.length))}\ry`;
 			const text = edit(gtowCash, [
@@ -1055,17 +1078,22 @@ describe("follow-ups from real hands (#36)", () => {
 		expect(table.tableSize).toBe(9);
 	});
 
-	it("reads a fold that shows a card as a fold (R11)", () => {
-		// "folds [Ks]", hand 68217212777.
-		const hand = parseOne(
-			edit(gtowCash, ["HRspike_Eli: folds ", "HRspike_Eli: folds [7h]"]),
-		);
-		expect(hand.actions).toContainEqual({
-			seat: 6,
-			street: "preflop",
-			type: "fold",
-		});
-	});
+	it.each(["folds [7h]", "folds [7h 2c]"])(
+		'reads a fold that shows its cards, as in "%s", as a plain fold (R11)',
+		(line) => {
+			// "folds [Ks]", hand 68217212777; half the real lines show both
+			// cards, as in "folds [Th 3d]". Neither form keeps the cards.
+			const hand = parseOne(
+				edit(gtowCash, ["HRspike_Eli: folds ", `HRspike_Eli: ${line}`]),
+			);
+			expect(hand.actions).toContainEqual({
+				seat: 6,
+				street: "preflop",
+				type: "fold",
+			});
+			expect(hand.seats.find((s) => s.seat === 6)?.cards).toBeUndefined();
+		},
+	);
 
 	it("gives one error for a hand run twice (R11)", () => {
 		// Hand 90721705235 gave 7 errors.

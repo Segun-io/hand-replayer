@@ -196,6 +196,8 @@ Each is worked out from the record or by reading the text back with the engine's
 | Same site, names shown, original text kept | Either the original history line for line, or not, since the record doesn't keep every line | comparing the text with `source.rawText` |
 | An EV Cashout in the original | Left out | #43 |
 
+One guess made on import has no line of its own: a PokerStars table line from 2005 doesn't say the table's size, and the importer stores such a hand as 9 seats (the most a record allows), so its text is written `9-max` whatever the table was. Two real hands were found like this, both at 9-seat tables. The only thing that tells the viewer is "Not the original history, line for line".
+
 ## Access
 
 - Every number the table shows is also in the page: pot and stats in a definition list, stacks and equity in a table.

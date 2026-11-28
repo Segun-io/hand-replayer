@@ -442,15 +442,17 @@ export function exportPokerStars(
  * main and first side pot together, and so on, is a percentage of that much of
  * the pot, rounded to the cent, until the hand's rake (which may be capped) is
  * used up. The percentage isn't in the record, so it is taken as the rake over
- * the pot, to the nearest half percent. Of 10 real raked side-pot hands from
- * 2010 to 2026 this gives 7 exactly; the 3 it misses were capped, where the
- * rake over the pot is below the table's percentage. 2008 hands, raked in
- * 5-cent steps, mostly differ by a few cents.
+ * the pot, to the nearest half percent and never less than half a percent: a
+ * capped rake on a large pot would otherwise round to no percentage at all,
+ * and the whole rake would come off the last pot instead of the main pot. Of
+ * 10 real raked side-pot hands from 2010 to 2026 this gives 7 exactly; the 3
+ * it misses were capped, where the rake over the pot is below the table's
+ * percentage. 2008 hands, raked in 5-cent steps, mostly differ by a few cents.
  */
 export function potRakes(pots: number[], rake: number): number[] {
 	const total = pots.reduce((sum, p) => sum + p, 0);
 	if (rake === 0 || total === 0) return pots.map(() => 0);
-	const rate = Math.round((rake / total) * 200) / 200;
+	const rate = Math.max(1, Math.round((rake / total) * 200)) / 200;
 	const rakes: number[] = [];
 	let upTo = 0;
 	let taken = 0;
