@@ -192,6 +192,20 @@ async function failure(call: Promise<unknown>) {
 }
 
 describe("hands", () => {
+	it("reports only the saved-record storage counters", async () => {
+		const t = setup();
+		await setUsage(t, { bytes: MAX_TOTAL_BYTES * 0.8 });
+		const status = await t.query(api.hands.storageCapacity, {});
+		expect(status).toEqual({
+			bytes: MAX_TOTAL_BYTES * 0.8,
+			ceiling: MAX_TOTAL_BYTES,
+			percentage: 80,
+		});
+		expect(
+			Object.values(status).every((value) => typeof value === "number"),
+		).toBe(true);
+	});
+
 	it("creates a hand and gets it back by its public id", async () => {
 		const t = setup();
 		const { publicId, editToken } = await t.action(api.hands.create, {

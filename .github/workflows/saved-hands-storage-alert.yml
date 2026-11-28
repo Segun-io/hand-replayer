@@ -1,0 +1,99 @@
+name: Saved hands storage alert
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+    inputs:
+      threshold:
+        description: "Alert at or above this percentage (0–100)"
+        required: false
+        default: "80"
+      dry_run:
+        description: "Print the issue/comment that would be made without changing GitHub"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  issues: write
+
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read saved hands storage status and alert
+        env:
+          CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          THRESHOLD: ${{ inputs.threshold || '80' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$THRESHOLD" =~ ^(100(\.0+)?|[0-9]{1,2}(\.[0-9]+)?)$ ]]; then
+            echo "Threshold must be a percentage from 0 to 100." >&2
+            exit 1
+          fi
+          if [[ -z "$CONVEX_URL" ]]; then
+            echo "Repository variable VITE_CONVEX_URL is required." >&2
+            exit 1
+          fi
+
+          url="${CONVEX_URL%/}/api/query"
+          response="$(curl --fail --silent --show-error \
+            -H 'content-type: application/json' \
+            --data '{"path":"hands:storageCapacity","args":{},"format":"json"}' \
+            "$url")"
+          if ! jq -e '
+            .status == "success" and
+            (.value.bytes | type == "number") and
+            (.value.ceiling | type == "number") and
+            (.value.percentage | type == "number")
+          ' >/dev/null <<<"$response"; then
+            echo "Convex did not return a successful numeric storage status." >&2
+            jq . <<<"$response" >&2 || true
+            exit 1
+          fi
+
+          bytes="$(jq -r '.value.bytes' <<<"$response")"
+          ceiling="$(jq -r '.value.ceiling' <<<"$response")"
+          percentage="$(jq -r '.value.percentage' <<<"$response")"
+          if ! jq -en --argjson p "$percentage" --argjson t "$THRESHOLD" '$p >= $t' >/dev/null; then
+            echo "Saved hands storage is ${percentage}% (${bytes}/${ceiling} bytes), below ${THRESHOLD}%."
+            exit 0
+          fi
+
+          day="$(date -u +%F)"
+          marker="<!-- saved-hands-storage-alert:${day} -->"
+          title="Saved hands storage capacity alert"
+          body="$(cat <<EOF
+          Saved hands have reached **${percentage}%** of the application's saved-record storage ceiling (**${bytes} of ${ceiling} bytes** counted; alert threshold: ${THRESHOLD}%).
+
+          This is the application's own count of saved record JSON bytes, **not Convex's storage or billing count**. Convex stores index entries as additional copies of table data, so the application's 160 MiB alert point can correspond to about 480 MiB of Convex storage for this table's two indexes, near the 0.5 GB included on Convex Free and Starter plans. Check the Convex dashboard's own usage page for actual storage and billing usage.
+
+          At 100%, the application pauses new saves with a message; existing hands and their links keep working. To make room, delete hands in the Convex dashboard and correct the usage counter to the sum of each remaining hand's bytes (or zero if none), or raise the application's ceiling.
+
+          ${marker}
+          EOF
+          )"
+
+          if [[ "$DRY_RUN" == "true" ]]; then
+            printf 'Dry run: would find or open issue titled: %s\n\n%s\n' "$title" "$body"
+            exit 0
+          fi
+
+          issue_number="$(gh issue list --repo "$GH_REPO" --state open --json number,title \
+            --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)"
+          if [[ -z "$issue_number" ]]; then
+            gh issue create --repo "$GH_REPO" --title "$title" --body "$body" \
+              --label needs-human --label type:chore
+            exit 0
+          fi
+
+          comments="$(gh api "repos/${GH_REPO}/issues/${issue_number}/comments?per_page=100")"
+          if jq -e --arg marker "$marker" 'any(.[]; (.body | contains($marker)))' <<<"$comments" >/dev/null; then
+            echo "Issue #${issue_number} already has today's storage level comment."
+            exit 0
+          fi
+          gh issue comment "$issue_number" --repo "$GH_REPO" --body "$body"
