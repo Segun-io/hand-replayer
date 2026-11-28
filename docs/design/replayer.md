@@ -149,6 +149,19 @@ Every control: **focus** is a 2px accent outline, 2px off the control; **disable
 - **Card**: a small card face, rank and suit side by side in the suit's colour, 700.
 - **Shortcut hint** (desktop only): `←` `→` step, `Space` play, `B` big blinds, as key caps in the label level.
 
+## Hand-history export
+
+Added for issue #14. The code is in `apps/web/src/replayer/export-text.tsx`; the warnings come from the engine (`gtowWarnings` and `exportCaveats` in `packages/engine/src/gtow.ts`), so the page decides nothing about GTO Wizard or the sites itself.
+
+- **Export text** (outline button) is in the row of switches under the table, after "Hide names", in the replay of a pasted hand and on `/h/<id>`. The embed has none. Video export (issue #15) sits beside it. The row wraps on a phone.
+- **Dialog**: the share dialog's look, a little wider (576px). The title "Export hand history" and one sentence (text for GTO Wizard or a tracker, made in this browser, nothing sent). Then:
+  - **Format**: two tiles joined by a hairline, like the street tabs: PokerStars, with "Recommended for GTO Wizard" under it (the default), and GGPoker. They are radio buttons; the chosen one is raised with a 3px accent bar.
+  - **Hide screen names**: a switch that starts as the page's "Hide names" is, and a muted sentence that says what the text holds either way. On: every name is the one the page shows while names are hidden (Hero, and Villain or Player with the position), the hand number is made up (a renamed hand is not the original), and the table name, tournament number and time stay. Off: every player's real screen name. GTO Wizard still finds the hero from the `Dealt to` line, so a hand keeps its hero either way.
+  - **The text**, in a read-only mono box five lines tall that scrolls both ways (no wrapping), labelled `POKERSTARS TEXT`. Under it "Copy text" (outline) and "Download .txt" (primary), with a label-level line saying "Copied", or "Selected: press Ctrl+C or ⌘C to copy" when the browser won't let the page write to the clipboard. Both hand over exactly the exporter's string: the clipboard gets it as it is, and the file is a Blob of it (UTF-8, no byte order mark, line endings and trailing spaces untouched), named `hand-<hand number>-pokerstars.txt`.
+  - **GTO Wizard**: one muted sentence, that GTO Wizard imported hands written this way on 28 November 2026 and whether it analyses them isn't confirmed, with a link to GTO Wizard's upload help; then one block per warning: a surface block with the 4px accent bar, the title in strong, a tag (`KNOWN` when the spike in `docs/research/gtow` or the exporters' code shows it, `NOT CHECKED` when only issue #14 says so) and the detail in muted text.
+  - **In this text**: the same blocks for where this text is known to differ from the site's own (each with a link to its open issue), and a sentence when the hand has notes, which hand-history text can't hold.
+- **Can't export**: when the exporter refuses the hand in the chosen format (a hand run twice as PokerStars text, a currency it can't write), a danger bar says "This hand can't be written as PokerStars text." and the exporter's reason, in place of the text, and both buttons are disabled. The other format may still work.
+
 ## Access
 
 - Every number the table shows is also in the page: pot and stats in a definition list, stacks and equity in a table.
