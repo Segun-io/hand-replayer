@@ -1,0 +1,515 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`exportGGPoker > snapshots the export of docs/research/gtow/ggpoker_mtt_8max.txt 1`] = `
+"Poker Hand #TM9990000003: Tournament #99900003, Replayer Spike $5.50 Hold'em No Limit - Level12(600/1,200) - 2026/11/27 20:14:36
+Table '7' 8-max Seat #3 is the button
+Seat 1: c0ffee01 (41,250 in chips)
+Seat 2: Hero (38,400 in chips)
+Seat 3: 5ca1ab1e (27,900 in chips)
+Seat 4: facade02 (19,350 in chips)
+Seat 5: deadbeef (45,600 in chips)
+Seat 6: decaf003 (30,000 in chips)
+Seat 7: b01dface (52,750 in chips)
+Seat 8: f005ba11 (24,100 in chips)
+c0ffee01: posts the ante 150
+Hero: posts the ante 150
+5ca1ab1e: posts the ante 150
+facade02: posts the ante 150
+deadbeef: posts the ante 150
+decaf003: posts the ante 150
+b01dface: posts the ante 150
+f005ba11: posts the ante 150
+facade02: posts small blind 600
+deadbeef: posts big blind 1,200
+*** HOLE CARDS ***
+Dealt to c0ffee01 
+Dealt to Hero [Ad Jd]
+Dealt to 5ca1ab1e 
+Dealt to facade02 
+Dealt to deadbeef 
+Dealt to decaf003 
+Dealt to b01dface 
+Dealt to f005ba11 
+decaf003: folds
+b01dface: folds
+f005ba11: folds
+c0ffee01: folds
+Hero: raises 1,440 to 2,640
+5ca1ab1e: folds
+facade02: folds
+deadbeef: calls 1,440
+*** FLOP *** [Ac 8s 3h]
+deadbeef: checks
+Hero: bets 2,300
+deadbeef: calls 2,300
+*** TURN *** [Ac 8s 3h] [Qd]
+deadbeef: checks
+Hero: checks
+*** RIVER *** [Ac 8s 3h Qd] [6c]
+deadbeef: bets 5,000
+Hero: calls 5,000
+deadbeef: shows [Qs Th] (Pair of Queens)
+Hero: shows [Ad Jd] (Pair of Aces)
+*** SHOWDOWN ***
+Hero collected 21,680 from pot
+*** SUMMARY ***
+Total pot 21,680 | Rake 0 | Jackpot 0 | Bingo 0 | Fortune 0 | Tax 0
+Board [Ac 8s 3h Qd 6c]
+Seat 1: c0ffee01 folded before Flop
+Seat 2: Hero showed [Ad Jd] and won (21,680) with Pair of Aces
+Seat 3: 5ca1ab1e (button) folded before Flop
+Seat 4: facade02 (small blind) folded before Flop
+Seat 5: deadbeef (big blind) showed [Qs Th] and lost with Pair of Queens
+Seat 6: decaf003 folded before Flop
+Seat 7: b01dface folded before Flop
+Seat 8: f005ba11 folded before Flop
+"
+`;
+
+exports[`exportGGPoker > snapshots the export of docs/research/samples/ggpoker_cash.txt 1`] = `
+"Poker Hand #HD1593691261: Hold'em No Limit ($0.05/$0.1) - 2024/01/18 09:48:36
+Table 'NLHRed13' 6-max Seat #4 is the button
+Seat 1: 719055e9 ($10.34 in chips)
+Seat 2: a5fa4008 ($6.78 in chips)
+Seat 3: Hero ($10 in chips)
+Seat 4: 4edf5b64 ($11.12 in chips)
+719055e9: posts small blind $0.05
+a5fa4008: posts big blind $0.1
+*** HOLE CARDS ***
+Dealt to 719055e9 
+Dealt to a5fa4008 
+Dealt to Hero [2c 2d]
+Dealt to 4edf5b64 
+Hero: folds
+4edf5b64: folds
+719055e9: raises $0.2 to $0.3
+a5fa4008: calls $0.2
+*** FLOP *** [9s Ac Ad]
+719055e9: bets $0.3
+a5fa4008: calls $0.3
+*** TURN *** [9s Ac Ad] [9d]
+719055e9: checks
+a5fa4008: bets $0.55
+719055e9: calls $0.55
+*** RIVER *** [9s Ac Ad 9d] [Kh]
+719055e9: checks
+a5fa4008: checks
+719055e9: shows [Td Kc] (Pair of Aces and Pair of Kings)
+a5fa4008: shows [2s 5s] (Pair of Aces and Pair of Nines)
+*** SHOWDOWN ***
+719055e9 collected $2.19 from pot
+*** SUMMARY ***
+Total pot $2.3 | Rake $0.11 | Jackpot $0 | Bingo $0 | Fortune $0 | Tax $0
+Board [9s Ac Ad 9d Kh]
+Seat 1: 719055e9 (small blind) showed [Td Kc] and won ($2.19) with Pair of Aces and Pair of Kings
+Seat 2: a5fa4008 (big blind) showed [2s 5s] and lost with Pair of Aces and Pair of Nines
+Seat 3: Hero folded before Flop (didn't bet)
+Seat 4: 4edf5b64 (button) folded before Flop (didn't bet)
+"
+`;
+
+exports[`exportGGPoker > snapshots the export of docs/research/samples/ggpoker_mtt_synthetic.txt 1`] = `
+"Poker Hand #TM9000000001: Tournament #900000000, Sample Bounty Hunters $1.00 Hold'em No Limit - Level1(50/100) - 2026/01/01 12:00:00
+Table '1' 8-max Seat #8 is the button
+Seat 1: aaaa1111 (10,000 in chips)
+Seat 2: bbbb2222 (10,000 in chips)
+Seat 3: cccc3333 (10,000 in chips)
+Seat 4: dddd4444 (10,000 in chips)
+Seat 5: Hero (10,000 in chips)
+Seat 6: eeee5555 (10,000 in chips)
+Seat 7: ffff6666 (10,000 in chips)
+Seat 8: hhhh8888 (10,000 in chips)
+aaaa1111: posts the ante 10
+bbbb2222: posts the ante 10
+cccc3333: posts the ante 10
+dddd4444: posts the ante 10
+Hero: posts the ante 10
+eeee5555: posts the ante 10
+ffff6666: posts the ante 10
+hhhh8888: posts the ante 10
+aaaa1111: posts small blind 50
+bbbb2222: posts big blind 100
+*** HOLE CARDS ***
+Dealt to aaaa1111 
+Dealt to bbbb2222 
+Dealt to cccc3333 
+Dealt to dddd4444 
+Dealt to Hero [Ah Kd]
+Dealt to eeee5555 
+Dealt to ffff6666 
+Dealt to hhhh8888 
+cccc3333: raises 150 to 250
+dddd4444: folds
+Hero: calls 250
+eeee5555: folds
+ffff6666: folds
+hhhh8888: folds
+aaaa1111: folds
+bbbb2222: calls 150
+*** FLOP *** [Kh 7s 2d]
+bbbb2222: checks
+cccc3333: bets 300
+Hero: calls 300
+bbbb2222: folds
+*** TURN *** [Kh 7s 2d] [9c]
+cccc3333: checks
+Hero: checks
+*** RIVER *** [Kh 7s 2d 9c] [4h]
+cccc3333: checks
+Hero: bets 500
+cccc3333: calls 500
+cccc3333: shows [Qs Qh] (Pair of Queens)
+Hero: shows [Ah Kd] (Pair of Kings)
+*** SHOWDOWN ***
+Hero collected 2,480 from pot
+*** SUMMARY ***
+Total pot 2,480 | Rake 0 | Jackpot 0 | Bingo 0 | Fortune 0 | Tax 0
+Board [Kh 7s 2d 9c 4h]
+Seat 1: aaaa1111 (small blind) folded before Flop
+Seat 2: bbbb2222 (big blind) folded on the Flop
+Seat 3: cccc3333 showed [Qs Qh] and lost with Pair of Queens
+Seat 4: dddd4444 folded before Flop
+Seat 5: Hero showed [Ah Kd] and won (2,480) with Pair of Kings
+Seat 6: eeee5555 folded before Flop
+Seat 7: ffff6666 folded before Flop
+Seat 8: hhhh8888 (button) folded before Flop
+"
+`;
+
+exports[`exportGGPoker > snapshots the export of ev_cashout.txt 1`] = `
+"Poker Hand #HD9990000102: Hold'em No Limit ($0.02/$0.05) - 2026/11/20 18:15:40
+Table 'NLHReplayer1' 6-max Seat #3 is the button
+Seat 1: 2b3c4d5e ($5 in chips)
+Seat 2: 6f7a8b9c ($6.2 in chips)
+Seat 3: Hero ($5.48 in chips)
+Seat 4: 0d1e2f3a ($4.1 in chips)
+Seat 5: 4b5c6d7e ($5.05 in chips)
+Seat 6: 8f9a0b1c ($7.75 in chips)
+0d1e2f3a: posts small blind $0.02
+4b5c6d7e: posts big blind $0.05
+*** HOLE CARDS ***
+Dealt to 2b3c4d5e 
+Dealt to 6f7a8b9c 
+Dealt to Hero [Qs Qd]
+Dealt to 0d1e2f3a 
+Dealt to 4b5c6d7e 
+Dealt to 8f9a0b1c 
+8f9a0b1c: folds
+2b3c4d5e: raises $0.1 to $0.15
+6f7a8b9c: folds
+Hero: raises $0.35 to $0.5
+0d1e2f3a: folds
+4b5c6d7e: folds
+2b3c4d5e: calls $0.35
+*** FLOP *** [Qh 9c 4d]
+2b3c4d5e: checks
+Hero: bets $0.6
+2b3c4d5e: raises $3.9 to $4.5 and is all-in
+Hero: calls $3.9
+Hero: shows [Qs Qd] (Three Queens)
+2b3c4d5e: shows [Jc Tc] (Queen-High)
+*** TURN *** [Qh 9c 4d] [8s]
+*** RIVER *** [Qh 9c 4d 8s] [2c]
+*** SHOWDOWN ***
+2b3c4d5e collected $9.72 from pot
+*** SUMMARY ***
+Total pot $10.07 | Rake $0.3 | Jackpot $0.05 | Bingo $0 | Fortune $0 | Tax $0
+Board [Qh 9c 4d 8s 2c]
+Seat 1: 2b3c4d5e showed [Jc Tc] and won ($9.72) with Queens-High Straight
+Seat 2: 6f7a8b9c folded before Flop (didn't bet)
+Seat 3: Hero (button) showed [Qs Qd] and lost with Three Queens
+Seat 4: 0d1e2f3a (small blind) folded before Flop
+Seat 5: 4b5c6d7e (big blind) folded before Flop
+Seat 6: 8f9a0b1c folded before Flop (didn't bet)
+"
+`;
+
+exports[`exportGGPoker > snapshots the export of mtt_bb_ante.txt 1`] = `
+"Poker Hand #TM9990000103: Tournament #99900010, Replayer Fixture $11 Hold'em No Limit - Level9(400/800) - 2026/11/20 19:00:05
+Table '3' 8-max Seat #2 is the button
+Seat 1: c1d2e3f4 (31,200 in chips)
+Seat 2: a5b6c7d8 (18,450 in chips)
+Seat 3: e9f0a1b2 (24,000 in chips)
+Seat 4: c3d4e5f6 (40,615 in chips)
+Seat 5: a7b8c9d0 (12,980 in chips)
+Seat 6: Hero (27,330 in chips)
+Seat 7: e1f2a3b4 (9,875 in chips)
+Seat 8: c5d6e7f8 (35,550 in chips)
+c3d4e5f6: posts the ante 800
+e9f0a1b2: posts small blind 400
+c3d4e5f6: posts big blind 800
+*** HOLE CARDS ***
+Dealt to c1d2e3f4 
+Dealt to a5b6c7d8 
+Dealt to e9f0a1b2 
+Dealt to c3d4e5f6 
+Dealt to a7b8c9d0 
+Dealt to Hero [Ac Qd]
+Dealt to e1f2a3b4 
+Dealt to c5d6e7f8 
+a7b8c9d0: folds
+Hero: raises 960 to 1,760
+e1f2a3b4: folds
+c5d6e7f8: folds
+c1d2e3f4: folds
+a5b6c7d8: folds
+e9f0a1b2: folds
+c3d4e5f6: calls 960
+*** FLOP *** [Td 6h 2c]
+c3d4e5f6: checks
+Hero: bets 1,900
+c3d4e5f6: folds
+Uncalled bet (1,900) returned to Hero
+*** SHOWDOWN ***
+Hero collected 4,720 from pot
+*** SUMMARY ***
+Total pot 4,720 | Rake 0 | Jackpot 0 | Bingo 0 | Fortune 0 | Tax 0
+Board [Td 6h 2c]
+Seat 1: c1d2e3f4 folded before Flop (didn't bet)
+Seat 2: a5b6c7d8 (button) folded before Flop (didn't bet)
+Seat 3: e9f0a1b2 (small blind) folded before Flop
+Seat 4: c3d4e5f6 (big blind) folded on the Flop
+Seat 5: a7b8c9d0 folded before Flop (didn't bet)
+Seat 6: Hero won (4,720)
+Seat 7: e1f2a3b4 folded before Flop (didn't bet)
+Seat 8: c5d6e7f8 folded before Flop (didn't bet)
+"
+`;
+
+exports[`exportGGPoker > snapshots the export of multiway_allin.txt 1`] = `
+"Poker Hand #TM9990000104: Tournament #99900010, Replayer Fixture $11 Hold'em No Limit - Level15(1,500/3,000) - 2026/11/20 20:30:44
+Table '3' 8-max Seat #8 is the button
+Seat 1: Hero (48,250 in chips)
+Seat 2: aa11bb22 (21,400 in chips)
+Seat 4: cc33dd44 (63,900 in chips)
+Seat 5: ee55ff66 (12,375 in chips)
+Seat 7: 77aa88bb (90,120 in chips)
+Seat 8: 99cc00dd (35,000 in chips)
+Hero: posts the ante 375
+aa11bb22: posts the ante 375
+cc33dd44: posts the ante 375
+ee55ff66: posts the ante 375
+77aa88bb: posts the ante 375
+99cc00dd: posts the ante 375
+Hero: posts small blind 1,500
+aa11bb22: posts big blind 3,000
+*** HOLE CARDS ***
+Dealt to Hero [Ah Ad]
+Dealt to aa11bb22 
+Dealt to cc33dd44 
+Dealt to ee55ff66 
+Dealt to 77aa88bb 
+Dealt to 99cc00dd 
+cc33dd44: raises 3,600 to 6,600
+ee55ff66: raises 5,400 to 12,000 and is all-in
+77aa88bb: folds
+99cc00dd: folds
+Hero: raises 35,875 to 47,875 and is all-in
+aa11bb22: calls 18,025 and is all-in
+cc33dd44: calls 41,275
+ee55ff66: shows [6c 7c]
+Hero: shows [Ah Ad]
+aa11bb22: shows [Kc Ks]
+cc33dd44: shows [Qh Qs]
+*** FLOP *** [8d 9h Kd]
+*** TURN *** [8d 9h Kd] [2s]
+*** RIVER *** [8d 9h Kd 2s] [5c]
+*** SHOWDOWN ***
+ee55ff66 collected 50,250 from pot
+aa11bb22 collected 27,075 from pot
+Hero collected 53,700 from pot
+*** SUMMARY ***
+Total pot 131,025 | Rake 0 | Jackpot 0 | Bingo 0 | Fortune 0 | Tax 0
+Board [8d 9h Kd 2s 5c]
+Seat 1: Hero (small blind) showed [Ah Ad] and won (53,700) with Pair of Aces
+Seat 2: aa11bb22 (big blind) showed [Kc Ks] and won (27,075) with Three Kings
+Seat 4: cc33dd44 showed [Qh Qs] and lost with Pair of Queens
+Seat 5: ee55ff66 showed [6c 7c] and won (50,250) with Nines-High Straight
+Seat 7: 77aa88bb folded before Flop
+Seat 8: 99cc00dd (button) folded before Flop
+"
+`;
+
+exports[`exportGGPoker > snapshots the export of run_it_twice.txt 1`] = `
+"Poker Hand #HD9990000101: Hold'em No Limit ($0.05/$0.1) - 2026/11/20 18:02:11
+Table 'NLHReplayer1' 6-max Seat #1 is the button
+Seat 1: 1a2b3c4d ($10 in chips)
+Seat 2: Hero ($12.4 in chips)
+Seat 3: 5e6f7a8b ($8.35 in chips)
+Seat 4: 9c0d1e2f ($10.1 in chips)
+Seat 5: 3a4b5c6d ($15 in chips)
+Seat 6: 7e8f9a0b ($9.2 in chips)
+Hero: posts small blind $0.05
+5e6f7a8b: posts big blind $0.1
+*** HOLE CARDS ***
+Dealt to 1a2b3c4d 
+Dealt to Hero [Ah Kh]
+Dealt to 5e6f7a8b 
+Dealt to 9c0d1e2f 
+Dealt to 3a4b5c6d 
+Dealt to 7e8f9a0b 
+9c0d1e2f: folds
+3a4b5c6d: folds
+7e8f9a0b: folds
+1a2b3c4d: folds
+Hero: raises $0.2 to $0.3
+5e6f7a8b: calls $0.2
+*** FLOP *** [Kd 7s 2h]
+Hero: bets $0.4
+5e6f7a8b: raises $7.65 to $8.05 and is all-in
+Hero: calls $7.65
+Hero: shows [Ah Kh] (Pair of Kings)
+5e6f7a8b: shows [7d 7c] (Three Sevens)
+*** FIRST TURN *** [Kd 7s 2h] [Qc]
+*** FIRST RIVER *** [Kd 7s 2h Qc] [Ad]
+*** SECOND TURN *** [Kd 7s 2h] [Kc]
+*** SECOND RIVER *** [Kd 7s 2h Kc] [Ks]
+*** FIRST SHOWDOWN ***
+5e6f7a8b collected $8.08 from pot
+*** SECOND SHOWDOWN ***
+Hero collected $8.07 from pot
+*** SUMMARY ***
+Total pot $16.7 | Rake $0.5 | Jackpot $0.05 | Bingo $0 | Fortune $0 | Tax $0
+Hand was run two times
+FIRST Board [Kd 7s 2h Qc Ad]
+SECOND Board [Kc Ks]
+Seat 1: 1a2b3c4d (button) folded before Flop (didn't bet)
+Seat 2: Hero (small blind) showed [Ah Kh] and lost with Pair of Aces and Pair of Kings, and won ($8.07)
+Seat 3: 5e6f7a8b (big blind) showed [7d 7c] and won ($8.08) with Three Sevens, and lost
+Seat 4: 9c0d1e2f folded before Flop (didn't bet)
+Seat 5: 3a4b5c6d folded before Flop (didn't bet)
+Seat 6: 7e8f9a0b folded before Flop (didn't bet)
+"
+`;
+
+exports[`exportGGPoker > snapshots the export of side_pot_rake.txt 1`] = `
+"Poker Hand #HD9990000106: Hold'em No Limit ($0.02/$0.05) - 2026/11/21 11:30:00
+Table 'NLHReplayer3' 6-max Seat #1 is the button
+Seat 1: Hero ($5.32 in chips)
+Seat 2: 3e4f5a6b ($3.98 in chips)
+Seat 3: 7c8d9e0f ($3.86 in chips)
+Seat 4: 1a2b3c4e ($5 in chips)
+Seat 5: 5f6a7b8c ($7.77 in chips)
+Seat 6: 9d0e1f2a ($6.85 in chips)
+3e4f5a6b: posts small blind $0.02
+7c8d9e0f: posts big blind $0.05
+*** HOLE CARDS ***
+Dealt to Hero [Kd Ks]
+Dealt to 3e4f5a6b 
+Dealt to 7c8d9e0f 
+Dealt to 1a2b3c4e 
+Dealt to 5f6a7b8c 
+Dealt to 9d0e1f2a 
+1a2b3c4e: folds
+5f6a7b8c: folds
+9d0e1f2a: folds
+Hero: raises $0.07 to $0.12
+3e4f5a6b: raises $0.39 to $0.51
+7c8d9e0f: calls $0.46
+Hero: calls $0.39
+*** FLOP *** [Jc 6d 4h]
+3e4f5a6b: bets $1.15
+7c8d9e0f: raises $2.2 to $3.35 and is all-in
+Hero: raises $1.46 to $4.81 and is all-in
+3e4f5a6b: calls $2.32 and is all-in
+Uncalled bet ($1.34) returned to Hero
+Hero: shows [Kd Ks] (Pair of Kings)
+3e4f5a6b: shows [Ah Qh] (Ace-High)
+7c8d9e0f: shows [Jd Td] (Pair of Jacks)
+*** TURN *** [Jc 6d 4h] [2s]
+*** RIVER *** [Jc 6d 4h 2s] [8c]
+*** SHOWDOWN ***
+Hero collected $11.05 from pot
+Hero collected $0.23 from pot
+*** SUMMARY ***
+Total pot $11.82 | Rake $0.49 | Jackpot $0.05 | Bingo $0 | Fortune $0 | Tax $0
+Board [Jc 6d 4h 2s 8c]
+Seat 1: Hero (button) showed [Kd Ks] and won ($11.28) with Pair of Kings
+Seat 2: 3e4f5a6b (small blind) showed [Ah Qh] and lost with Ace-High
+Seat 3: 7c8d9e0f (big blind) showed [Jd Td] and lost with Pair of Jacks
+Seat 4: 1a2b3c4e folded before Flop (didn't bet)
+Seat 5: 5f6a7b8c folded before Flop (didn't bet)
+Seat 6: 9d0e1f2a folded before Flop (didn't bet)
+"
+`;
+
+exports[`exportGGPoker > snapshots the export of straddle.txt 1`] = `
+"Poker Hand #HD9990000105: Hold'em No Limit ($0.02/$0.05) - 2026/11/21 10:00:00
+Table 'NLHReplayer2' 6-max Seat #6 is the button
+Seat 1: 0a1b2c3d ($5 in chips)
+Seat 2: 4e5f6a7b ($5.3 in chips)
+Seat 3: Hero ($5 in chips)
+Seat 4: 8c9d0e1f ($4.8 in chips)
+Seat 5: 2a3b4c5d ($6 in chips)
+Seat 6: 6e7f8a9b ($5.12 in chips)
+0a1b2c3d: posts small blind $0.02
+4e5f6a7b: posts big blind $0.05
+Hero: straddle $0.1
+*** HOLE CARDS ***
+Dealt to 0a1b2c3d 
+Dealt to 4e5f6a7b 
+Dealt to Hero [9s 8s]
+Dealt to 8c9d0e1f 
+Dealt to 2a3b4c5d 
+Dealt to 6e7f8a9b 
+8c9d0e1f: folds
+2a3b4c5d: raises $0.2 to $0.3
+6e7f8a9b: folds
+0a1b2c3d: folds
+4e5f6a7b: folds
+Hero: calls $0.2
+*** FLOP *** [Jh 5s 5d]
+Hero: checks
+2a3b4c5d: bets $0.25
+Hero: folds
+Uncalled bet ($0.25) returned to 2a3b4c5d
+*** SHOWDOWN ***
+2a3b4c5d collected $0.64 from pot
+*** SUMMARY ***
+Total pot $0.67 | Rake $0.03 | Jackpot $0 | Bingo $0 | Fortune $0 | Tax $0
+Board [Jh 5s 5d]
+Seat 1: 0a1b2c3d (small blind) folded before Flop
+Seat 2: 4e5f6a7b (big blind) folded before Flop
+Seat 3: Hero folded on the Flop
+Seat 4: 8c9d0e1f folded before Flop (didn't bet)
+Seat 5: 2a3b4c5d won ($0.64)
+Seat 6: 6e7f8a9b (button) folded before Flop (didn't bet)
+"
+`;
+
+exports[`records built in code > export with a synthetic id and table name, and round-trip 1`] = `
+"Poker Hand #HD9719485421: Hold'em No Limit ($0.25/$0.5) - 2026/11/28 12:00:00
+Table 'Replayer' 6-max Seat #1 is the button
+Seat 1: Ana ($50 in chips)
+Seat 3: Hero ($73.4 in chips)
+Seat 4: Bo ($22.1 in chips)
+Seat 6: Cy ($100 in chips)
+Hero: posts small blind $0.25
+Bo: posts big blind $0.5
+*** HOLE CARDS ***
+Dealt to Ana 
+Dealt to Hero [Js Jh]
+Dealt to Bo 
+Dealt to Cy 
+Cy: raises $1 to $1.5
+Ana: folds
+Hero: raises $3.5 to $5
+Bo: raises $17.1 to $22.1 and is all-in
+Cy: folds
+Hero: calls $17.1
+Bo: shows [Ac Kd]
+Hero: shows [Js Jh]
+*** FLOP *** [Qd 8c 3s]
+*** TURN *** [Qd 8c 3s] [Th]
+*** RIVER *** [Qd 8c 3s Th] [Qs]
+*** SHOWDOWN ***
+Hero collected $44.7 from pot
+*** SUMMARY ***
+Total pot $45.7 | Rake $1 | Jackpot $0 | Bingo $0 | Fortune $0 | Tax $0
+Board [Qd 8c 3s Th Qs]
+Seat 1: Ana (button) folded before Flop (didn't bet)
+Seat 3: Hero (small blind) showed [Js Jh] and won ($44.7) with Pair of Queens and Pair of Jacks
+Seat 4: Bo (big blind) showed [Ac Kd] and lost with Pair of Queens
+Seat 6: Cy folded before Flop
+"
+`;
