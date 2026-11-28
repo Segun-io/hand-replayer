@@ -28,7 +28,12 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { type StepEquity, useEquity } from "./equity";
+import {
+	KNOWN_HANDS_ONLY,
+	leavesOutHands,
+	type StepEquity,
+	useEquity,
+} from "./equity";
 import { ExportTextButton } from "./export-text";
 import {
 	handOption,
@@ -50,6 +55,7 @@ import {
 	TopBar,
 } from "./ui";
 import { SPEEDS, type Speed, usePlayback } from "./use-playback";
+import { ExportVideoButton } from "./video/export-dialog";
 
 const STREETS: Street[] = ["preflop", "flop", "turn", "river"];
 
@@ -217,7 +223,7 @@ function Replay(props: {
 	onAnonymize: (anonymize: boolean) => void;
 	speed: Speed;
 	onSpeed: (speed: Speed) => void;
-	/** Offers hand-history export; the embed doesn't. */
+	/** Offers the hand-history and video exports; the embed doesn't. */
 	exportable: boolean;
 }) {
 	const { timeline, units, anonymize, speed, onUnits } = props;
@@ -430,7 +436,16 @@ function Replay(props: {
 								onChange={props.onAnonymize}
 							/>
 							{props.exportable && (
-								<ExportTextButton timeline={timeline} anonymize={anonymize} />
+								<>
+									<ExportTextButton timeline={timeline} anonymize={anonymize} />
+									<ExportVideoButton
+										timeline={timeline}
+										units={units}
+										anonymize={anonymize}
+										speed={speed}
+										theme={theme}
+									/>
+								</>
 							)}
 						</div>
 					</div>
@@ -633,9 +648,8 @@ const Panel = memo(function Panel(props: {
 		const share = equity.bySeat[seat];
 		return share === undefined ? "–" : formatRatio(share * 100, "percent");
 	};
-	const partial =
-		spot !== null &&
-		settled.seats.some((s) => !s.folded && !timeline.known[s.seat]);
+	// The video says the same at the same steps (`video/frames.ts`).
+	const partial = spot !== null && leavesOutHands(timeline, props.step);
 
 	return (
 		<>
@@ -769,7 +783,7 @@ const Panel = memo(function Panel(props: {
 				</table>
 				{partial && (
 					<p className="mt-2 border-t border-border pt-2 text-[15px] leading-[1.4] text-muted-foreground">
-						Equity counts only the hands that are known.
+						{KNOWN_HANDS_ONLY}
 					</p>
 				)}
 			</section>

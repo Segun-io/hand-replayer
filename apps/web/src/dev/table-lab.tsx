@@ -4,6 +4,7 @@ import {
 	stats,
 } from "@hand-replayer/engine";
 import {
+	advance,
 	buildTimeline,
 	loadTableFonts,
 	type Overlay,
@@ -278,7 +279,8 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 			const delta = now - last;
 			last = now;
 			setTime((before) => {
-				const next = Math.min(before + delta, duration);
+				// As the replay plays: a step with a note holds until it can be read.
+				const next = Math.min(advance(timeline, before, delta, 1), duration);
 				if (next >= duration) setPlaying(false);
 				return next;
 			});

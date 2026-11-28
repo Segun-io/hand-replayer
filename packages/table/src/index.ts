@@ -27,12 +27,18 @@ export {
 } from "./theme";
 export {
 	type Anchor,
+	advance,
 	buildTimeline,
 	type ChipFlight,
 	DURATIONS,
 	type Frame,
 	type HandAmounts,
+	holdLength,
 	type Outcome,
+	playLength,
+	READING,
+	readingTime,
+	realTimeAt,
 	type Scene,
 	type SceneBoardCard,
 	type SceneCard,
@@ -44,4 +50,6 @@ export {
 	type Timeline,
 	type TimelineOptions,
 	type Tween,
+	timelineTimeAt,
+	withoutNotes,
 } from "./timeline";

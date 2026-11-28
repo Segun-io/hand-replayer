@@ -8,11 +8,12 @@ import {
 	fillRect,
 	fitText,
 	inset,
+	pageAt,
+	pageText,
 	roundRect,
 	strokeRect,
 	type TextStyle,
 	textWidth,
-	wrapText,
 } from "./draw";
 import {
 	layoutTable,
@@ -489,11 +490,27 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 
 	const note =
 		options.overlay?.note === undefined ? scene.note : options.overlay.note;
-	if (layout.note && note) {
-		const style: TextStyle = { size: 2.5 * u, weight: 500, color: theme.text };
+	const noteStyle: TextStyle = {
+		size: 2.5 * u,
+		weight: 500,
+		color: theme.text,
+	};
+	// A note too long for three lines turns its pages while its step holds.
+	const pages =
+		layout.note && note
+			? pageText(
+					ctx,
+					note,
+					noteStyle,
+					Math.min(width - 3 * u, 90 * u) - 5.6 * u,
+					3,
+				)
+			: [];
+	// A note of only white space has nothing to show.
+	if (layout.note && pages.length) {
+		const style = noteStyle;
 		const lineH = 3.3 * u;
-		const maxW = Math.min(width - 3 * u, 90 * u) - 5.6 * u;
-		const lines = wrapText(ctx, note, style, maxW, 3);
+		const lines = pages[pageAt(pages, scene.noteRead ?? 0)].lines;
 		const w =
 			Math.max(...lines.map((line) => textWidth(ctx, line, style))) + 5.6 * u;
 		const h = lines.length * lineH + 3 * u;

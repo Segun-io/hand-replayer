@@ -1,5 +1,5 @@
 import type { Card } from "@hand-replayer/engine";
-import type { Timeline } from "@hand-replayer/table";
+import { sceneAt, type Timeline } from "@hand-replayer/table";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 /** What the page asks the equity worker. */
@@ -51,6 +51,20 @@ export function spotAt(timeline: Timeline, step: number): Spot | null {
 		dead,
 	};
 }
+
+/**
+ * Whether equity at `step` leaves out a hand that is still in because its
+ * cards aren't known. The page and the video then say that equity counts
+ * only the hands that are known.
+ */
+export function leavesOutHands(timeline: Timeline, step: number): boolean {
+	if (!spotAt(timeline, step)) return false;
+	const settled = sceneAt(timeline, timeline.frames[step].settled);
+	return settled.seats.some((s) => !s.folded && !timeline.known[s.seat]);
+}
+
+/** What the page and the video say when `leavesOutHands`. */
+export const KNOWN_HANDS_ONLY = "Equity counts only the hands that are known.";
 
 export type StepEquity =
 	/** No spot at this step: fewer than two known hands are still in. */

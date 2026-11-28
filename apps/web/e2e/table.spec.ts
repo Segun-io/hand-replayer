@@ -105,12 +105,25 @@ const shots: [name: string, shot: Shot][] = [
 			overlay: shape === "tall" ? true : undefined,
 		},
 	]),
-	// Nine seats in a square, with the overlay and a note cut at three lines.
+	// Nine seats in a square, with the overlay and the first page of a long
+	// note, cut after a whole word.
 	[
 		"nine-handed-squeeze-square-light-overlay",
 		{
 			fixture: "nine-handed",
 			step: stepOfAction(nine, 14),
+			shape: "square",
+			theme: "light",
+			overlay: true,
+		},
+	],
+	// The same note at the end of its step's hold, on its last page, which
+	// starts with an ellipsis and ends with the note's last words.
+	[
+		"nine-handed-squeeze-square-light-overlay-last-page",
+		{
+			fixture: "nine-handed",
+			t: nine.frames[stepOfAction(nine, 14)].end - 1,
 			shape: "square",
 			theme: "light",
 			overlay: true,

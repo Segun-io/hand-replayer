@@ -353,6 +353,63 @@ describe("overlay", () => {
 		expect(texts[start + 3]).toBeUndefined();
 	});
 
+	describe("a note too long for its bubble", () => {
+		const nine = buildTimeline(nineHanded);
+		const squeeze = nine.frames.find((f) => f.actions.includes(14));
+		if (!squeeze) throw new Error("no squeeze");
+		// The squeeze's note takes two pages; twice over, it takes more.
+		const note = `${squeeze.note} Then again: ${squeeze.note}`;
+		/** The note's lines drawn `read` of the way through its step's hold. */
+		const linesAt = (read: number) => {
+			const t = squeeze.settled + read * (squeeze.end - squeeze.settled);
+			const scene = { ...sceneAt(nine, t), note };
+			expect(scene.noteRead).toBeCloseTo(read, 9);
+			// The note is drawn last, on the lines after the table's own text.
+			const all = draw(scene).texts();
+			const table = draw({ ...scene, note: null }).texts();
+			return all.slice(table.length);
+		};
+		// Every page in order, read off the drawing as the hold goes by.
+		const pages: string[][] = [];
+		for (let k = 0; k <= 200; k++) {
+			const lines = linesAt(Math.min(k / 200, 1 - 1e-9));
+			if (JSON.stringify(lines) !== JSON.stringify(pages.at(-1)))
+				pages.push(lines);
+		}
+
+		it("draws its second page, carrying on from the first", () => {
+			expect(pages.length).toBe(3);
+			expect(pages[0][0].startsWith("Squeezing over")).toBe(true);
+			expect(pages[0].at(-1)?.endsWith("…")).toBe(true);
+			expect(linesAt(0)).toEqual(pages[0]);
+			const second = pages[1];
+			expect(second[0].startsWith("…")).toBe(true);
+			expect(second.at(-1)?.endsWith("…")).toBe(true);
+			// It starts on the word after the last one page one shows.
+			const words = note.split(" ");
+			const before = pages[0].join(" ").replace(/…$/, "").split(" ").length;
+			expect(second[0].slice(1).split(" ")[0]).toBe(words[before]);
+		});
+
+		it("draws its last page at the end of the hold, ending with the note", () => {
+			const lastPage = linesAt(1 - 1e-9);
+			expect(lastPage).toEqual(pages.at(-1));
+			expect(lastPage[0].startsWith("…")).toBe(true);
+			expect(lastPage.at(-1)?.endsWith("before they see a flop.")).toBe(true);
+			// As the next step's move begins, it is still the page on screen.
+			const next = nine.frames[squeeze.step + 1];
+			const turning = { ...sceneAt(nine, next.start), note };
+			expect(draw(turning).texts()).toEqual(expect.arrayContaining(lastPage));
+		});
+
+		it("shows every word of the note once, whole, across its pages", () => {
+			const shown = pages
+				.map((lines) => lines.join(" ").replace(/^…|…$/g, ""))
+				.join(" ");
+			expect(shown).toBe(note);
+		});
+	});
+
 	it("draws the stats and the equity the caller passes", () => {
 		const texts = draw(shoveScene, {
 			overlay: {
