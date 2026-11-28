@@ -1,0 +1,21 @@
+{
+	"name": "@hand-replayer/backend",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "convex dev",
+		"check-types": "tsc --noEmit",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"convex": "^1.33.1"
+	},
+	"devDependencies": {
+		"@edge-runtime/vm": "^5.0.0",
+		"@types/node": "^24.3.0",
+		"convex-test": "^0.0.53",
+		"typescript": "^6.0.3",
+		"vitest": "^4.1.9"
+	}
+}

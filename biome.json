@@ -1,0 +1,17 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+	"files": {
+		"ignoreUnknown": true,
+		"includes": [
+			"**/*.{js,jsx,ts,tsx,json,jsonc,css}",
+			"!**/dist",
+			"!**/node_modules",
+			"!**/.wrangler",
+			"!**/convex/_generated",
+			"!**/routeTree.gen.ts"
+		]
+	},
+	"formatter": { "indentStyle": "tab" },
+	"javascript": { "formatter": { "quoteStyle": "double" } }
+}
