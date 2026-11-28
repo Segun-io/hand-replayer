@@ -34,6 +34,7 @@ import {
 	type StepEquity,
 	useEquity,
 } from "./equity";
+import { ExportTextButton } from "./export-text";
 import {
 	handOption,
 	handTitle,
@@ -222,7 +223,7 @@ function Replay(props: {
 	onAnonymize: (anonymize: boolean) => void;
 	speed: Speed;
 	onSpeed: (speed: Speed) => void;
-	/** Offers the video export; the embed doesn't. */
+	/** Offers the hand-history and video exports; the embed doesn't. */
 	exportable: boolean;
 }) {
 	const { timeline, units, anonymize, speed, onUnits } = props;
@@ -423,7 +424,7 @@ function Replay(props: {
 							})}
 						</fieldset>
 
-						<div className="flex items-center gap-4 lg:ml-auto">
+						<div className="flex flex-wrap items-center gap-x-4 lg:ml-auto">
 							<Toggle
 								label="BB"
 								checked={units === "bb"}
@@ -435,13 +436,16 @@ function Replay(props: {
 								onChange={props.onAnonymize}
 							/>
 							{props.exportable && (
-								<ExportVideoButton
-									timeline={timeline}
-									units={units}
-									anonymize={anonymize}
-									speed={speed}
-									theme={theme}
-								/>
+								<>
+									<ExportTextButton timeline={timeline} anonymize={anonymize} />
+									<ExportVideoButton
+										timeline={timeline}
+										units={units}
+										anonymize={anonymize}
+										speed={speed}
+										theme={theme}
+									/>
+								</>
 							)}
 						</div>
 					</div>
