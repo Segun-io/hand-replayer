@@ -249,24 +249,24 @@ describe("exportCaveats", () => {
 		expect(kinds(hidden)).toEqual([]);
 	});
 
-	it("notes whole-dollar stakes written with cents in PokerStars text (#36)", () => {
+	it("says nothing of whole-dollar stakes, which PokerStars text writes as the site does (#36)", () => {
 		// The cash file at twice its stakes: $1/$2.
 		const whole = twice(psCash);
 		expect([whole.sb, whole.bb]).toEqual([100, 200]);
-		const caveats = exportCaveats(whole, "pokerstars");
-		const caveat = caveats.find((c) => c.kind === "wholeStakes");
-		expect(caveat?.issue).toBe(36);
-		expect(kinds(exportCaveats(whole, "ggpoker"))).not.toContain("wholeStakes");
+		expect(exportPokerStars(whole)).toContain("($1/$2 USD)");
+		expect(kinds(exportCaveats(whole, "pokerstars"))).toEqual([
+			"handNumber",
+			"notOriginal",
+		]);
 	});
 
 	it("notes how the rake is split when a cash hand has side pots (#36, #43)", () => {
 		const hand = one(sidePotRake, parseGGPoker);
-		expect(kinds(exportCaveats(hand, "pokerstars"))).toEqual([
-			"handNumber",
-			"rakeMainPot",
-			"crossSite",
-		]);
-		// The exporter writes it as PokerStars would, so the caveat is real.
+		const ps = exportCaveats(hand, "pokerstars");
+		expect(kinds(ps)).toEqual(["handNumber", "rakeSplit", "crossSite"]);
+		expect(ps[1].issue).toBeUndefined();
+		expect(ps[1].detail).toContain("7 of 10");
+		// The exporter writes the pots as PokerStars would, so the caveat is real.
 		expect(exportPokerStars(hand)).toContain("Main pot");
 		const gg = exportCaveats(hand, "ggpoker");
 		expect(kinds(gg)).toEqual(["rakeSplit", "original"]);
@@ -326,25 +326,22 @@ describe("exportCaveats", () => {
 		expect(kinds(exportCaveats(noFee, "ggpoker"))).not.toContain("buyInFee");
 	});
 
-	it("notes a tournament name PokerStars text can't carry, and what it reads back as (#36)", () => {
+	it("notes a tournament name PokerStars text can't carry, and what it reads back as", () => {
+		// A play-money buy-in PokerStars writes is written as it is (#36).
 		const hand = one(fppMtt, parsePokerStars);
 		expect(hand.tournament?.name).toBe("1FPP");
-		const caveat = exportCaveats(hand, "pokerstars").find(
-			(c) => c.kind === "tournamentName",
+		expect(kinds(exportCaveats(hand, "pokerstars"))).not.toContain(
+			"tournamentName",
 		);
-		expect(caveat?.detail).toBe(
-			"A PokerStars header can't carry the name “1FPP”, so the text has the buy-in in its place, which reads back as “Freeroll”.",
-		);
-		expect(caveat?.issue).toBe(36);
 		expect(one(exportPokerStars(hand), parsePokerStars).tournament?.name).toBe(
-			"Freeroll",
+			"1FPP",
 		);
 		// The GGPoker tournament name, written as PokerStars text.
-		expect(
-			exportCaveats(ggMtt, "pokerstars").find(
-				(c) => c.kind === "tournamentName",
-			)?.detail,
-		).toContain("reads back as “$5.50 USD”");
+		const caveat = exportCaveats(ggMtt, "pokerstars").find(
+			(c) => c.kind === "tournamentName",
+		);
+		expect(caveat?.detail).toContain("reads back as “$5.50 USD”");
+		expect(caveat?.issue).toBeUndefined();
 		expect(kinds(exportCaveats(ggMtt, "ggpoker"))).not.toContain(
 			"tournamentName",
 		);

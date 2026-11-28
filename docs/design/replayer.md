@@ -187,9 +187,8 @@ Each is worked out from the record or by reading the text back with the engine's
 | When | Says | Rests on |
 |---|---|---|
 | The text hasn't the hand's own number | The hand number is made up, and why: a hand from the other site, one built here, one changed since import, or names hidden | The text's header |
-| PokerStars text, whole-dollar cash stakes | Written with cents | #36, R9 |
-| PokerStars text, raked cash hand with side pots | All the rake from the main pot | #36, R13 |
-| PokerStars text, a tournament name `namesBuyIn` refuses (such as `1FPP`) | The buy-in is in its place, and what it reads back as (`Freeroll`) | #36, R10 |
+| PokerStars text, raked cash hand with side pots | The split of the rake across pots is an estimate that matched 7 of 10 real hands from 2010 to 2026 | #36, R13 |
+| PokerStars text, a tournament name `namesBuyIn` refuses (such as another site's name) | The buy-in is in its place, and what it reads back as | the exporter's `namesBuyIn` |
 | GGPoker text, raked cash hand with side pots | The split of the rake across pots is a guess that matched 17 of 50 real hands | #43, R3 |
 | GGPoker text, a tournament name `namesTitle` refuses | The buy-in is in its place | the exporter's `namesTitle` |
 | GGPoker text, a buy-in that reads back differently | The two buy-ins | #43, R1 |

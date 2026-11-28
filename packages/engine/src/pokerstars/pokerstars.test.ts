@@ -9,6 +9,7 @@ import { type Action, type Card, fingerprint, type HandRecord } from "../hand";
 type Tournament = NonNullable<HandRecord["tournament"]>;
 
 import { replay, validate } from "../rules";
+import { potRakes } from "./export";
 import deadBlind from "./fixtures/dead_blind_sitting_out.txt?raw";
 import endsPreflop from "./fixtures/ends_preflop.txt?raw";
 import headsUp from "./fixtures/heads_up.txt?raw";
@@ -22,7 +23,13 @@ import realHeadsUp from "./fixtures/real_2016_cash_heads_up.txt?raw";
 import sidePots from "./fixtures/side_pots_3way_allin.txt?raw";
 import splitPot from "./fixtures/split_pot.txt?raw";
 import uncalledBet from "./fixtures/uncalled_bet.txt?raw";
-import { describeHand, formatTime, parseTime } from "./format";
+import {
+	describeHand,
+	formatStakes,
+	formatTime,
+	namesBuyIn,
+	parseTime,
+} from "./format";
 import { exportPokerStars, parsePokerStars } from "./index";
 
 const fixtures = {
@@ -355,7 +362,7 @@ describe("records built in code", () => {
 		expect(text).toMatchSnapshot();
 		const [header, table] = text.split("\n");
 		expect(header).toMatch(
-			/^PokerStars Hand #9\d{11}: {2}Hold'em No Limit \(€1\.00\/€2\.00 EUR\) - 2026\/11\/28 12:00:00 UTC \[2026\/11\/28 07:00:00 ET\]$/,
+			/^PokerStars Hand #9\d{11}: {2}Hold'em No Limit \(€1\/€2 EUR\) - 2026\/11\/28 12:00:00 UTC \[2026\/11\/28 07:00:00 ET\]$/,
 		);
 		expect(table).toBe("Table 'Replayer' 6-max Seat #1 is the button");
 		// The same hand always gets the same id.
@@ -783,18 +790,516 @@ describe("a sitting-out tournament player all in on a forced post who folds (#37
 			);
 			for (const p of after.pots) expect(p.eligible).not.toContain(folder);
 
-			// The export writes the fold back. "1FPP" comes back as "Freeroll", the
-			// open buy-in finding R10 on #30, so the name is left out here.
-			// The name is part of the fingerprint, so that is left out too.
-			const named = (h: HandRecord) => {
-				const { fingerprint: _f, ...source } = withoutRaw(h).source ?? {};
-				return {
-					...withoutRaw(h),
-					source,
-					tournament: h.tournament && { ...h.tournament, name: "" },
-				};
-			};
-			expect(named(parseOne(exportPokerStars(hand)))).toEqual(named(hand));
+			// The export writes the fold back, and "1FPP" with it (#36, R10).
+			expect(withoutRaw(parseOne(exportPokerStars(hand)))).toEqual(
+				withoutRaw(hand),
+			);
 		},
 	);
+});
+
+/** `text` with each [from, to] pair replaced once, failing if one is missing. */
+const edit = (text: string, ...pairs: [string, string][]) =>
+	pairs.reduce((t, [from, to]) => {
+		expect(t).toContain(from);
+		return t.replace(from, to);
+	}, text);
+
+/** A tournament hand from seats and actions, for the export checks below. */
+const tournamentHand = (
+	sb: number,
+	bb: number,
+	seats: HandRecord["seats"],
+	actions: Action[],
+	showdown: HandRecord["showdown"],
+): HandRecord => ({
+	version: 2,
+	schemaVersion: 2,
+	game: "NLHE",
+	tableSize: 6,
+	sb,
+	bb,
+	ante: 0,
+	anteType: "none",
+	currency: "chips",
+	seats,
+	buttonSeat: seats[0].seat,
+	actions,
+	board: { flop: ["2c", "7s", "Jd"], turn: "5h", river: "Kd" },
+	showdown,
+	rake: 0,
+	tournament: {
+		id: "1234567890",
+		name: "$1.00+$0.10 USD",
+		buyIn: 110,
+		level: 9,
+		playersLeft: 0,
+		payouts: [],
+	},
+});
+
+describe("follow-ups from real hands (#36)", () => {
+	// The real hands behind these are in FPDB's regression files, cited by
+	// hand number in the review of #30 (R6 to R18) and in #36. Their text is
+	// not copied here: each test rebuilds what the real hand shows from the
+	// repo's own files or a record built in code.
+
+	it("writes whole-dollar stakes without cents, and other stakes with them (R9)", () => {
+		// Real headers: "(€1/€2 EUR)" in hand 90721705235, "($1/$2 USD)" in
+		// 184487904738; and the GTO Wizard file's "($0.50/$1.00 USD)".
+		const text = exportPokerStars(
+			{ ...editorCash, currency: "USD" },
+			{ playedAt: "2026-11-28T12:00:00.000Z" },
+		);
+		expect(text.split("\n")[0]).toContain("Hold'em No Limit ($1/$2 USD)");
+		const hand = parseOne(text);
+		expect([hand.sb, hand.bb]).toEqual([100, 200]);
+		expect(formatStakes(1000, 2000, "GBP")).toBe("£10/£20");
+		expect(formatStakes(100, 250, "USD")).toBe("$1.00/$2.50");
+		expect(formatStakes(50, 100, "USD")).toBe("$0.50/$1.00");
+	});
+
+	it("splits the rake across pots as real PokerStars hands do (R13)", () => {
+		// Pots before rake, the hand's rake, and each pot's rake as the real
+		// summary gives it (the pot less its "Main pot"/"Side pot" figure), for
+		// the 10 raked side-pot hands from 2010 to 2026 that #36 found.
+		const real: [string, number[], number, number[]][] = [
+			["85998509763", [562, 786, 636], 89, [25, 36, 28]],
+			["259930674102", [638, 442], 65, [38, 27]],
+			["204330103254", [447, 516], 48, [22, 26]],
+			["204207708283", [1013, 75, 70], 58, [51, 3, 4]],
+			["205377947794", [2960, 66], 150, [148, 2]],
+			["204447288239", [2668, 404], 150, [133, 17]],
+			["205010165461", [269, 194], 23, [13, 10]],
+		];
+		for (const [, pots, rake, rakes] of real)
+			expect(potRakes(pots, rake)).toEqual(rakes);
+		// The three it misses were capped: the rake is less than the table's
+		// percentage of the pot, so the estimate of the percentage is low.
+		// 41511921426 (the review's R13 hand) has 15 and 15.
+		expect(potRakes([315, 358], 30)).toEqual([14, 16]);
+		expect(potRakes([3180, 798], 150)).toEqual([127, 23]); // real 143, 7
+		expect(potRakes([838, 444], 70)).toEqual([46, 24]); // real 50, 20
+		// Every split adds up to the rake, and no pot gives more than it holds.
+		// 54 over 2001 is 2.7%, so 2.5%: 50 from the main pot leaves 4 for a
+		// side pot of 1, so the main pot gives the other 3.
+		expect(potRakes([2000, 1], 54)).toEqual([53, 1]);
+		expect(potRakes([100, 100], 0)).toEqual([0, 0]);
+	});
+
+	it("writes each pot after its own rake, in the collected lines and the summary (R13)", () => {
+		// The tournament hand from code as a raked cash hand: a main pot of
+		// $30.25 and a side pot of $30.50.
+		const {
+			tournament: _t,
+			source: _s,
+			tableName: _n,
+			...rest
+		} = codedTournamentHand;
+		const cash: HandRecord = { ...rest, currency: "USD", rake: 300 };
+		expect(
+			replay(cash)
+				.at(-1)
+				?.pots.map((p) => p.amount),
+		).toEqual([3025, 3050]);
+		const text = exportPokerStars(cash, {
+			playedAt: "2026-11-28T12:00:00.000Z",
+		});
+		// $3 over $60.75 is 4.94%, so 5%: $1.51 from the main pot, and the
+		// rest, $1.49, from the side pot.
+		expect(text).toContain("Hero collected $29.01 from side pot");
+		expect(text).toContain("short collected $28.74 from main pot");
+		expect(text).toContain(
+			"Total pot $60.75 Main pot $28.74. Side pot $29.01. | Rake $3 ",
+		);
+		expect(parseOne(text).rake).toBe(300);
+	});
+
+	it("writes a play-money or rupee buy-in as it is, and reads it back (R10)", () => {
+		// Real names in 33 hands: "1FPP" (31), "250 SC", "₹136.50+₹13.50 INR".
+		for (const name of ["1FPP", "250 SC", "₹136.50+₹13.50 INR"]) {
+			expect(namesBuyIn(name)).toBe(true);
+			const hand = {
+				...codedTournament,
+				tournament: { ...(codedTournament.tournament as Tournament), name },
+			};
+			const text = exportPokerStars(hand);
+			expect(text.split("\n")[0]).toContain(`, ${name} Hold'em No Limit`);
+			expect(parseOne(text).tournament?.name).toBe(name);
+		}
+		// Another site's name still gives way to the buy-in.
+		expect(namesBuyIn("Bounty Hunters $5.50")).toBe(false);
+	});
+
+	it("checks the pot lines of a hand where a player cashed out (R17)", () => {
+		// Hand 257180854570 has a cash-out line and ordinary pot lines.
+		const cashedOut = edit(gtowCash, [
+			"HRspike_Ben: shows",
+			"HRspike_Ben cashed out the hand for $60 | Cash Out Fee $1.20\nHRspike_Ben: shows",
+		]);
+		expect(parseOne(cashedOut).rake).toBe(200);
+		const wrong = edit(cashedOut, [
+			"HRspike_Hero collected $138.50",
+			"HRspike_Hero collected $99",
+		]);
+		expect(rejected(wrong).map((e) => e.message)).toContain(
+			"Collected amounts add up to $99, but the pot less rake is $138.50",
+		);
+	});
+
+	it.each([
+		// Hand 16429177523: level 600/1200, "posts big blind 1028 and is
+		// all-in", then "raises 1372 to 2400".
+		{ sb: 600, bb: 1200, short: 1028, to: 2400, line: "raises 1372 to 2400" },
+		// Hand 61011805711: level 300/600, "posts big blind 480 and is all-in",
+		// then "raises 380 to 860 and is all-in".
+		{
+			sb: 300,
+			bb: 600,
+			short: 480,
+			to: 860,
+			line: "raises 380 to 860 and is all-in",
+		},
+	])(
+		"counts a raise from a short all-in big blind's post, as in $line (R18)",
+		({ sb, bb, short, to, line }) => {
+			const hand = tournamentHand(
+				sb,
+				bb,
+				[
+					{ seat: 1, name: "Raiser", stack: 860, cards: ["Ac", "Ad"] },
+					{ seat: 2, name: "Small", stack: 10000 },
+					{ seat: 3, name: "Short", stack: short, cards: ["9c", "9d"] },
+				],
+				[
+					{ seat: 2, street: "preflop", type: "post", kind: "sb", amount: sb },
+					{
+						seat: 3,
+						street: "preflop",
+						type: "post",
+						kind: "bb",
+						amount: short,
+					},
+					act(1, "preflop", "raise", to),
+					act(2, "preflop", "fold"),
+				],
+				[
+					{ seat: 3, type: "show", cards: ["9c", "9d"] },
+					{ seat: 1, type: "show", cards: ["Ac", "Ad"] },
+				],
+			);
+			hand.seats[0].stack = Math.max(to, 860) + (to === 860 ? 0 : 5000);
+			expect(validate(hand)).toEqual([]);
+			const text = exportPokerStars(hand, {
+				playedAt: "2026-11-28T12:00:00.000Z",
+			});
+			expect(text).toContain(`Raiser: ${line}\n`);
+			expect(withoutRaw(parseOne(text)).actions).toEqual(hand.actions);
+		},
+	);
+
+	it("counts a raise after a short big blind from a call of the full blind (R18)", () => {
+		// Hand 75726253875: level 15/30, "posts big blind 20 and is all-in",
+		// two calls of 30, then "raises 90 to 120".
+		const hand = parseOne(realAllInBbFolds2012);
+		const text = exportPokerStars(hand);
+		expect(text).toContain("Player1: raises 90 to 120\n");
+		expect(realAllInBbFolds2012).toContain("Player1: raises 90 to 120\n");
+	});
+
+	it("reads lines without a quadratic search (R6)", () => {
+		// Each phrase repeated on a 400 KB line that ends in a lone carriage
+		// return took 2.8 to 7.5 s before (review of #30, R6).
+		for (const phrase of [
+			" cashed out the hand for x",
+			" re-buys and receives x",
+			" wins the tournament and receives x",
+			" finished the tournament and received x",
+			" wins x for eliminating x",
+		]) {
+			const line = `${phrase.repeat(Math.ceil(400_000 / phrase.length))}\ry`;
+			const text = edit(gtowCash, [
+				"HRspike_Eli: folds",
+				`HRspike_Eli:${line}\nHRspike_Eli: folds`,
+			]);
+			const start = performance.now();
+			parsePokerStars(text);
+			expect(performance.now() - start).toBeLessThan(500);
+		}
+	});
+
+	it("reads the 2007 time, a match round, a Zoom tournament and a 2005 table line (R11)", () => {
+		// The 2007 form is in 341 real hands, as in hand 12637565869.
+		const old = parseOne(
+			edit(gtowMtt, [
+				"2026/11/27 19:42:07 UTC [2026/11/27 14:42:07 ET]",
+				"2007/10/15 - 05:34:03 (ET)",
+			]),
+		);
+		expect(old.source?.playedAt).toBe("2007-10-15T09:34:03.000Z");
+		expect(exportPokerStars(old).split("\n")[0]).toMatch(
+			/ - 2007\/10\/15 - 05:34:03 \(ET\)$/,
+		);
+		expect(parseTime("2007/1/5 - 5:34:03 (ET)")).toBe(
+			"2007-01-05T10:34:03.000Z",
+		);
+		// "Match Round I, Level I (10/20)", as in hand 2667630751.
+		const match = parseOne(
+			edit(gtowMtt, ["- Level XII", "- Match Round II, Level XII"]),
+		);
+		expect(match.tournament?.level).toBe(12);
+		// "PokerStars Hand #…: Zoom Tournament #…", as in hand 118997670409.
+		parseOne(edit(gtowMtt, [": Tournament #", ": Zoom Tournament #"]));
+		// A 2005 table line with no "N-max", as in hand 3352709873.
+		const table = parseOne(edit(gtowMtt, [" 8-max Seat", " Seat"]));
+		expect(table.tableSize).toBe(9);
+	});
+
+	it("reads a fold that shows a card as a fold (R11)", () => {
+		// "folds [Ks]", hand 68217212777.
+		const hand = parseOne(
+			edit(gtowCash, ["HRspike_Eli: folds ", "HRspike_Eli: folds [7h]"]),
+		);
+		expect(hand.actions).toContainEqual({
+			seat: 6,
+			street: "preflop",
+			type: "fold",
+		});
+	});
+
+	it("gives one error for a hand run twice (R11)", () => {
+		// Hand 90721705235 gave 7 errors.
+		const text = edit(
+			gtowMtt,
+			[
+				"*** RIVER *** [Kd 8h 3s 6c] [2d]",
+				"*** FIRST RIVER *** [Kd 8h 3s 6c] [2d]\n*** SECOND RIVER *** [Kd 8h 3s 6c] [9c]",
+			],
+			["*** SHOW DOWN ***", "*** FIRST SHOW DOWN ***"],
+			[
+				"Board [Kd 8h 3s 6c 2d]",
+				"FIRST Board [Kd 8h 3s 6c 2d]\nSECOND Board [Kd 8h 3s 6c 9c]",
+			],
+		);
+		expect(rejected(text)).toEqual([
+			{
+				line: lineOf(text, "*** FIRST RIVER"),
+				message: "Run it twice is not supported",
+			},
+		]);
+	});
+
+	it("reads the same hole cards listed in two orders, and writes one order", () => {
+		// #36's second comment: GGPoker hands written as PokerStars text listed
+		// a player's cards in two orders, and the importer refused them.
+		const text = edit(
+			gtowCash,
+			["HRspike_Hero: shows [As Kh]", "HRspike_Hero: shows [Kh As]"],
+			["showed [As Kh]", "showed [Kh As]"],
+		);
+		const hand = parseOne(text);
+		expect(hand.seats.find((s) => s.seat === 2)?.cards).toEqual(["As", "Kh"]);
+		expect(rejected(edit(text, ["shows [Kh As]", "shows [Kh Ac]"]))).toEqual([
+			expect.objectContaining({ message: "Conflicting hole cards" }),
+		]);
+		// A record whose seat and show list the cards in two orders.
+		const record = withoutRaw(parseOne(gtowCash));
+		const shown: HandRecord = {
+			...record,
+			showdown: record.showdown?.map((e) =>
+				e.seat === 2 ? { ...e, cards: ["Kh", "As"] } : e,
+			),
+		};
+		const out = exportPokerStars(shown);
+		expect(out).not.toContain("Kh As");
+		expect(parseOne(out).seats[1].cards).toEqual(["As", "Kh"]);
+	});
+});
+
+describe("what the tests left unpinned (#36, R14)", () => {
+	it("refuses a hand run twice and a straddle with their own message", () => {
+		const mtt = withoutRaw(parseOne(gtowMtt));
+		const twice: HandRecord = {
+			...mtt,
+			secondBoard: { flop: ["Kd", "8h", "3s"], turn: "6c", river: "9c" },
+		};
+		expect(validate(twice)).toEqual([]);
+		expect(() => exportPokerStars(twice)).toThrow(
+			"PokerStars export does not support run it twice",
+		);
+		const straddled: HandRecord = {
+			...editorCash,
+			straddle: 400,
+			actions: [
+				post(3, "sb", 100),
+				post(4, "bb", 200),
+				{
+					seat: 1,
+					street: "preflop",
+					type: "post",
+					kind: "straddle",
+					amount: 400,
+				},
+				act(3, "preflop", "fold"),
+				act(4, "preflop", "fold"),
+			],
+			board: {},
+			showdown: undefined,
+			rake: 0,
+		};
+		expect(validate(straddled)).toEqual([]);
+		expect(() => exportPokerStars(straddled)).toThrow(
+			"PokerStars export does not support straddles",
+		);
+	});
+
+	it("rejects a hand whose board stops before the river", () => {
+		const text = edit(
+			gtowMtt,
+			["*** TURN *** [Kd 8h 3s] [6c]\n", ""],
+			["*** RIVER *** [Kd 8h 3s 6c] [2d]\n", ""],
+			["Board [Kd 8h 3s 6c 2d]", "Board [Kd 8h 3s]"],
+		);
+		expect(rejected(text)).toEqual([
+			{
+				line: lineOf(text, "*** SUMMARY ***"),
+				message: "The hand has not finished: the board is incomplete",
+			},
+		]);
+	});
+
+	it("reads a second small blind as dead and a second big blind as extra", () => {
+		const posted = (line: string, pot: string, won: string) =>
+			parseOne(
+				edit(
+					gtowCash,
+					[
+						"HRspike_Dee: posts big blind $1\n",
+						`HRspike_Dee: posts big blind $1\n${line}\n`,
+					],
+					["Total pot $140.50", `Total pot ${pot}`],
+					["HRspike_Hero collected $138.50", `HRspike_Hero collected ${won}`],
+					["won ($138.50)", `won (${won})`],
+				),
+			).actions[2];
+		expect(
+			posted("HRspike_Eli: posts small blind $0.50", "$141", "$139"),
+		).toEqual({
+			seat: 6,
+			street: "preflop",
+			type: "post",
+			kind: "dead",
+			amount: 50,
+		});
+		expect(
+			posted("HRspike_Eli: posts big blind $1", "$141.50", "$139.50"),
+		).toEqual({
+			seat: 6,
+			street: "preflop",
+			type: "post",
+			kind: "extraBb",
+			amount: 100,
+		});
+	});
+
+	it("refuses a forced post after the deal", () => {
+		const text = edit(gtowCash, [
+			"Dealt to HRspike_Hero [As Kh]\n",
+			"Dealt to HRspike_Hero [As Kh]\nHRspike_Eli: posts big blind $1\n",
+		]);
+		expect(rejected(text)).toContainEqual({
+			line: lineOf(text, "HRspike_Eli: posts big blind"),
+			message: "Forced post after the deal",
+		});
+	});
+
+	it("keeps the nominal ante when a short big blind pays less of it", () => {
+		// A big blind ante where the big blind's stack covers the blind and
+		// only part of the ante.
+		const mtt = withoutRaw(parseOne(gtowMtt));
+		const shortAnte: HandRecord = {
+			...mtt,
+			seats: mtt.seats.map((s) => (s.seat === 7 ? { ...s, stack: 1500 } : s)),
+			actions: mtt.actions.map((a, i) =>
+				i === 0 && a.type === "post" ? { ...a, amount: 300 } : a,
+			),
+		};
+		const states = replay(shortAnte);
+		expect(states.at(-1)?.toAct).toBeNull();
+		expect(validate(shortAnte)).toEqual([]);
+		const text = exportPokerStars(shortAnte);
+		expect(text).toContain("HRspike_Kit: posts the ante 300\n");
+		expect(text).toContain("HRspike_Kit: posts big blind 1200 and is all-in");
+		expect(parseOne(text).ante).toBe(1200);
+	});
+
+	it("reads hole cards from a summary's mucked line", () => {
+		const hand = parseOne(
+			edit(
+				gtowCash,
+				[
+					"HRspike_Ben: shows [Qs Qc] (a pair of Queens)",
+					"HRspike_Ben: mucks hand ",
+				],
+				["showed [Qs Qc] and lost with a pair of Queens", "mucked [Qs Qc]"],
+			),
+		);
+		expect(hand.seats.find((s) => s.seat === 3)?.cards).toEqual(["Qs", "Qc"]);
+		expect(hand.showdown).toContainEqual({ seat: 3, type: "muck" });
+	});
+
+	it("matches a player's longest name first", () => {
+		const hand = parseOne(
+			gtowCash.replaceAll("HRspike_Ana", "HRspike_Ben: Jr"),
+		);
+		expect(hand.seats[0].name).toBe("HRspike_Ben: Jr");
+		expect(hand.actions).toContainEqual({
+			seat: 1,
+			street: "preflop",
+			type: "fold",
+		});
+	});
+
+	it("gives the odd chip of a split pot to the first winner clockwise from the button", () => {
+		const hand: HandRecord = {
+			...editorCash,
+			sb: 1,
+			bb: 2,
+			currency: "USD",
+			seats: [
+				{ seat: 1, name: "Button", stack: 200, cards: ["2c", "3d"] },
+				{ seat: 2, name: "Small", stack: 200 },
+				{ seat: 3, name: "Big", stack: 200, cards: ["4c", "5d"] },
+			],
+			buttonSeat: 1,
+			heroSeat: undefined,
+			actions: [
+				{ seat: 2, street: "preflop", type: "post", kind: "sb", amount: 1 },
+				{ seat: 3, street: "preflop", type: "post", kind: "bb", amount: 2 },
+				act(1, "preflop", "call", 2),
+				act(2, "preflop", "fold"),
+				act(3, "preflop", "check"),
+				act(3, "flop", "check"),
+				act(1, "flop", "check"),
+				act(3, "turn", "check"),
+				act(1, "turn", "check"),
+				act(3, "river", "check"),
+				act(1, "river", "check"),
+			],
+			board: { flop: ["Ah", "Kh", "Qh"], turn: "Jh", river: "Th" },
+			showdown: [
+				{ seat: 3, type: "show", cards: ["4c", "5d"] },
+				{ seat: 1, type: "show", cards: ["2c", "3d"] },
+			],
+			rake: 0,
+		};
+		expect(validate(hand)).toEqual([]);
+		const text = exportPokerStars(hand, {
+			playedAt: "2026-11-28T12:00:00.000Z",
+		});
+		// Seat 3 is the first winner after the button, seat 1, so it gets 3 of 5.
+		expect(text).toContain(
+			"Big collected $0.03 from pot\nButton collected $0.02 from pot\n",
+		);
+	});
 });

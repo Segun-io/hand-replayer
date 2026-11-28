@@ -31,15 +31,24 @@ export const MAX_ERRORS = 100;
 const HAND_START = /^PokerStars [^#\n]*(?:Hand|Game) #\d/;
 const CASH_HEADER =
 	/^PokerStars (?:Zoom )?(?:Hand|Game) #(\d+): +Hold'em No Limit \(([^/ ]+)\/([^/ )]+)(?: ([A-Z]{3}))?\) - (.+)$/;
+// Heads-up and shootout tournaments write "Match Round I, " before the level;
+// the record has no place for the round, so it is read and left out.
 const TOURNAMENT_HEADER =
-	/^PokerStars (?:Zoom )?(?:Hand|Game) #(\d+): +Tournament #(\d+), (.+?) Hold'em No Limit - Level ([IVXLCDM]+) \((\d+)\/(\d+)\) - (.+)$/;
+	/^PokerStars (?:Zoom )?(?:Hand|Game) #(\d+): +(?:Zoom )?Tournament #(\d+), (.+?) Hold'em No Limit - (?:Match Round [IVXLCDM]+, )?Level ([IVXLCDM]+) \((\d+)\/(\d+)\) - (.+)$/;
+// 2005 table lines have no "N-max"; see `tableSize` below.
 const TABLE =
-	/^Table '(.+)' (\d+)-max (?:\(Play Money\) )?Seat #(\d+) is the button/;
+	/^Table '(.+)' (?:(\d+)-max )?(?:\(Play Money\) )?Seat #(\d+) is the button/;
+/** "*** FIRST FLOP ***" and the like: a hand run twice. */
+const RUN_TWICE =
+	/^\*\*\* (?:FIRST|SECOND) (?:FLOP|TURN|RIVER|SHOW DOWN) \*\*\*/;
 const SEAT =
 	/^Seat (\d+): (.+) \((\S+) in chips(?:, \S+ bounty)?\)( is sitting out| out of hand.*)?$/;
 const COLLECTED = /^(.+) collected (\S+) from ((?:main |side )?pot(?:-\d+)?)$/;
 
-const CASH_OUT = / cashed out the hand for .*$/;
+// No pattern here starts anywhere in the line and ends in `.*$`: on a long
+// line with a lone carriage return, which `.` doesn't match, that is quadratic
+// (#36, R6). `test` doesn't need the rest of the line.
+const CASH_OUT = / cashed out the hand for /;
 
 /** Lines PokerStars writes that the hand record has no place for. */
 const IGNORED = [
@@ -52,12 +61,12 @@ const IGNORED = [
 	/ has returned$/,
 	/ is sitting out$/,
 	/ sits out$/,
-	/ finished the tournament(?: in \d+(?:st|nd|rd|th) place)?(?: and received .*)?$/,
+	/ finished the tournament(?: in \d+(?:st|nd|rd|th) place)?(?: and received |$)/,
 	// "receives" is what PokerStars is believed to write; no real file confirms it.
-	/ wins the tournament and receive[sd] .*$/,
-	/ wins \S+ for eliminating .*$/,
-	/ wins the \S+ bounty for eliminating .*$/,
-	/ re-buys and receives .*$/,
+	/ wins the tournament and receive[sd] /,
+	/ wins \S+ for eliminating /,
+	/ wins the \S+ bounty for eliminating /,
+	/ re-buys and receives /,
 	/ was removed from the table for failing to post$/,
 	/ will be allowed to play after the button$/,
 	CASH_OUT,
@@ -171,7 +180,9 @@ function parseHand(
 		fail(1, "Expected the table line");
 		return done();
 	}
-	const tableSize = Number(table[2]);
+	// A 2005 table line doesn't say the table's size. The record needs one, so
+	// it is taken as 9, the most a record allows; a seat past 9 is refused below.
+	const tableSize = table[2] ? Number(table[2]) : 9;
 	const buttonSeat = Number(table[3]);
 
 	const seats: Seat[] = [];
@@ -208,7 +219,6 @@ function parseHand(
 	let sawSummary = false;
 	let summaryLine = lines.length - 1;
 	let totalPot: { line: number; amount: number } | undefined;
-	let cashOut = false;
 	const collected: {
 		line: number;
 		name: string;
@@ -224,11 +234,13 @@ function parseHand(
 		}
 		return [a, b] as const;
 	};
+	// The same two cards may be listed in another order in another place; the
+	// order first read is kept (#36).
 	const remember = (seat: number, hole: readonly [Card, Card]) => {
 		const known = cards.get(seat);
-		if (known && known.join() !== hole.join())
+		if (known && [...known].sort().join() !== [...hole].sort().join())
 			fail(i, "Conflicting hole cards");
-		cards.set(seat, hole);
+		if (!known) cards.set(seat, hole);
 	};
 
 	for (; i < lines.length; i++) {
@@ -266,6 +278,10 @@ function parseHand(
 		}
 		if (line.startsWith("*** ")) {
 			const marker = line.trimEnd();
+			if (RUN_TWICE.test(marker)) {
+				fail(i, "Run it twice is not supported");
+				return done();
+			}
 			const flop = /^\*\*\* FLOP \*\*\* \[(\S\S) (\S\S) (\S\S)\]$/.exec(marker);
 			const turn = /^\*\*\* TURN \*\*\* \[[^\]]+\] \[(\S\S)\]$/.exec(marker);
 			const river = /^\*\*\* RIVER \*\*\* \[[^\]]+\] \[(\S\S)\]$/.exec(marker);
@@ -310,7 +326,6 @@ function parseHand(
 			continue;
 		}
 		const name = names.find((n) => line.startsWith(`${n}: `));
-		if (CASH_OUT.test(line)) cashOut = true;
 		if (IGNORED.some((re) => re.test(line))) continue;
 		if (name === undefined) {
 			fail(i, "Unrecognised line");
@@ -379,8 +394,11 @@ function parseHand(
 			}
 			continue;
 		}
+		// A fold may show a card, as in "folds [Ks]"; the record has no place
+		// for one card, so it is read as a plain fold.
 		const move =
-			/^(folds|checks)$/.exec(rest) ??
+			/^(folds)(?: \[\S\S(?: \S\S)?\])?$/.exec(rest) ??
+			/^(checks)$/.exec(rest) ??
 			/^(calls|bets) (\S+)(?: and is all-in)?$/.exec(rest) ??
 			/^(raises) \S+ to (\S+)(?: and is all-in)?$/.exec(rest);
 		if (!move) {
@@ -469,7 +487,6 @@ function parseHand(
 		totalPot,
 		collected,
 		summaryWon,
-		cashOut,
 	});
 	if (errors.length) return done();
 	const source = hand.source as NonNullable<HandRecord["source"]>;
@@ -494,7 +511,6 @@ function checkAgainstReplay(
 		totalPot?: { line: number; amount: number };
 		collected: { line: number; name: string; amount: number; label: string }[];
 		summaryWon: Map<number, { line: number; amount: number }>;
-		cashOut: boolean;
 	},
 ) {
 	const { fail, fmt } = text;
@@ -534,9 +550,9 @@ function checkAgainstReplay(
 		);
 		return;
 	}
-	// A player who cashes out is paid outside the pot, so the awards can't be checked.
-	if (text.cashOut) return;
-
+	// A player who cashes out is paid outside the pot, but the pot is still
+	// collected and summarised as usual, so it is checked like any other (#36,
+	// R17).
 	const potIndex = (label: string) =>
 		label === "pot" || label === "main pot"
 			? 0
@@ -567,8 +583,9 @@ function checkAgainstReplay(
 			text.collected[0]?.line ?? text.summaryLine,
 			`Collected amounts add up to ${fmt(sum)}, but the pot less rake is ${fmt(net)}`,
 		);
-	// How PokerStars takes rake from side pots is not known, so each pot is
-	// checked only when there is no rake.
+	// The record keeps only the hand's rake, and how PokerStars splits it across
+	// pots is only estimated (`potRakes` in export.ts), so each pot is checked
+	// only when there is no rake.
 	else if (hand.rake === 0)
 		for (const [k, pot] of byPot)
 			if (pot.amount !== pots[k].amount)
