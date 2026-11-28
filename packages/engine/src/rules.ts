@@ -128,7 +128,8 @@ function run(record: HandRecord): State[] {
 		.slice(0, firstAction < 0 ? record.actions.length : firstAction)
 		.filter((a) => a.type === "post");
 	const bbPost = posts.find((a) => a.kind === "bb");
-	const straddlePost = posts.find((a) => a.kind === "straddle");
+	const straddles = posts.filter((a) => a.kind === "straddle");
+	const straddlePost = straddles[0];
 	// A blind can be absent when a preceding ante consumed the entire stack.
 	const seats = clockwise(
 		players.map((p) => p.seat),
@@ -138,9 +139,23 @@ function run(record: HandRecord): State[] {
 	// seats are SB and BB; heads-up the button is SB and the other seat BB.
 	// Without an SB post (dead SB), the BB is the first dealt-in seat, or the
 	// second only when an ante took the first seat's whole stack so it
-	// could not post. Heads-up still uses the non-button BB. Only the next
-	// dealt-in seat after the BB may straddle, and never a blind seat. Extra live/dead
+	// could not post. Heads-up still uses the non-button BB. Extra live/dead
 	// posts belong to other seats, not to a blind or straddle poster.
+	//
+	// Straddles follow GGPoker, which deals them from any seat, the blinds and
+	// the button included, and lets players re-straddle (#42). Any seat may
+	// straddle once there is a big blind, except heads-up. A post is the chips
+	// it adds, so a seat that straddles again, or straddles on top of its
+	// blind, adds the difference. The first straddle brings the seat's bet to
+	// the record's `straddle`, or puts the seat all in for less but above the
+	// big blind (the seat after the big blind may still go all in for less
+	// than that, as before #42). Each later straddle doubles the bet to call,
+	// or puts the seat all in for more than the bet to call. Either way the
+	// bet to call becomes the doubled level or the straddler's bet, whichever
+	// is higher: a re-straddle all in for less than its level still raises
+	// the bet to call to the level, as a short big blind leaves it at the big
+	// blind. Preflop action starts on the seat after the last straddler, who
+	// acts last.
 	const sbPost = posts.find((a) => a.kind === "sb");
 	const headsUp = players.length === 2;
 	const sbSeat = headsUp ? record.buttonSeat : seats[0];
@@ -159,7 +174,11 @@ function run(record: HandRecord): State[] {
 			a.amount === record.seats.find((p) => p.seat === seats[0])?.stack,
 	);
 	const seenPosts = new Set<string>();
-	const blindSeats = new Set([sbPost?.seat, bb, straddlePost?.seat]);
+	const blindSeats = new Set([
+		sbPost?.seat,
+		bb,
+		...straddles.map((a) => a.seat),
+	]);
 	const s: State = {
 		players,
 		pots: [],
@@ -269,7 +288,8 @@ function run(record: HandRecord): State[] {
 		if (a.type === "post") {
 			if (postsComplete || s.street !== "preflop") fail(i, "Unexpected post");
 			const key = `${a.seat}:${a.kind}`;
-			if (seenPosts.has(key)) fail(i, "Duplicate forced post");
+			if (seenPosts.has(key) && a.kind !== "straddle")
+				fail(i, "Duplicate forced post");
 			seenPosts.add(key);
 			const nominal =
 				a.kind === "ante"
@@ -277,15 +297,15 @@ function run(record: HandRecord): State[] {
 					: a.kind === "sb"
 						? record.sb
 						: a.kind === "straddle"
-							? (record.straddle ?? 0)
+							? a === straddlePost
+								? (record.straddle ?? 0)
+								: 2 * s.currentBet
 							: record.bb;
 			if (
 				a.kind === "ante" &&
 				(record.anteType === "none" ||
 					(record.anteType === "bb" && a.seat !== bb))
 			)
-				fail(i, "Incorrect forced post");
-			if (a.kind === "straddle" && a !== straddlePost)
 				fail(i, "Incorrect forced post");
 			if (
 				a.kind === "sb" &&
@@ -301,14 +321,7 @@ function run(record: HandRecord): State[] {
 					: a.seat !== (exhaustedSb ? inferredBb : seats[0]))
 			)
 				fail(i, "Incorrect big blind position");
-			if (
-				a.kind === "straddle" &&
-				(bb === undefined ||
-					a.seat !== clockwise(seats, bb)[0] ||
-					a.seat === bb ||
-					a.seat === sbPost?.seat ||
-					headsUp)
-			)
+			if (a.kind === "straddle" && (bb === undefined || headsUp))
 				fail(i, "Incorrect straddle position");
 			if (
 				(a.kind === "extraBb" ||
@@ -328,7 +341,40 @@ function run(record: HandRecord): State[] {
 				record.anteType === "bb" &&
 				a.seat === bb &&
 				(a.kind === "ante" || a.kind === "bb");
-			if (
+			if (a.kind === "straddle") {
+				// A straddle always owes something: before the first one a seat's
+				// bet is at most the big blind, below the record's straddle, and
+				// no bet is above the bet to call. In a record with no straddle the
+				// level is 0, and the post (always more than 0) is refused here.
+				const owed = nominal - p.bet;
+				// A straddle is a blind raise: it must leave the seat's bet above
+				// the bet to call before it, which is the big blind for the first
+				// straddle and the bet to call so far for a later one. A seat all in
+				// for no more than that raises nothing, so it has no straddle to
+				// post. A site has no straddle to offer it: the seat acts in its turn
+				// and calls all in for less there, like any short stack. Read as a
+				// straddle, such a post is a short call made out of turn: it moves
+				// the action past a seat that never raised, sets the price for the
+				// table at the straddle level, and leaves the blinds that folded
+				// players put in above the straddler's bet in a pot nobody can win,
+				// so awarding the pots throws. So it is refused. The one exception
+				// is the seat after the big blind, the only seat that could
+				// straddle before #42: it may still straddle all in for less than
+				// the big blind, as on main, and #47 decides whether that stays.
+				const mainStraddleSeat =
+					a.seat === clockwise(seats, bb as number)[0] &&
+					a.seat !== bb &&
+					a.seat !== sbPost?.seat;
+				if (
+					a === straddlePost
+						? a.amount !== Math.min(owed, p.stack) ||
+							(!mainStraddleSeat && p.bet + a.amount <= record.bb)
+						: a.amount > p.stack ||
+							(a.amount !== owed && a.amount !== p.stack) ||
+							p.bet + a.amount <= s.currentBet
+				)
+					fail(i, "Incorrect forced post amount");
+			} else if (
 				a.amount > Math.min(nominal, p.stack) ||
 				(!shared &&
 					a.amount !== Math.min(nominal, p.stack) &&
@@ -343,9 +389,13 @@ function run(record: HandRecord): State[] {
 				p.contributed -= a.amount;
 				deadMoney += a.amount;
 			}
-			if (a.kind === "bb" || a.kind === "extraBb" || a.kind === "straddle")
+			if (a.kind === "bb" || a.kind === "extraBb")
 				s.currentBet = Math.max(s.currentBet, nominal);
-			if (a.kind === "straddle") s.minRaise = nominal;
+			// A straddle plays as the big blind: the minimum raise is to twice it.
+			if (a.kind === "straddle") {
+				s.currentBet = Math.max(s.currentBet, nominal, p.bet);
+				s.minRaise = s.currentBet;
+			}
 			postIndex++;
 			if (postIndex === posts.length && bb !== undefined) {
 				const requiredAntes =
@@ -385,7 +435,7 @@ function run(record: HandRecord): State[] {
 				if (postsComplete) {
 					s.currentBet = Math.max(s.currentBet, record.bb);
 					s.pending = active().map((p) => p.seat);
-					lastSeat = straddlePost?.seat ?? bb;
+					lastSeat = straddles.at(-1)?.seat ?? bb;
 					choose(lastSeat);
 				}
 			}

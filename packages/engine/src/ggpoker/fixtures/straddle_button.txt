@@ -1,0 +1,46 @@
+Poker Hand #HD9990000107: Hold'em No Limit ($0.02/$0.05) - 2026/11/28 10:00:00
+Table 'NLHReplayer3' 6-max Seat #4 is the button
+Seat 1: 1f2e3d4c ($5 in chips)
+Seat 2: Hero ($6.1 in chips)
+Seat 3: 5b6a7988 ($4.75 in chips)
+Seat 4: 9c8d7e6f ($5.2 in chips)
+Seat 5: 0a9b8c7d ($5 in chips)
+Seat 6: 3e4f5a6b ($7.4 in chips)
+0a9b8c7d: posts small blind $0.02
+3e4f5a6b: posts big blind $0.05
+9c8d7e6f: straddle $0.1
+*** HOLE CARDS ***
+Dealt to 1f2e3d4c 
+Dealt to Hero [Ah Qd]
+Dealt to 5b6a7988 
+Dealt to 9c8d7e6f 
+Dealt to 0a9b8c7d 
+Dealt to 3e4f5a6b 
+0a9b8c7d: folds
+3e4f5a6b: folds
+1f2e3d4c: folds
+Hero: raises $0.2 to $0.3
+5b6a7988: folds
+9c8d7e6f: calls $0.2
+*** FLOP *** [Qs 7c 2h]
+Hero: bets $0.35
+9c8d7e6f: calls $0.35
+*** TURN *** [Qs 7c 2h] [9d]
+Hero: checks
+9c8d7e6f: checks
+*** RIVER *** [Qs 7c 2h 9d] [3c]
+Hero: bets $0.6
+9c8d7e6f: calls $0.6
+Hero: shows [Ah Qd] (Pair of Queens)
+9c8d7e6f: shows [Kc Qc] (Pair of Queens)
+*** SHOWDOWN ***
+Hero collected $2.45 from pot
+*** SUMMARY ***
+Total pot $2.57 | Rake $0.12 | Jackpot $0 | Bingo $0 | Fortune $0 | Tax $0
+Board [Qs 7c 2h 9d 3c]
+Seat 1: 1f2e3d4c folded before Flop (didn't bet)
+Seat 2: Hero showed [Ah Qd] and won ($2.45) with Pair of Queens
+Seat 3: 5b6a7988 folded before Flop (didn't bet)
+Seat 4: 9c8d7e6f (button) showed [Kc Qc] and lost with Pair of Queens
+Seat 5: 0a9b8c7d (small blind) folded before Flop
+Seat 6: 3e4f5a6b (big blind) folded before Flop
