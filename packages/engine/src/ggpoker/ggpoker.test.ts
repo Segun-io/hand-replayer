@@ -1,0 +1,877 @@
+import { describe, expect, it } from "vitest";
+import gtowMtt from "../../../../docs/research/gtow/ggpoker_mtt_8max.txt?raw";
+import psGtowCash from "../../../../docs/research/gtow/pokerstars_cash_6max_3bet.txt?raw";
+import psGtowMtt from "../../../../docs/research/gtow/pokerstars_mtt_8max_bbante_allin.txt?raw";
+import sampleCash from "../../../../docs/research/samples/ggpoker_cash.txt?raw";
+import sampleMtt from "../../../../docs/research/samples/ggpoker_mtt_synthetic.txt?raw";
+import psSampleCash from "../../../../docs/research/samples/pokerstars_cash.txt?raw";
+import psSampleMtt from "../../../../docs/research/samples/pokerstars_mtt.txt?raw";
+import { evaluate } from "../evaluator";
+import type { Card, HandRecord } from "../hand";
+import { exportPokerStars, parsePokerStars } from "../pokerstars";
+import psDeadBlind from "../pokerstars/fixtures/dead_blind_sitting_out.txt?raw";
+import psReal2009 from "../pokerstars/fixtures/real_2009_mtt_three_allins.txt?raw";
+import psSidePots from "../pokerstars/fixtures/side_pots_3way_allin.txt?raw";
+import psSplitPot from "../pokerstars/fixtures/split_pot.txt?raw";
+import { replay, validate } from "../rules";
+import evCashout from "./fixtures/ev_cashout.txt?raw";
+import bbAnte from "./fixtures/mtt_bb_ante.txt?raw";
+import multiway from "./fixtures/multiway_allin.txt?raw";
+import runItTwice from "./fixtures/run_it_twice.txt?raw";
+import sidePotRake from "./fixtures/side_pot_rake.txt?raw";
+import straddle from "./fixtures/straddle.txt?raw";
+import { describeHand, formatAmount, parseAmount } from "./format";
+import { exportGGPoker, parseGGPoker } from "./index";
+
+const fixtures = {
+	"docs/research/samples/ggpoker_cash.txt": sampleCash,
+	"docs/research/samples/ggpoker_mtt_synthetic.txt": sampleMtt,
+	"docs/research/gtow/ggpoker_mtt_8max.txt": gtowMtt,
+	"run_it_twice.txt": runItTwice,
+	"ev_cashout.txt": evCashout,
+	"mtt_bb_ante.txt": bbAnte,
+	"multiway_allin.txt": multiway,
+	"straddle.txt": straddle,
+	"side_pot_rake.txt": sidePotRake,
+};
+
+const parseOne = (text: string) => {
+	const result = parseGGPoker(text);
+	expect(result.errors).toEqual([]);
+	expect(result.hands).toHaveLength(1);
+	return result.hands[0];
+};
+const withoutRaw = (h: HandRecord) => ({
+	...h,
+	source: h.source && { ...h.source, rawText: "" },
+});
+/** The error list for a text that should give no hand. */
+const rejected = (text: string) => {
+	const result = parseGGPoker(text);
+	expect(result.hands).toEqual([]);
+	return result.errors;
+};
+const lineOf = (text: string, needle: string) =>
+	text.split("\n").findIndex((l) => l.startsWith(needle)) + 1;
+
+describe("parseGGPoker", () => {
+	it.each(Object.entries(fixtures))("parses %s and validates it", (_, text) => {
+		const hand = parseOne(text);
+		expect(validate(hand)).toEqual([]);
+		expect(hand.source?.rawText).toBe(text.replace(/\n+$/, ""));
+	});
+
+	it("reads the cash sample", () => {
+		const hand = parseOne(sampleCash);
+		expect(hand).toMatchObject({
+			tableSize: 6,
+			sb: 5,
+			bb: 10,
+			currency: "USD",
+			buttonSeat: 4,
+			heroSeat: 3,
+			// Rake, Jackpot, Bingo, Fortune and Tax together.
+			rake: 11,
+			anteType: "none",
+			board: { flop: ["9s", "Ac", "Ad"], turn: "9d", river: "Kh" },
+			showdown: [
+				{ seat: 1, type: "show", cards: ["Td", "Kc"] },
+				{ seat: 2, type: "show", cards: ["2s", "5s"] },
+			],
+			source: {
+				site: "GGPoker",
+				originalHandId: "HD1593691261",
+				playedAt: "2024-01-18T09:48:36.000Z",
+			},
+		});
+		expect(hand.seats.map((s) => [s.seat, s.stack])).toEqual([
+			[1, 1034],
+			[2, 678],
+			[3, 1000],
+			[4, 1112],
+		]);
+		expect(hand.actions).toContainEqual({
+			seat: 1,
+			street: "preflop",
+			type: "raise",
+			amount: 30,
+		});
+	});
+
+	it("reads tournament headers with or without the ante in the level", () => {
+		expect(parseOne(gtowMtt)).toMatchObject({
+			currency: "chips",
+			sb: 600,
+			bb: 1200,
+			ante: 150,
+			anteType: "each",
+			heroSeat: 2,
+			tournament: {
+				id: "99900003",
+				name: "Replayer Spike $5.50",
+				buyIn: 550,
+				level: 12,
+			},
+			source: { originalHandId: "TM9990000003" },
+		});
+		expect(parseOne(sampleMtt)).toMatchObject({
+			sb: 50,
+			bb: 100,
+			ante: 10,
+			anteType: "each",
+			tournament: { name: "Sample Bounty Hunters $1.00", buyIn: 100, level: 1 },
+		});
+	});
+
+	it("takes a show from the summary when there is no shows line", () => {
+		// The synthetic sample has no shows lines.
+		expect(parseOne(sampleMtt).showdown).toEqual([
+			{ seat: 3, type: "show", cards: ["Qs", "Qh"] },
+			{ seat: 5, type: "show", cards: ["Ah", "Kd"] },
+		]);
+	});
+
+	it("maps run it twice to the second board", () => {
+		const hand = parseOne(runItTwice);
+		expect(hand.board).toEqual({
+			flop: ["Kd", "7s", "2h"],
+			turn: "Qc",
+			river: "Ad",
+		});
+		expect(hand.secondBoard).toEqual({
+			flop: ["Kd", "7s", "2h"],
+			turn: "Kc",
+			river: "Ks",
+		});
+		expect(hand.rake).toBe(55);
+	});
+
+	it("reads the form that marks every street of the first run", () => {
+		// The 2026 GGPoker files write *** FIRST FLOP *** for a flop both runs share.
+		const text = runItTwice.replace(
+			"*** FLOP *** [Kd 7s 2h]",
+			"*** FIRST FLOP *** [Kd 7s 2h]",
+		);
+		expect(withoutRaw(parseOne(text))).toEqual(
+			withoutRaw(parseOne(runItTwice)),
+		);
+	});
+
+	it("reads EV Cashout lines without storing them", () => {
+		const hand = parseOne(evCashout);
+		expect(hand.source?.rawText).toContain("Hero: Chooses to EV Cashout ");
+		expect(hand.source?.rawText).toContain("Hero: Receives Cashout ($7.8)");
+		expect(hand.actions.at(-1)).toEqual({
+			seat: 3,
+			street: "flop",
+			type: "call",
+			amount: 390,
+		});
+		const risk = evCashout
+			.replace(
+				"Hero: Chooses to EV Cashout ",
+				"2b3c4d5e: Chooses to EV Cashout ",
+			)
+			.replace(
+				"Hero: Receives Cashout ($7.8)",
+				"2b3c4d5e: Pays Cashout Risk ($1.2)",
+			)
+			.replace(
+				"Queens-High Straight\n",
+				"Queens-High Straight, Cashout Risk ($1.2)\n",
+			);
+		expect(withoutRaw(parseOne(risk))).toEqual(withoutRaw(hand));
+	});
+
+	it("accepts a cashed-out winner the summary shows as winning $0", () => {
+		// 3 of 47,676 real GGPoker hands do this: the collected lines still pay
+		// the player who took an EV Cashout, and the summary says "won ($0)".
+		const text = evCashout.replace(
+			"won ($9.72) with Queens-High Straight",
+			"won ($0) with Queens-High Straight, EV Cashout ($9)",
+		);
+		expect(withoutRaw(parseOne(text))).toEqual(withoutRaw(parseOne(evCashout)));
+		// Without the cashout the same summary is an error.
+		expect(
+			rejected(evCashout.replace("won ($9.72)", "won ($0)"))[0].message,
+		).toBe(
+			"The summary says 2b3c4d5e won $0, but the collected lines give $9.72",
+		);
+	});
+
+	it("reads a big blind ante and a straddle", () => {
+		const ante = parseOne(bbAnte);
+		expect(ante).toMatchObject({ ante: 800, anteType: "bb" });
+		expect(ante.actions[0]).toEqual({
+			seat: 4,
+			street: "preflop",
+			type: "post",
+			kind: "ante",
+			amount: 800,
+		});
+		const hand = parseOne(straddle);
+		expect(hand.straddle).toBe(10);
+		expect(hand.actions[2]).toEqual({
+			seat: 3,
+			street: "preflop",
+			type: "post",
+			kind: "straddle",
+			amount: 10,
+		});
+	});
+
+	it("reads side pots from a four-way all-in", () => {
+		const hand = parseOne(multiway);
+		expect(replay(hand).at(-1)?.pots).toEqual([
+			{ amount: 50250, eligible: [1, 2, 4, 5] },
+			{ amount: 27075, eligible: [1, 2, 4] },
+			{ amount: 53700, eligible: [1, 4] },
+		]);
+	});
+
+	it("reads a missed blind as a dead blind", () => {
+		const text = sampleCash.replace(
+			"*** HOLE CARDS ***",
+			"Hero: posts missed blind $0.05\n*** HOLE CARDS ***",
+		);
+		// The extra 5 cents are in the pot, so the totals move with them.
+		const fixed = text
+			.replace("collected $2.19", "collected $2.24")
+			.replace("Total pot $2.3", "Total pot $2.35")
+			.replace("won ($2.19)", "won ($2.24)")
+			.replace(
+				"Seat 3: Hero folded before Flop (didn't bet)",
+				"Seat 3: Hero folded before Flop",
+			);
+		expect(parseOne(fixed).actions[2]).toEqual({
+			seat: 3,
+			street: "preflop",
+			type: "post",
+			kind: "dead",
+			amount: 5,
+		});
+	});
+
+	it("keeps the cards' order from the summary when the shows line differs", () => {
+		// Real 2020 GGPoker tournament files do this, as in "shows [Ks As]" and
+		// "showed [As Ks]".
+		const text = gtowMtt.replace(
+			"deadbeef: shows [Qs Th]",
+			"deadbeef: shows [Th Qs]",
+		);
+		const hand = parseOne(text);
+		expect(hand.seats.find((s) => s.seat === 5)?.cards).toEqual(["Qs", "Th"]);
+		expect(hand.showdown?.[0]).toEqual({
+			seat: 5,
+			type: "show",
+			cards: ["Th", "Qs"],
+		});
+		expect(exportGGPoker(hand)).toBe(text);
+	});
+
+	it("reads a show of one card, taking both from the summary", () => {
+		const text = gtowMtt.replace(
+			"deadbeef: shows [Qs Th] (Pair of Queens)",
+			"deadbeef: shows [Qs] (Queen-High)",
+		);
+		expect(parseOne(text).showdown).toEqual([
+			{ seat: 2, type: "show", cards: ["Ad", "Jd"] },
+			{ seat: 5, type: "show", cards: ["Qs", "Th"] },
+		]);
+	});
+
+	it("reads several hands from one text", () => {
+		const result = parseGGPoker(`${gtowMtt}\n\n\n${sampleCash}\n\n`);
+		expect(result.errors).toEqual([]);
+		expect(result.hands.map((h) => h.source?.originalHandId)).toEqual([
+			"TM9990000003",
+			"HD1593691261",
+		]);
+		expect(result.hands[1].source?.rawText).toBe(sampleCash.trimEnd());
+	});
+
+	it("reads Windows line ends and a byte order mark", () => {
+		const text = `﻿${sampleCash.replaceAll("\n", "\r\n")}`;
+		expect(withoutRaw(parseOne(text))).toEqual(
+			withoutRaw(parseOne(sampleCash)),
+		);
+	});
+});
+
+describe("errors carry the line they are on", () => {
+	it("reports a broken line by its line number", () => {
+		const line = lineOf(gtowMtt, "deadbeef: calls 1,440");
+		expect(line).toBe(37);
+		const text = gtowMtt.replace(
+			"deadbeef: calls 1,440",
+			"deadbeef: calls 1,4,40",
+		);
+		expect(rejected(text)).toEqual([{ line, message: "Unrecognised amount" }]);
+	});
+
+	it("counts line numbers across hands and keeps the good ones", () => {
+		const bad = sampleCash.replace("Hero: folds", "Hero: dances");
+		const text = `${gtowMtt}\n\n${bad}`;
+		const result = parseGGPoker(text);
+		expect(result.hands.map((h) => h.source?.originalHandId)).toEqual([
+			"TM9990000003",
+		]);
+		expect(result.errors).toEqual([
+			{ line: lineOf(text, "Hero: dances"), message: "Unrecognised action" },
+		]);
+		expect(result.errors[0].line).toBe(78);
+	});
+
+	it("reports a rules violation at the action's line", () => {
+		const text = gtowMtt.replace(
+			"Hero: raises 1,440 to 2,640",
+			"Hero: raises 1 to 1,201",
+		);
+		expect(rejected(text)).toEqual([
+			{
+				line: lineOf(text, "Hero: raises 1 to 1,201"),
+				message: "Illegal amount (actions.14)",
+			},
+		]);
+	});
+
+	it("rejects text that is not a hand", () => {
+		expect(rejected("hello\nworld\n\nmore")).toEqual([
+			{ line: 1, message: "Expected a GGPoker hand header" },
+		]);
+		expect(rejected(psGtowCash)[0].message).toBe(
+			"Expected a GGPoker hand header",
+		);
+	});
+
+	it("never reports a line past the end of the text", () => {
+		const header = sampleCash.split("\n")[0];
+		expect(rejected(header)).toEqual([
+			{ line: 1, message: "Expected the table line" },
+		]);
+		const twoLines = sampleCash.split("\n").slice(0, 2).join("\n");
+		for (const e of rejected(twoLines)) expect(e.line).toBeLessThanOrEqual(2);
+	});
+});
+
+describe("what the text states is checked against the replay", () => {
+	it("rejects a hand cut right after *** SUMMARY ***", () => {
+		const text = gtowMtt.slice(0, gtowMtt.indexOf("Total pot"));
+		expect(rejected(text)).toEqual([
+			{
+				line: lineOf(text, "*** SUMMARY ***"),
+				message: "Missing the Total pot line",
+			},
+		]);
+	});
+
+	it("rejects a hand missing its last call", () => {
+		const text = gtowMtt.replace("Hero: calls 5,000\n", "");
+		expect(rejected(text)[0]).toEqual({
+			line: lineOf(text, "*** SUMMARY ***"),
+			message: "The hand has not finished: seat 2 is still to act",
+		});
+	});
+
+	it("rejects a total pot, collected or summary amount the actions don't give", () => {
+		expect(
+			rejected(gtowMtt.replace("Total pot 21,680", "Total pot 21,000")),
+		).toEqual([
+			{
+				line: lineOf(gtowMtt, "Total pot"),
+				message:
+					"Total pot 21,000 does not match the actions, which give 21,680",
+			},
+		]);
+		const collected = gtowMtt.replace(
+			"Hero collected 21,680",
+			"Hero collected 21,600",
+		);
+		expect(rejected(collected)).toEqual([
+			{
+				line: lineOf(gtowMtt, "Hero collected"),
+				message:
+					"Collected amounts add up to 21,600, but the pot less rake is 21,680",
+			},
+			{
+				line: lineOf(gtowMtt, "Seat 2: Hero showed"),
+				message:
+					"The summary says Hero won 21,680, but the collected lines give 21,600",
+			},
+		]);
+		expect(rejected(gtowMtt.replace("won (21,680)", "won (21,000)"))).toEqual([
+			{
+				line: lineOf(gtowMtt, "Seat 2: Hero showed"),
+				message:
+					"The summary says Hero won 21,000, but the collected lines give 21,680",
+			},
+		]);
+	});
+
+	it("rejects deductions that don't match the collected lines", () => {
+		const text = sampleCash.replace("Jackpot $0 |", "Jackpot $0.05 |");
+		expect(rejected(text)).toEqual([
+			{
+				line: lineOf(text, "719055e9 collected"),
+				message:
+					"Collected amounts add up to $2.19, but the pot less rake is $2.14",
+			},
+		]);
+		expect(
+			rejected(sampleCash.replace("Rake $0.11", "Rake $5"))[0].message,
+		).toBe("Rake $5 is more than the pot, $2.3");
+	});
+
+	it("rejects a pot collected by a player who folded", () => {
+		const text = gtowMtt.replace("Hero collected", "c0ffee01 collected");
+		expect(rejected(text)[0]).toEqual({
+			line: lineOf(text, "c0ffee01 collected"),
+			message: '"c0ffee01" collects a pot but is not in it',
+		});
+	});
+
+	it("rejects run-it-twice amounts that don't add up", () => {
+		const text = runItTwice.replace(
+			"Hero collected $8.07",
+			"Hero collected $8.08",
+		);
+		expect(rejected(text)[0].message).toBe(
+			"Collected amounts add up to $16.16, but the pot less rake is $16.15",
+		);
+	});
+});
+
+describe("what GGPoker writes that the hand record can't hold", () => {
+	it("rejects run it three times, a Cash Drop, a third blind and other games, with one error each", () => {
+		const three = runItTwice.replace(
+			"*** FIRST SHOWDOWN ***",
+			"*** THIRD TURN *** [Kd 7s 2h] [3c]\n*** FIRST SHOWDOWN ***",
+		);
+		expect(rejected(three)).toEqual([
+			{
+				line: lineOf(three, "*** THIRD TURN"),
+				message: "Unsupported: the board was run three times",
+			},
+		]);
+		const drop = sampleCash.replace(
+			"719055e9: posts small blind",
+			"Cash Drop to Pot : total $1 \n719055e9: posts small blind",
+		);
+		expect(rejected(drop)).toEqual([
+			{
+				line: 7,
+				message:
+					"Unsupported: a Cash Drop adds money to the pot that the hand record can't hold",
+			},
+		]);
+		const third = sampleCash.replace(
+			"*** HOLE CARDS ***",
+			"Hero: posts third blind $0.2\n*** HOLE CARDS ***",
+		);
+		expect(rejected(third)).toEqual([
+			{ line: 9, message: "Unsupported forced post" },
+		]);
+		expect(
+			rejected(sampleCash.replace("Hold'em No Limit", "Omaha Pot Limit")),
+		).toEqual([
+			{
+				line: 1,
+				message:
+					"Unsupported header: expected a No Limit Hold'em cash or tournament hand",
+			},
+		]);
+	});
+
+	it("rejects a straddle from any seat but the one after the big blind", () => {
+		// GGPoker deals straddles from the button, the blinds and other seats,
+		// and re-straddles; the rules engine accepts only this one seat. See
+		// the PR for the counts in real hands.
+		const text = straddle
+			.replace("Hero: straddle $0.1", "8c9d0e1f: straddle $0.1")
+			.replace("8c9d0e1f: folds\n", "")
+			.replace("Hero: calls $0.2", "Hero: folds");
+		expect(rejected(text)[0]).toEqual({
+			line: lineOf(text, "8c9d0e1f: straddle"),
+			message: "Incorrect straddle position (actions.2)",
+		});
+	});
+});
+
+describe("hostile input", () => {
+	it("reports one error for a stretch of text that is not a hand", () => {
+		const junk = Array.from({ length: 100000 }, () => "junk").join("\n");
+		expect(parseGGPoker(junk).errors).toEqual([
+			{ line: 1, message: "Expected a GGPoker hand header" },
+		]);
+	});
+
+	it("caps the errors from one hand instead of throwing", () => {
+		const lines = sampleCash.trimEnd().split("\n");
+		const junk = Array.from({ length: 130000 }, () => "Hero: dances");
+		const text = [...lines.slice(0, 18), ...junk, ...lines.slice(18)];
+		const result = parseGGPoker(text.join("\n"));
+		expect(result.hands).toEqual([]);
+		expect(result.errors).toHaveLength(101);
+		expect(result.errors.at(-1)?.message).toBe(
+			"Too many errors: only the first 100 are listed",
+		);
+	});
+
+	const long = (s: string) => s.repeat(Math.ceil(100000 / s.length));
+	it.each([
+		["a cash header", `Poker Hand #HD1: Hold'em No Limit ${long(" ")}x`],
+		[
+			"a tournament header",
+			`Poker Hand #TM1: Tournament #2, ${long(" Hold'em No Limit ")}- Level`,
+		],
+		["a table line", `${sampleCash.split("\n")[0]}\nTable '${long("' ")}`],
+		[
+			"a seat line",
+			sampleCash.replace("Seat 1: 719055e9", `Seat 1: ${long(" ($1")}`),
+		],
+		[
+			"a dealt line",
+			sampleCash.replace("Dealt to Hero", `Dealt to ${long(" [")}`),
+		],
+		[
+			"a collected line",
+			sampleCash.replace("719055e9 collected", long(" collected ")),
+		],
+		["a total pot line", sampleCash.replace("| Tax $0", long("| Tax $0 "))],
+		[
+			"a summary seat line",
+			sampleCash.replace(
+				"Seat 2: a5fa4008",
+				`Seat 2: ${long(" showed [ won (")}`,
+			),
+		],
+		[
+			"a street marker",
+			sampleCash.replace(
+				"*** FLOP *** [9s Ac Ad]",
+				`*** FLOP *** ${long("[")}`,
+			),
+		],
+	])("reads a 100 KB line in %s quickly", (_, text) => {
+		const start = performance.now();
+		parseGGPoker(text);
+		expect(performance.now() - start).toBeLessThan(500);
+	});
+});
+
+describe("exportGGPoker", () => {
+	it.each([
+		["the GTO Wizard tournament file", gtowMtt],
+		["the cash sample", sampleCash],
+		["run_it_twice.txt", runItTwice],
+		["mtt_bb_ante.txt", bbAnte],
+		["multiway_allin.txt", multiway],
+		["straddle.txt", straddle],
+		["side_pot_rake.txt", sidePotRake],
+	])("reproduces %s byte for byte", (_, text) => {
+		expect(exportGGPoker(parseOne(text))).toBe(text);
+	});
+
+	it("takes the rake from each side pot in proportion, rounded down", () => {
+		// The amounts are those of a real raked GGPoker side-pot hand: $0.54
+		// taken from pots of $11.58 and $0.24 leaves $11.05 and $0.23.
+		const text = exportGGPoker(parseOne(sidePotRake));
+		expect(text).toContain(
+			"Hero collected $11.05 from pot\nHero collected $0.23 from pot",
+		);
+	});
+
+	it("writes the level without the ante", () => {
+		// The rest of the synthetic sample's export is in its snapshot: it gains
+		// shows lines and GGPoker's hand words.
+		expect(exportGGPoker(parseOne(sampleMtt)).split("\n")[0]).toBe(
+			sampleMtt.split("\n")[0].replace("Level1(50/100(10))", "Level1(50/100)"),
+		);
+	});
+
+	it("leaves out the EV Cashout lines, which the record doesn't hold", () => {
+		expect(exportGGPoker(parseOne(evCashout))).toBe(
+			evCashout
+				.replace("Hero: Chooses to EV Cashout \n", "")
+				.replace("Hero: Receives Cashout ($7.8)\n", "")
+				.replace(", EV Cashout ($7.8)", ""),
+		);
+	});
+
+	it.each(Object.entries(fixtures))("round-trips %s", (_, text) => {
+		const hand = parseOne(text);
+		expect(withoutRaw(parseOne(exportGGPoker(hand)))).toEqual(withoutRaw(hand));
+	});
+
+	it.each(Object.entries(fixtures))("snapshots the export of %s", (_, text) => {
+		expect(exportGGPoker(parseOne(text))).toMatchSnapshot();
+	});
+
+	it("writes the second run's hand words only when it was dealt from the flop", () => {
+		// All in before the flop, so both runs deal all five cards.
+		const record: HandRecord = {
+			...editorCash,
+			secondBoard: { flop: ["Kc", "4c", "9h"], turn: "2d", river: "3d" },
+		};
+		const text = exportGGPoker(record, {
+			playedAt: "2026-11-28T12:00:00.000Z",
+		});
+		expect(text).toContain("*** FIRST FLOP *** [Qd 8c 3s]");
+		expect(text).toContain("*** SECOND FLOP *** [Kc 4c 9h]");
+		expect(text).toContain(
+			"Seat 3: Hero (small blind) showed [Js Jh] and won ($22.35) with Pair of Queens and Pair of Jacks, and lost with Pair of Jacks",
+		);
+		expect(text).toContain(
+			"Seat 4: Bo (big blind) showed [Ac Kd] and lost with Pair of Queens, and won ($22.35) with Pair of Kings",
+		);
+		const parsed = parseOne(text);
+		expect(parsed.secondBoard).toEqual(record.secondBoard);
+		expect(withoutRaw(parseOne(exportGGPoker(parsed)))).toEqual(
+			withoutRaw(parsed),
+		);
+	});
+});
+
+/** A hand as the editor would build it: cash, no source. */
+const editorCash: HandRecord = {
+	version: 1,
+	schemaVersion: 1,
+	game: "NLHE",
+	tableSize: 6,
+	sb: 25,
+	bb: 50,
+	ante: 0,
+	anteType: "none",
+	currency: "USD",
+	seats: [
+		{ seat: 1, name: "Ana", stack: 5000 },
+		{ seat: 3, name: "Hero", stack: 7340, cards: ["Js", "Jh"] },
+		{ seat: 4, name: "Bo", stack: 2210 },
+		{ seat: 6, name: "Cy", stack: 10000 },
+	],
+	buttonSeat: 1,
+	heroSeat: 3,
+	actions: [
+		{ seat: 3, street: "preflop", type: "post", kind: "sb", amount: 25 },
+		{ seat: 4, street: "preflop", type: "post", kind: "bb", amount: 50 },
+		{ seat: 6, street: "preflop", type: "raise", amount: 150 },
+		{ seat: 1, street: "preflop", type: "fold" },
+		{ seat: 3, street: "preflop", type: "raise", amount: 500 },
+		{ seat: 4, street: "preflop", type: "raise", amount: 2210 },
+		{ seat: 6, street: "preflop", type: "fold" },
+		{ seat: 3, street: "preflop", type: "call", amount: 1710 },
+	],
+	board: { flop: ["Qd", "8c", "3s"], turn: "Th", river: "Qs" },
+	showdown: [
+		{ seat: 4, type: "show", cards: ["Ac", "Kd"] },
+		{ seat: 3, type: "show" },
+	],
+	rake: 100,
+};
+
+describe("records built in code", () => {
+	it("are valid", () => {
+		expect(validate(editorCash)).toEqual([]);
+	});
+
+	it("export with a synthetic id and table name, and round-trip", () => {
+		const text = exportGGPoker(editorCash, {
+			playedAt: "2026-11-28T12:00:00.000Z",
+		});
+		expect(text).toMatchSnapshot();
+		const [header, table] = text.split("\n");
+		expect(header).toMatch(
+			/^Poker Hand #HD9\d{9}: Hold'em No Limit \(\$0\.25\/\$0\.5\) - 2026\/11\/28 12:00:00$/,
+		);
+		expect(table).toBe("Table 'Replayer' 6-max Seat #1 is the button");
+		expect(
+			exportGGPoker(editorCash, { playedAt: "2026-11-28T12:00:00.000Z" }),
+		).toBe(text);
+		const { source, ...parsed } = parseOne(text);
+		// The show with no cards of its own takes the seat's cards.
+		expect(parsed).toEqual({
+			...editorCash,
+			showdown: [
+				{ seat: 4, type: "show", cards: ["Ac", "Kd"] },
+				{ seat: 3, type: "show", cards: ["Js", "Jh"] },
+			],
+			seats: editorCash.seats.map((s) =>
+				s.seat === 4 ? { ...s, cards: ["Ac", "Kd"] } : s,
+			),
+		});
+		expect(source).toMatchObject({
+			site: "GGPoker",
+			playedAt: "2026-11-28T12:00:00.000Z",
+		});
+	});
+
+	it("list a split pot's winners clockwise from the button", () => {
+		// Real split pots are listed this way in 319 of 334 cases.
+		const hand = parseOne(gtowMtt);
+		const text = exportGGPoker({
+			...hand,
+			board: { flop: ["Ac", "Ks", "Qh"], turn: "Jc", river: "Tc" },
+		});
+		// The button is seat 3, so seat 5 comes before seat 2.
+		expect(text).toContain(
+			"*** SHOWDOWN ***\ndeadbeef collected 10,840 from pot\nHero collected 10,840 from pot\n",
+		);
+	});
+
+	it("write only (small blind) for the button heads-up", () => {
+		const { showdown: _showdown, ...noShowdown } = editorCash;
+		const headsUp: HandRecord = {
+			...noShowdown,
+			seats: editorCash.seats.filter((s) => s.seat === 1 || s.seat === 3),
+			heroSeat: 3,
+			actions: [
+				{ seat: 1, street: "preflop", type: "post", kind: "sb", amount: 25 },
+				{ seat: 3, street: "preflop", type: "post", kind: "bb", amount: 50 },
+				{ seat: 1, street: "preflop", type: "fold" },
+			],
+			board: {},
+			rake: 0,
+		};
+		const text = exportGGPoker(headsUp, {
+			playedAt: "2026-11-28T12:00:00.000Z",
+		});
+		expect(text).toContain("Seat 1: Ana (small blind) folded before Flop\n");
+		expect(text).toContain("Seat 3: Hero (big blind) collected ($0.5)\n");
+		const { source: _source, ...parsed } = parseOne(text);
+		expect(parsed).toEqual(headsUp);
+	});
+
+	it("write a folded player's show after the last card", () => {
+		// As in a real hand where a player who folded before the flop shows
+		// after an all-in is run out.
+		const record: HandRecord = {
+			...editorCash,
+			seats: editorCash.seats.map((s) =>
+				s.seat === 6 ? { ...s, cards: ["9d", "9c"] } : s,
+			),
+			showdown: [{ seat: 6, type: "show" }, ...(editorCash.showdown ?? [])],
+		};
+		const text = exportGGPoker(record, {
+			playedAt: "2026-11-28T12:00:00.000Z",
+		});
+		expect(text).toContain(
+			"*** RIVER *** [Qd 8c 3s Th] [Qs]\nCy: shows [9d 9c] (Pair of Queens and Pair of Nines)\n*** SHOWDOWN ***",
+		);
+		expect(text).toContain(
+			"Bo: shows [Ac Kd]\nHero: shows [Js Jh]\n*** FLOP ***",
+		);
+	});
+
+	it("refuse what GGPoker can't write", () => {
+		expect(() =>
+			exportGGPoker({
+				...editorCash,
+				actions: editorCash.actions.slice(0, 4),
+				board: {},
+			}),
+		).toThrow("has not finished");
+		expect(() => exportGGPoker({ ...editorCash, currency: "EUR" })).toThrow(
+			"does not support the currency EUR",
+		);
+		expect(() =>
+			exportGGPoker({
+				...editorCash,
+				seats: editorCash.seats.map((s) => ({ ...s, cards: undefined })),
+			}),
+		).toThrow("shows but has no cards");
+		expect(() => exportGGPoker(editorCash, { playedAt: "garbage" })).toThrow(
+			'Invalid playedAt "garbage"',
+		);
+		const twice = parseOne(runItTwice);
+		expect(() =>
+			exportGGPoker({
+				...twice,
+				secondBoard: { flop: ["4d", "4c", "9h"], turn: "Jc", river: "3d" },
+			}),
+		).toThrow("second board must differ");
+	});
+});
+
+describe("between GGPoker and PokerStars", () => {
+	// PokerStars writes a tournament name it can't keep as its buy-in, and
+	// each site reads the buy-in differently, so those two fields are left out.
+	const comparable = (h: HandRecord) => {
+		const { source: _source, tournament, ...rest } = h;
+		return {
+			...rest,
+			showdown:
+				rest.showdown && [...rest.showdown].sort((a, b) => a.seat - b.seat),
+			tournament: tournament && { ...tournament, name: "", buyIn: 0 },
+		};
+	};
+	it.each(
+		Object.entries(fixtures).filter(
+			// PokerStars has no run it twice or straddles.
+			([name]) => name !== "run_it_twice.txt" && name !== "straddle.txt",
+		),
+	)(
+		"a GGPoker hand exported as PokerStars text parses back equal: %s",
+		(_, text) => {
+			const hand = parseOne(text);
+			const back = parsePokerStars(exportPokerStars(hand));
+			expect(back.errors).toEqual([]);
+			expect(comparable(back.hands[0])).toEqual(comparable(hand));
+			expect(back.hands[0].tournament?.buyIn).toBe(hand.tournament?.buyIn);
+		},
+	);
+
+	it.each([
+		["the PokerStars cash sample", psSampleCash],
+		["the PokerStars tournament sample", psSampleMtt],
+		["the PokerStars GTO Wizard cash file", psGtowCash],
+		["the PokerStars GTO Wizard tournament file", psGtowMtt],
+		["the real 2009 PokerStars hand", psReal2009],
+		["side_pots_3way_allin.txt", psSidePots],
+		["split_pot.txt", psSplitPot],
+		["dead_blind_sitting_out.txt", psDeadBlind],
+	])(
+		"a PokerStars hand exported as GGPoker text parses back equal: %s",
+		(_, text) => {
+			const ps = parsePokerStars(text);
+			expect(ps.errors).toEqual([]);
+			const back = parseGGPoker(exportGGPoker(ps.hands[0]));
+			expect(back.errors).toEqual([]);
+			expect(comparable(back.hands[0])).toEqual(comparable(ps.hands[0]));
+		},
+	);
+});
+
+describe("amounts and words", () => {
+	it("reads and writes GGPoker amounts", () => {
+		expect(parseAmount("$0.1", true)).toBe(10);
+		expect(parseAmount("$2.19", true)).toBe(219);
+		expect(parseAmount("$2,000", true)).toBe(200000);
+		expect(parseAmount("$3,270.7", true)).toBe(327070);
+		expect(parseAmount("21,680", false)).toBe(21680);
+		for (const bad of ["$1.", "$ .5", "1,2,3", "$1,0000", "1.5", "$1.234"])
+			expect(parseAmount(bad, bad.startsWith("$"))).toBeNull();
+		expect(
+			[10, 219, 230, 1000, 200000, 327070].map((n) => formatAmount(n, true)),
+		).toEqual(["$0.1", "$2.19", "$2.3", "$10", "$2,000", "$3,270.7"]);
+		expect(formatAmount(1234567, false)).toBe("1,234,567");
+	});
+
+	const words = (cards: string) =>
+		describeHand(evaluate(cards.split(" ") as Card[]).value);
+	it.each([
+		["Ah Jc 9d 6s 2c", "Ace-High"],
+		["Ah Ac 9d 6s 2c", "Pair of Aces"],
+		["2h 2c 9d 9s Kc", "Pair of Nines and Pair of Twos"],
+		["3h 3c 3d 6s 2c", "Three Treys"],
+		["Ah 2c 3d 4s 5c", "Fives-High Straight"],
+		["Th Jc Qd Ks Ac", "Aces-High Straight"],
+		["Kh 9h 6h 4h 2h", "King High Flush"],
+		["7h 7c 7d Js Jc", "Sevens Full over Jacks"],
+		["Kh Kc Kd Ks 2c", "Four Kings"],
+		["7h 8h 9h Th Jh", "Jack-High Straight Flush"],
+		["Ah 2h 3h 4h 5h", "Five-High Straight Flush"],
+		["Th Jh Qh Kh Ah", "Royal Flush"],
+	])("describes %s as %s", (cards, expected) => {
+		expect(words(cards)).toBe(expected);
+	});
+});
