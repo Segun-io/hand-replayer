@@ -70,7 +70,13 @@ async function saveHand(page: Page) {
 	await expect(table(page)).toHaveAttribute("data-step", "0");
 	await page.getByRole("button", { name: "Save & share" }).click();
 	const dialog = page.getByRole("dialog");
-	await expect(dialog).toBeVisible();
+	await expect(dialog).toHaveAccessibleName("Save this hand");
+	// The person check runs with Cloudflare's always-pass test key, and the
+	// local backend asks Cloudflare's real siteverify about its token.
+	await dialog.getByRole("button", { name: "Save", exact: true }).click();
+	await expect(dialog).toHaveAccessibleName(
+		/^(Saved\. The link is copied\.|Share this hand)$/,
+	);
 	const link = await dialog.getByRole("textbox", { name: "Link" }).inputValue();
 	expect(link).toMatch(/\/h\/[0-9A-Za-z]{16}$/);
 	const publicId = link.slice(-16);
@@ -196,6 +202,8 @@ test("Delete in the browser that saved the hand makes its link say not found", a
 	}
 });
 
+const DUMMY_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
+
 /** Saves a record through the local backend's HTTP API, as any client could. */
 async function saveDirectly(record: unknown) {
 	const response = await fetch("http://127.0.0.1:3210/api/action", {
@@ -203,7 +211,9 @@ async function saveDirectly(record: unknown) {
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({
 			path: "hands:create",
-			args: { record },
+			// The token Cloudflare's test site key gives; the backend has the
+			// matching test secret.
+			args: { record, turnstileToken: DUMMY_TOKEN },
 			format: "json",
 		}),
 	});
@@ -354,6 +364,10 @@ for (const refusal of paused)
 		await page.getByRole("button", { name: "Replay hand" }).click();
 		await expect(table(page)).toHaveAttribute("data-step", "0");
 		await page.getByRole("button", { name: "Save & share" }).click();
+		await page
+			.getByRole("dialog")
+			.getByRole("button", { name: "Save", exact: true })
+			.click();
 		const dialog = page.getByRole("dialog", { name: "The hand wasn't saved" });
 		await expect(dialog.getByRole("alert")).toHaveText(refusal.message);
 		await page.keyboard.press("Escape");
@@ -416,4 +430,117 @@ test("a hand saved by a newer version asks for a reload", async ({
 	} finally {
 		await other.close();
 	}
+});
+
+// Cloudflare Turnstile (issue #52). The page runs with Cloudflare's
+// always-pass test site key and the local backend with the matching test
+// secret; turnstile-refused.spec.ts runs with the always-fail secret.
+
+const CLOUDFLARE = /^https:\/\/challenges\.cloudflare\.com\//;
+
+/** Every request the page makes to Cloudflare, from now on. */
+function cloudflareRequests(page: Page) {
+	const urls: string[] = [];
+	page.on("request", (request) => {
+		if (CLOUDFLARE.test(request.url())) urls.push(request.url());
+	});
+	return urls;
+}
+
+/** Calls `hands:create` through the local backend's HTTP API. */
+async function createDirectly(args: Record<string, unknown>) {
+	const response = await fetch("http://127.0.0.1:3210/api/action", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ path: "hands:create", args, format: "json" }),
+	});
+	return (await response.json()) as {
+		status: string;
+		errorData?: { code: string };
+	};
+}
+
+test("a page that never opens the share dialog makes no request to Cloudflare, and /embed/ never does", async ({
+	browser,
+}) => {
+	const path = await saveDirectly(mtt);
+	const publicId = path.slice(-16);
+	const context = await browser.newContext();
+	try {
+		const page = await context.newPage();
+		const requests = cloudflareRequests(page);
+		// The replay of a pasted hand, used but never saved.
+		await page.goto("/");
+		const box = page.getByLabel("Hand history");
+		await expect(box).toHaveAttribute("data-ready", "true");
+		await box.fill(mttText);
+		await page.getByRole("button", { name: "Replay hand" }).click();
+		await expect(table(page)).toHaveAttribute("data-step", "0");
+		await page.getByRole("button", { name: "Step forward" }).click();
+		await expect(table(page)).toHaveAttribute("data-step", "1");
+		// A saved hand, with its share dialog open: it is saved already.
+		await page.goto(path);
+		await expect(table(page)).toHaveAttribute("data-step", "0");
+		await page.getByRole("button", { name: "Share" }).click();
+		await expect(
+			page.getByRole("dialog", { name: "Share this hand" }),
+		).toBeVisible();
+		// The embed, and its "not found".
+		await page.goto(`/embed/${publicId}`);
+		await expect(table(page)).toHaveAttribute("data-step", "0");
+		await page.goto("/embed/0000000000000000");
+		await expect(
+			page.getByRole("heading", { name: "Hand not found" }),
+		).toBeVisible();
+		await page.waitForLoadState("networkidle");
+		expect(requests).toEqual([]);
+		expect(await page.evaluate(() => "turnstile" in window)).toBe(false);
+		// Opening the save dialog is what loads it.
+		await page.goto("/");
+		await expect(box).toHaveAttribute("data-ready", "true");
+		await box.fill(mttText);
+		await page.getByRole("button", { name: "Replay hand" }).click();
+		await page.getByRole("button", { name: "Save & share" }).click();
+		await expect
+			.poll(() => requests.some((url) => url.includes("/turnstile/v0/api.js")))
+			.toBe(true);
+	} finally {
+		await context.close();
+	}
+});
+
+test("the server refuses a save without a token, before it asks Cloudflare", async () => {
+	expect(await createDirectly({ record: mtt })).toMatchObject({
+		status: "error",
+		errorData: { code: "unverified" },
+	});
+	expect(
+		await createDirectly({ record: mtt, turnstileToken: "x".repeat(2049) }),
+	).toMatchObject({ status: "error", errorData: { code: "unverified" } });
+});
+
+test("Save waits for the person check, and says so when Cloudflare can't be reached", async ({
+	page,
+}) => {
+	await page.route(CLOUDFLARE, (route) => route.abort());
+	await page.goto("/");
+	const box = page.getByLabel("Hand history");
+	await expect(box).toHaveAttribute("data-ready", "true");
+	await box.fill(mttText);
+	await page.getByRole("button", { name: "Replay hand" }).click();
+	await page.getByRole("button", { name: "Save & share" }).click();
+	const dialog = page.getByRole("dialog", { name: "Save this hand" });
+	await expect(dialog.getByRole("alert")).toContainText(
+		"The check that you're a person couldn't load, so the hand can't be saved.",
+	);
+	await expect(
+		dialog.getByRole("button", { name: "Save", exact: true }),
+	).toBeDisabled();
+	// Closing and opening again tries again.
+	await page.unroute(CLOUDFLARE);
+	await dialog.getByRole("button", { name: "Cancel" }).click();
+	await page.getByRole("button", { name: "Save & share" }).click();
+	await expect(
+		dialog.getByRole("button", { name: "Save", exact: true }),
+	).toBeEnabled();
 });

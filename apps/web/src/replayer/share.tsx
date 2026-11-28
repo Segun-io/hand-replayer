@@ -12,7 +12,8 @@ import {
 } from "@hand-replayer/ui/components/dialog";
 import { useAction, useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
+import { PersonCheck } from "./person-check";
 import { forgetToken, rememberToken } from "./saved-hands";
 import { field, label } from "./ui";
 
@@ -45,9 +46,10 @@ async function copy(text: string) {
 }
 
 /**
- * "Save & share" in the replay of a pasted hand. Saves the hand, keeps its
- * edit token in this browser, copies the link and opens the share dialog.
- * A hand saved once is shared again, not saved twice.
+ * "Save & share" in the replay of a pasted hand. Opens the dialog, where the
+ * person check runs; "Save" then saves the hand, keeps its edit token in this
+ * browser and copies the link, and the dialog shows the link. A hand saved
+ * once is shared again, not saved twice.
  */
 export function SaveShareButton({ record }: { record: HandRecord }) {
 	const create = useAction(api.hands.create);
@@ -56,25 +58,28 @@ export function SaveShareButton({ record }: { record: HandRecord }) {
 	const [copied, setCopied] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [open, setOpen] = useState(false);
+	const [token, setToken] = useState<string | null>(null);
+	// A token is spent by the attempt that sends it; a new check makes another.
+	const [attempt, setAttempt] = useState(0);
 
-	const onClick = async () => {
-		if (saved) {
-			setCopied(false);
-			setOpen(true);
-			return;
-		}
+	const save = async () => {
+		if (!token) return;
 		setSaving(true);
 		setError(null);
 		try {
-			const { publicId, editToken } = await create({ record });
+			const { publicId, editToken } = await create({
+				record,
+				turnstileToken: token,
+			});
 			rememberToken(publicId, editToken);
 			setSaved(publicId);
 			setCopied(await copy(absolute(handPath(publicId))));
 		} catch (e) {
 			setError(failureMessage(e, "Couldn't save the hand. Try again."));
+			setToken(null);
+			setAttempt((n) => n + 1);
 		} finally {
 			setSaving(false);
-			setOpen(true);
 		}
 	};
 
@@ -85,7 +90,10 @@ export function SaveShareButton({ record }: { record: HandRecord }) {
 				size="touch"
 				disabled={saving}
 				aria-label={saved ? "Share" : "Save & share"}
-				onClick={onClick}
+				onClick={() => {
+					setCopied(false);
+					setOpen(true);
+				}}
 			>
 				{saving ? (
 					"Saving…"
@@ -101,14 +109,38 @@ export function SaveShareButton({ record }: { record: HandRecord }) {
 			</Button>
 			<ShareDialog
 				open={open}
-				onOpenChange={setOpen}
+				onOpenChange={(next) => {
+					setOpen(next);
+					// The widget goes with the dialog, and its token with it.
+					if (!next) setToken(null);
+				}}
 				publicId={saved}
 				copied={copied}
 				error={error}
+				save={
+					// Drawn only while the dialog is open: Cloudflare's script loads
+					// on the first open, and not on a page that never saves.
+					open && !saved ? (
+						<>
+							<PersonCheck key={attempt} onToken={setToken} />
+							<DialogFooter>
+								<DialogClose render={<Button variant="ghost" size="touch" />}>
+									Cancel
+								</DialogClose>
+								<Button size="touch" disabled={!token || saving} onClick={save}>
+									{saving ? "Saving…" : "Save"}
+								</Button>
+							</DialogFooter>
+						</>
+					) : null
+				}
 			/>
 		</>
 	);
 }
+
+const LINK_GIVES =
+	"Anyone with the link gets the whole hand: every player's screen name, which seat is the hero, and the original hand history. Names start hidden on the page, but anyone can show them.";
 
 /** The link and the embed code of a saved hand, each with its own Copy. */
 export function ShareDialog(props: {
@@ -118,8 +150,21 @@ export function ShareDialog(props: {
 	/** The link was copied when the hand was saved. */
 	copied?: boolean;
 	error?: string | null;
+	/**
+	 * The person check and the Save button, for a hand not saved yet. Without
+	 * it, a dialog with no hand says only why the save failed.
+	 */
+	save?: ReactNode;
 }) {
 	const { publicId } = props;
+	const failure = props.error && (
+		<p
+			role="alert"
+			className="border-l-4 border-destructive bg-background px-3 py-3"
+		>
+			{props.error}
+		</p>
+	);
 	return (
 		<Dialog open={props.open} onOpenChange={props.onOpenChange}>
 			<DialogContent>
@@ -131,11 +176,7 @@ export function ShareDialog(props: {
 									? "Saved. The link is copied."
 									: "Share this hand"}
 							</DialogTitle>
-							<DialogDescription>
-								Anyone with the link gets the whole hand: every player's screen
-								name, which seat is the hero, and the original hand history.
-								Names start hidden on the page, but anyone can show them.
-							</DialogDescription>
+							<DialogDescription>{LINK_GIVES}</DialogDescription>
 						</DialogHeader>
 						<CopyField
 							name="Link"
@@ -158,17 +199,25 @@ export function ShareDialog(props: {
 							</a>
 						</DialogFooter>
 					</>
+				) : props.save ? (
+					<>
+						<DialogHeader>
+							<DialogTitle>
+								{props.error ? "The hand wasn't saved" : "Save this hand"}
+							</DialogTitle>
+							<DialogDescription>
+								{LINK_GIVES} Saving checks that you're a person first.
+							</DialogDescription>
+						</DialogHeader>
+						{failure}
+						{props.save}
+					</>
 				) : (
 					<>
 						<DialogHeader>
 							<DialogTitle>The hand wasn't saved</DialogTitle>
 						</DialogHeader>
-						<p
-							role="alert"
-							className="border-l-4 border-destructive bg-background px-3 py-3"
-						>
-							{props.error}
-						</p>
+						{failure}
 						<DialogFooter showCloseButton />
 					</>
 				)}

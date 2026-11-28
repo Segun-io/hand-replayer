@@ -3,6 +3,10 @@
 import { spawnSync } from "node:child_process";
 
 const PRODUCTION_CONVEX_URL = "https://accurate-gerbil-318.convex.cloud";
+// The public site key of the `hand-replayer` Turnstile widget (issue #52),
+// also the repo variable VITE_TURNSTILE_SITE_KEY. Without it the build falls
+// back to Cloudflare's test key, which production Convex refuses.
+const PRODUCTION_TURNSTILE_SITE_KEY = "0x4AAAAAAGXZY4gu4S8-BaTI";
 
 const args = process.argv.slice(2);
 if (args.some((argument) => argument !== "--dry-run") || args.length > 1) {
@@ -49,9 +53,14 @@ if (!dryRun) {
 	}
 }
 
-// Vite inlines VITE_CONVEX_URL at build time. Set it here, so a dev value
-// left in the shell can never end up in the production build.
-const env = { ...process.env, VITE_CONVEX_URL: PRODUCTION_CONVEX_URL };
+// Vite inlines VITE_CONVEX_URL and VITE_TURNSTILE_SITE_KEY at build time.
+// Set them here, so a dev value left in the shell can never end up in the
+// production build.
+const env = {
+	...process.env,
+	VITE_CONVEX_URL: PRODUCTION_CONVEX_URL,
+	VITE_TURNSTILE_SITE_KEY: PRODUCTION_TURNSTILE_SITE_KEY,
+};
 for (const pnpmArgs of [
 	["--filter", "web", "build"],
 	["--filter", "web", "exec", "wrangler", "deploy", ...args],

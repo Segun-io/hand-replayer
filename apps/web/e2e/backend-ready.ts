@@ -2,8 +2,11 @@
  * Waits until the local Convex backend serves this checkout's functions.
  * Playwright's web server is ready as soon as port 3210 answers, which is
  * seconds before the functions are pushed; and locally it may reuse a
- * backend that another checkout started, without them.
+ * backend that another checkout started, without them. Then gives the
+ * backend Cloudflare's always-pass Turnstile test secret.
  */
+import { setLocalTurnstileSecret } from "../../../scripts/local-turnstile-secret.mjs";
+
 const BACKEND = "http://127.0.0.1:3210";
 const TIMEOUT = 120_000;
 
@@ -35,4 +38,6 @@ export default async function backendReady() {
 			);
 		await new Promise((done) => setTimeout(done, 250));
 	}
+	// Cloudflare's always-pass test secret, whatever a run before left.
+	await setLocalTurnstileSecret("pass", { url: BACKEND });
 }
