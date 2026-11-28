@@ -11,7 +11,7 @@ import {
 
 const post = (
 	seat: number,
-	kind: "sb" | "bb" | "ante" | "straddle",
+	kind: "sb" | "bb" | "ante" | "straddle" | "dead" | "extraBb",
 	amount: number,
 ): Action => ({ seat, kind, amount, type: "post", street: "preflop" });
 const act = (
@@ -69,6 +69,84 @@ describe("rules", () => {
 			expect(s.toAct).toBe(1);
 		},
 	);
+	it("R1: live bets form one pot while players can still act", () => {
+		const h = hand();
+		expect(
+			last({ ...h, actions: [...h.actions, act(1, "raise", 6)] }).pots,
+		).toEqual([{ amount: 9, eligible: [1, 2, 3] }]);
+	});
+	it("R2: a big blind may fold instead of checking", () => {
+		const h = hand();
+		expect(
+			last({
+				...h,
+				actions: [
+					...h.actions,
+					act(1, "call", 2),
+					act(2, "call", 1),
+					act(3, "fold"),
+				],
+			}).players[2].folded,
+		).toBe(true);
+	});
+	it("R3: dead button and recorded big blind without small blind", () => {
+		const h = hand([100, 100, 100, 100], [post(4, "bb", 2)]);
+		expect(
+			last({ ...h, buttonSeat: 2, seats: h.seats.filter((p) => p.seat !== 2) })
+				.toAct,
+		).toBe(1);
+	});
+	it("R4: short big blind can post reduced ante before full blind", () => {
+		const h = hand(
+			[100, 100, 3],
+			[post(3, "ante", 1), post(2, "sb", 1), post(3, "bb", 2)],
+		);
+		expect(last({ ...h, ante: 2, anteType: "bb" }).players[2]).toMatchObject({
+			bet: 2,
+			stack: 0,
+			allIn: true,
+		});
+	});
+	it("R3: additional live and dead cash posts do not move action order", () => {
+		const h = hand(
+			[100, 100, 100, 100],
+			[
+				post(4, "extraBb", 2),
+				post(4, "dead", 1),
+				post(2, "sb", 1),
+				post(3, "bb", 2),
+			],
+		);
+		const s = last(h);
+		expect(s.toAct).toBe(4);
+		expect(s.players[3]).toMatchObject({ bet: 2, stack: 97 });
+		expect(s.pots).toEqual([{ amount: 6, eligible: [1, 2, 3, 4] }]);
+	});
+	it.each([
+		[1, 2],
+		[2, 1],
+	])("R4: recorded ante %i and blind %i", (ante, bb) => {
+		const h = hand(
+			[100, 100, 3],
+			[post(3, "ante", ante), post(2, "sb", 1), post(3, "bb", bb)],
+		);
+		expect(last({ ...h, ante: 2, anteType: "bb" }).players[2]).toMatchObject({
+			bet: bb,
+			allIn: true,
+		});
+	});
+	it("R1: players yet to act remain eligible above a short all-in", () => {
+		const h = hand([3, 100, 100, 100]);
+		const s = last({
+			...h,
+			actions: [...h.actions, act(4, "raise", 6), act(1, "call", 3)],
+		});
+		expect(s.toAct).toBe(2);
+		expect(s.pots).toEqual([
+			{ amount: 9, eligible: [1, 2, 3, 4] },
+			{ amount: 3, eligible: [2, 3, 4] },
+		]);
+	});
 	it("straddle sets action order and min raise", () => {
 		const s = last({
 			...hand(),
@@ -115,7 +193,7 @@ describe("rules", () => {
 			{ type: "call", min: 1, max: 1 },
 		]);
 	});
-	it("three-way all-in creates main and side pots, refunds unmatched chips", () => {
+	it("two all-ins and a covering caller create main and side pots", () => {
 		const h = hand([10, 20, 30]);
 		const s = last({
 			...h,
@@ -153,6 +231,12 @@ describe("rules", () => {
 			{ amount: 30, eligible: [1, 3, 4] },
 			{ amount: 20, eligible: [1, 4] },
 		]);
+		expect(awardPots(s, { rank: (seat) => 5 - seat })).toEqual({
+			1: 90,
+			2: 0,
+			3: 0,
+			4: 0,
+		});
 	});
 	it("odd chip goes left of button", () => {
 		const h = hand();
@@ -242,22 +326,49 @@ describe("rules", () => {
 	});
 	const h = hand();
 	it.each([
-		["out of turn", { ...h, actions: [...h.actions, act(2, "fold")] }],
-		["over stack", { ...h, actions: [...h.actions, act(1, "raise", 101)] }],
-		["illegal check", { ...h, actions: [...h.actions, act(1, "check")] }],
-		["underraise", { ...h, actions: [...h.actions, act(1, "raise", 3)] }],
+		[
+			"out of turn",
+			{ ...h, actions: [...h.actions, act(2, "fold")] },
+			"actions.2",
+			"Acting out of turn",
+		],
+		[
+			"over stack",
+			{ ...h, actions: [...h.actions, act(1, "raise", 101)] },
+			"actions.2",
+			"Illegal amount",
+		],
+		[
+			"illegal check",
+			{ ...h, actions: [...h.actions, act(1, "check")] },
+			"actions.2",
+			"Illegal action",
+		],
+		[
+			"underraise",
+			{ ...h, actions: [...h.actions, act(1, "raise", 3)] },
+			"actions.2",
+			"Illegal amount",
+		],
 		[
 			"fractional amount",
 			{ ...h, actions: [...h.actions, act(1, "raise", 4.5)] },
+			"actions.2.amount",
+			"Expected positive integer amount",
 		],
-		["duplicate card", { ...h, board: { flop: ["Ac", "Ac", "Kh"] } }],
-		["missing posts", { ...h, actions: [act(1, "fold")] }],
-	])("rejects %s", (_, bad) => {
-		expect(validate(bad)).toEqual([
-			expect.objectContaining({
-				path: expect.any(String),
-				reason: expect.any(String),
-			}),
-		]);
+		[
+			"duplicate card",
+			{ ...h, board: { flop: ["Ac", "Ac", "Kh"] } },
+			"board.flop",
+			"Duplicate card",
+		],
+		[
+			"missing posts",
+			{ ...h, actions: [act(1, "fold")] },
+			"actions.0",
+			"Missing forced posts",
+		],
+	])("rejects %s", (_, bad, path, reason) => {
+		expect(validate(bad)).toEqual([{ path, reason }]);
 	});
 });

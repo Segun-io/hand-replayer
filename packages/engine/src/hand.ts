@@ -12,7 +12,7 @@ export type Action =
 			seat: number;
 			street: Street;
 			type: "post";
-			kind: "ante" | "sb" | "bb" | "straddle";
+			kind: "ante" | "sb" | "bb" | "straddle" | "dead" | "extraBb";
 			amount: number;
 	  }
 	| {
@@ -170,7 +170,14 @@ export function validateSchema(value: unknown): HandError[] {
 			"seats",
 			"Total stacks exceed safe integer range",
 		);
-	check(seats.has(h.buttonSeat as number), "buttonSeat", "Unknown button seat");
+	check(
+		amount(h.buttonSeat) &&
+			h.buttonSeat >= 1 &&
+			amount(h.tableSize) &&
+			h.buttonSeat <= h.tableSize,
+		"buttonSeat",
+		"Invalid button seat",
+	);
 	check(
 		h.heroSeat === undefined || seats.has(h.heroSeat as number),
 		"heroSeat",
@@ -242,7 +249,9 @@ export function validateSchema(value: unknown): HandError[] {
 				);
 			if (a.type === "post")
 				check(
-					["ante", "sb", "bb", "straddle"].includes(a.kind as string),
+					["ante", "sb", "bb", "straddle", "dead", "extraBb"].includes(
+						a.kind as string,
+					),
 					`${p}.kind`,
 					"Invalid post",
 				);

@@ -19,6 +19,7 @@ export interface Pot {
 }
 export interface State {
 	players: PlayerState[];
+	/** Includes live street bets; do not add bet amounts again. */
 	pots: Pot[];
 	street: Street;
 	board: Card[];
@@ -40,7 +41,7 @@ function clockwise(seats: number[], after: number): number[] {
 		.filter((n) => n > after)
 		.concat([...seats].sort((a, b) => a - b).filter((n) => n <= after));
 }
-function pots(players: PlayerState[]): Pot[] {
+function pots(players: PlayerState[], open: boolean): Pot[] {
 	const levels = [
 		...new Set(players.map((p) => p.contributed).filter((n) => n > 0)),
 	].sort((a, b) => a - b);
@@ -48,7 +49,11 @@ function pots(players: PlayerState[]): Pot[] {
 	const result: Pot[] = [];
 	for (const level of levels) {
 		const contributors = players.filter((p) => p.contributed >= level);
-		const eligible = contributors.filter((p) => !p.folded).map((p) => p.seat);
+		const eligible = players
+			.filter(
+				(p) => !p.folded && (p.contributed >= level || (open && !p.allIn)),
+			)
+			.map((p) => p.seat);
 		const amount = (level - previous) * contributors.length;
 		const last = result.at(-1);
 		if (last && last.eligible.join() === eligible.join()) last.amount += amount;
@@ -70,7 +75,7 @@ export function legalActions(s: State): LegalAction[] {
 					max: Math.min(owed, p.stack),
 				},
 			]
-		: [{ type: "check" }];
+		: [{ type: "check" }, { type: "fold" }];
 	const max = p.bet + p.stack;
 	const reopened =
 		s.actedAt[p.seat] === undefined ||
@@ -100,31 +105,31 @@ function run(record: HandRecord): State[] {
 		folded: false,
 		allIn: false,
 	}));
-	const order = clockwise(
+	// The first recorded BB is the positional blind; subsequent BB posts or explicit extraBb posts are
+	// extra live cash-game posts. Dead portions are separate "dead" actions.
+	const firstAction = record.actions.findIndex((a) => a.type !== "post");
+	const posts = record.actions
+		.slice(0, firstAction < 0 ? record.actions.length : firstAction)
+		.filter((a) => a.type === "post");
+	const bbPost = posts.find((a) => a.kind === "bb");
+	const straddlePost = posts.find((a) => a.kind === "straddle");
+	// A blind can be absent when a preceding ante consumed the entire stack.
+	const seats = clockwise(
 		players.map((p) => p.seat),
 		record.buttonSeat,
 	);
-	const sb = players.length === 2 ? record.buttonSeat : order[0];
-	const bb = clockwise(order, sb)[0];
-	const straddle = clockwise(order, bb)[0];
-	const posts: {
-		seat: number;
-		kind: "ante" | "sb" | "bb" | "straddle";
-		amount: number;
-	}[] = [];
-	if (record.ante > 0) {
-		if (record.anteType === "each")
-			for (const seat of order)
-				posts.push({ seat, kind: "ante", amount: record.ante });
-		if (record.anteType === "bb")
-			posts.push({ seat: bb, kind: "ante", amount: record.ante });
-	}
-	posts.push(
-		{ seat: sb, kind: "sb", amount: record.sb },
-		{ seat: bb, kind: "bb", amount: record.bb },
+	const sbSeat =
+		posts.find((a) => a.kind === "sb")?.seat ??
+		(players.length === 2 ? record.buttonSeat : seats[0]);
+	const inferredBb = clockwise(seats, sbSeat)[0];
+	const exhaustedBb = posts.some(
+		(a) =>
+			a.kind === "ante" &&
+			a.seat === inferredBb &&
+			a.amount === record.seats.find((p) => p.seat === inferredBb)?.stack,
 	);
-	if (record.straddle)
-		posts.push({ seat: straddle, kind: "straddle", amount: record.straddle });
+	const bb = bbPost?.seat ?? (exhaustedBb ? inferredBb : undefined);
+	const seenPosts = new Set<string>();
 	const s: State = {
 		players,
 		pots: [],
@@ -140,7 +145,8 @@ function run(record: HandRecord): State[] {
 	};
 	const states: State[] = [];
 	let postIndex = 0;
-	let bigBlindAnte = 0;
+	let deadMoney = 0;
+	let postsComplete = false;
 	const active = () => players.filter((p) => !p.folded && !p.allIn);
 	const refund = () => {
 		const sorted = [...players].sort((a, b) => b.bet - a.bet);
@@ -171,12 +177,12 @@ function run(record: HandRecord): State[] {
 		if (s.toAct === null) refund();
 	};
 	const snapshot = () => {
-		s.pots = pots(players);
-		if (bigBlindAnte > 0) {
+		s.pots = pots(players, !postsComplete || s.toAct !== null);
+		if (deadMoney > 0) {
 			const eligible = players.filter((p) => !p.folded).map((p) => p.seat);
 			if (s.pots[0]?.eligible.join() === eligible.join())
-				s.pots[0].amount += bigBlindAnte;
-			else s.pots.unshift({ amount: bigBlindAnte, eligible });
+				s.pots[0].amount += deadMoney;
+			else s.pots.unshift({ amount: deadMoney, eligible });
 		}
 		states.push(structuredClone(s));
 	};
@@ -190,7 +196,7 @@ function run(record: HandRecord): State[] {
 		throw new RuleError({ path: `actions.${i}`, reason });
 	};
 	const advance = (street: Street, i: number) => {
-		if (s.toAct !== null || postIndex < posts.length)
+		if (s.toAct !== null || !postsComplete)
 			fail(i, "Betting round is incomplete");
 		if (players.filter((p) => !p.folded).length < 2)
 			fail(i, "Hand already ended");
@@ -225,41 +231,90 @@ function run(record: HandRecord): State[] {
 				reason: "Unknown seat",
 			});
 		if (a.type === "post") {
-			const expected = posts[postIndex];
-			if (!expected || s.street !== "preflop") fail(i, "Unexpected post");
-			// Antes can be posted in any seat order.
-			const idx = posts.findIndex(
-				(post, j) =>
-					j >= postIndex && post.kind === a.kind && post.seat === a.seat,
-			);
-			if (idx < 0 || expected.kind !== a.kind) fail(i, "Incorrect forced post");
-			const post = posts[idx];
-			if (a.amount !== Math.min(post.amount, p.stack))
+			if (postsComplete || s.street !== "preflop") fail(i, "Unexpected post");
+			const key = `${a.seat}:${a.kind}`;
+			if (seenPosts.has(key)) fail(i, "Duplicate forced post");
+			seenPosts.add(key);
+			const nominal =
+				a.kind === "ante"
+					? record.ante
+					: a.kind === "sb"
+						? record.sb
+						: a.kind === "straddle"
+							? (record.straddle ?? 0)
+							: a.kind === "dead"
+								? a.amount
+								: record.bb;
+			if (
+				a.kind === "ante" &&
+				(record.anteType === "none" ||
+					(record.anteType === "bb" && a.seat !== bb))
+			)
+				fail(i, "Incorrect forced post");
+			if (a.kind === "straddle" && a !== straddlePost)
+				fail(i, "Incorrect forced post");
+			if (
+				a.kind === "sb" &&
+				posts.some((other) => other !== a && other.kind === "sb")
+			)
+				fail(i, "Incorrect forced post");
+			// A short BB may have either the ante or blind prioritized by the
+			// source. Validate the combined debit rather than the textual order.
+			const shared =
+				record.anteType === "bb" &&
+				a.seat === bb &&
+				(a.kind === "ante" || a.kind === "bb");
+			if (
+				a.amount > Math.min(nominal, p.stack) ||
+				(!shared && a.amount !== Math.min(nominal, p.stack))
+			)
 				fail(i, "Incorrect forced post amount");
-			[posts[idx], posts[postIndex]] = [posts[postIndex], posts[idx]];
-			pay(p, a.amount, a.kind !== "ante");
-			if (a.kind === "ante" && record.anteType === "bb") {
-				p.contributed -= a.amount;
-				bigBlindAnte += a.amount;
-			}
-			postIndex++;
-			while (
-				postIndex < posts.length &&
-				players.some((p) => p.seat === posts[postIndex].seat && p.stack === 0)
+			pay(p, a.amount, a.kind !== "ante" && a.kind !== "dead");
+			if (
+				a.kind === "dead" ||
+				(a.kind === "ante" && record.anteType === "bb")
 			) {
-				const skipped = posts[postIndex++];
-				if (skipped.kind !== "ante")
-					s.currentBet = Math.max(s.currentBet, skipped.amount);
-				if (skipped.kind === "straddle") s.minRaise = skipped.amount;
+				p.contributed -= a.amount;
+				deadMoney += a.amount;
 			}
-			if (a.kind !== "ante") s.currentBet = Math.max(s.currentBet, post.amount);
-			if (a.kind === "straddle") s.minRaise = post.amount;
-			if (postIndex === posts.length) {
-				s.pending = active().map((p) => p.seat);
-				choose(record.straddle ? straddle : bb);
+			if (a.kind === "bb" || a.kind === "extraBb" || a.kind === "straddle")
+				s.currentBet = Math.max(s.currentBet, nominal);
+			if (a.kind === "straddle") s.minRaise = nominal;
+			postIndex++;
+			if (postIndex === posts.length && bb !== undefined) {
+				const requiredAntes =
+					record.ante > 0
+						? record.anteType === "each"
+							? players
+							: record.anteType === "bb"
+								? players.filter((p) => p.seat === bb)
+								: []
+						: [];
+				postsComplete =
+					requiredAntes.every(
+						(p) =>
+							seenPosts.has(`${p.seat}:ante`) ||
+							(record.anteType === "bb" && p.allIn),
+					) &&
+					(!record.straddle || !!straddlePost);
+				if (record.anteType === "bb") {
+					const starting = record.seats.find((p) => p.seat === bb)?.stack ?? 0;
+					const paid = posts
+						.filter(
+							(p) => p.seat === bb && (p.kind === "ante" || p.kind === "bb"),
+						)
+						.reduce((n, p) => n + p.amount, 0);
+					if (paid !== Math.min(starting, record.bb + record.ante))
+						fail(i, "Incorrect forced post amount");
+				}
+				if (postsComplete) {
+					s.currentBet = Math.max(s.currentBet, record.bb);
+					s.pending = active().map((p) => p.seat);
+					choose(straddlePost?.seat ?? bb);
+				}
 			}
 		} else {
-			if (postIndex !== posts.length) fail(i, "Missing forced posts");
+			if (!postsComplete) fail(i, "Missing forced posts");
 			if (a.seat !== s.toAct) fail(i, "Acting out of turn");
 			const legal = legalActions(s).find((l) => l.type === a.type);
 			if (!legal) fail(i, "Illegal action");
