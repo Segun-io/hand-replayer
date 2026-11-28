@@ -49,6 +49,7 @@ import {
 	TopBar,
 } from "./ui";
 import { SPEEDS, type Speed, usePlayback } from "./use-playback";
+import { ExportVideoButton } from "./video/export-dialog";
 
 const STREETS: Street[] = ["preflop", "flop", "turn", "river"];
 
@@ -189,6 +190,7 @@ export function ReplayView(props: {
 					onAnonymize={setAnonymize}
 					speed={speed}
 					onSpeed={setSpeed}
+					exportable={!props.embed}
 				/>
 			) : (
 				<main className="flex flex-col gap-6 p-4 sm:p-6">
@@ -215,6 +217,8 @@ function Replay(props: {
 	onAnonymize: (anonymize: boolean) => void;
 	speed: Speed;
 	onSpeed: (speed: Speed) => void;
+	/** Offers the video export; the embed doesn't. */
+	exportable: boolean;
 }) {
 	const { timeline, units, anonymize, speed, onUnits } = props;
 	const { record, frames } = timeline;
@@ -425,6 +429,15 @@ function Replay(props: {
 								checked={anonymize}
 								onChange={props.onAnonymize}
 							/>
+							{props.exportable && (
+								<ExportVideoButton
+									timeline={timeline}
+									units={units}
+									anonymize={anonymize}
+									speed={speed}
+									theme={theme}
+								/>
+							)}
 						</div>
 					</div>
 				</div>

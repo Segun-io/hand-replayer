@@ -148,6 +148,22 @@ Every control: **focus** is a 2px accent outline, 2px off the control; **disable
 - **Card**: a small card face, rank and suit side by side in the suit's colour, 700.
 - **Shortcut hint** (desktop only): `←` `→` step, `Space` play, `B` big blinds, as key caps in the label level.
 
+## Video export
+
+Added for issue #15. The code is in `apps/web/src/replayer/video`, on its own.
+
+- **Export video** (outline button) ends the row of switches under the table, in the replay of a pasted hand and on `/h/<id>`. The embed has none. Hand-history export (issue #14) goes beside it.
+- **Dialog**: the share dialog's look. A title ("Export video"), one sentence (the video is made in this browser and nothing is sent anywhere), then:
+  - **Shape**: three tiles joined by hairlines, like the street tabs, each with an outline of its shape: 16:9 Landscape, 9:16 Portrait (the default, for phones), 1:1 Square. The chosen one is raised with a 3px accent bar. Below 640px the tiles show the ratio alone. Every shape is 1080 pixels on its short side, at 30 fps.
+  - **Speed** (native select) and four switches, which start as the replay has them: BB, Hide names, Notes (on; disabled when the hand has none) and Stats and equity (on).
+  - A label-level line with the size, frame rate and length at that speed, `1080 × 1920 · 30 FPS · 0:23`.
+  - **How this browser makes it**: a muted sentence when WebCodecs encodes H.264 ("Encoded as H.264 MP4 with WebCodecs, faster than real time."); otherwise an accent bar saying it is recorded in real time, how long that takes, that it is WebM where the browser can't record MP4, and to keep the tab in front; or, when it can do neither, that this browser can't make video, with the button disabled.
+  - A run-twice hand gets an accent bar saying the video shows the first board only and says so along its bottom edge (issue #39).
+  - The primary button: "Export MP4", or "Record MP4" / "Record WebM" when recording in real time.
+- **Working**: the reading progress's line and bar, `ENCODING · FRAME 312 OF 690` (or `WORKING OUT EQUITY · 1 OF 3` first, or `RECORDING · 0:04 OF 0:23`), the sentence on how it is made, and "Cancel" (ghost). Cancel stops the work, drops what was made and returns to the options with "Export cancelled. No file was made." Closing the dialog cancels too.
+- **Done**: "The video is ready", the file name in strong (`hand-<number>-9x16.mp4`, or `hand-9x16.mp4` while names are hidden), its length and size in muted text, then "Make another" (ghost) and "Download" (primary). Nothing downloads until Download is pressed.
+- **The video** is the table as the replay draws it, in the page's theme, at the chosen speed: the names as the switch has them, the notes in the table's note band, and with Stats and equity on, the panel's stats (pot, effective, SPR, to call, pot odds, bet size) in the strip above the table and equity on the plates. With notes off, the band is left out and the table takes its room.
+
 ## Access
 
 - Every number the table shows is also in the page: pot and stats in a definition list, stacks and equity in a table.

@@ -8,6 +8,9 @@ export default defineConfig({
 	resolve: {
 		tsconfigPaths: true,
 	},
+	// The video export loads Mediabunny only when it starts. Bundled up front
+	// in development, so its first use doesn't make Vite reload the page.
+	optimizeDeps: { include: ["mediabunny"] },
 	plugins: [
 		cloudflare({ viteEnvironment: { name: "ssr" } }),
 		tailwindcss(),
