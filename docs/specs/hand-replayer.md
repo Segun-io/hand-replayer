@@ -88,7 +88,7 @@ No-Limit Hold'em players (MTT and cash) who want to show a hand to a coach, a st
   - Shows progress and can be cancelled. No server, no cap.
 
   Check: a Playwright test in Chromium exports a fixture hand. Mediabunny reads the output back to check its duration, size and frame count.
-- **Deployed.** The web app runs on Cloudflare Workers and the backend on a Convex production deployment, deployed from CI on every merge to `main`. Check: the CI deploy job passes, and a smoke test against the live URL imports a fixture and opens its share link.
+- **Deployed.** The backend deploys to Convex from CI on every push to `main`; the owner deploys the web app to Cloudflare Workers manually. Check: the Convex deploy job passes, and after the owner's deploy a smoke test against the live URL imports a fixture and opens its share link.
 
 ## Later
 
