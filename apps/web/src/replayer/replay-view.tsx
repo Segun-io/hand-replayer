@@ -77,15 +77,25 @@ export function ReplayView(props: {
 	/** How many problems the pasted text had besides the hands it gave. */
 	problems: number;
 	onReview: () => void;
-	onNew: () => void;
+	/** The buttons on the right of the top bar. */
+	actions: ReactNode;
+	/** For another site's iframe: the replay alone, with no top bar. */
+	embed?: boolean;
+	/** The wordmark links to the home page. */
+	home?: boolean;
+	/**
+	 * Whether names start hidden; a saved hand opens with them hidden. Hiding
+	 * names also hides the hand and tournament numbers.
+	 */
+	hideNames?: boolean;
 }) {
 	const { hands, index } = props;
 	const record = hands[index];
 	const [units, setUnits] = useState<Units>("chips");
-	const [anonymize, setAnonymize] = useState(false);
+	const [anonymize, setAnonymize] = useState(props.hideNames ?? false);
 	const [speed, setSpeed] = useState<Speed>(1);
 	const handId = useId();
-	const { title, detail } = handTitle(record);
+	const { title, detail } = handTitle(record, anonymize);
 
 	// Study mode: every hand the record knows is face up from the deal, which
 	// is what lets equity be shown on every street.
@@ -100,7 +110,7 @@ export function ReplayView(props: {
 	const hand = (
 		<section
 			aria-label="Hand"
-			className={`flex flex-col gap-2 ${props.problems > 0 || hands.length > 1 || record.secondBoard ? "" : "lg:hidden"}`}
+			className={`flex flex-col gap-2 ${props.embed || props.problems > 0 || hands.length > 1 || record.secondBoard ? "" : "lg:hidden"}`}
 		>
 			{props.problems > 0 && (
 				<div className="flex items-center justify-between gap-2 border-l-4 border-destructive bg-card pl-3 text-[15px] leading-[1.4]">
@@ -114,8 +124,8 @@ export function ReplayView(props: {
 					</Button>
 				</div>
 			)}
-			{/* From 1024px the title is in the top bar instead. */}
-			<div className="lg:hidden">
+			{/* From 1024px the title is in the top bar instead, if there is one. */}
+			<div className={props.embed ? "" : "lg:hidden"}>
 				<h1 className="text-[15px] leading-[1.4] font-bold">{title}</h1>
 				<p className="text-[15px] leading-[1.4] text-muted-foreground">
 					{detail}
@@ -145,7 +155,7 @@ export function ReplayView(props: {
 							// The list never changes, and a paste can hold a hand twice.
 							// biome-ignore lint/suspicious/noArrayIndexKey: see above.
 							<option key={i} value={i}>
-								{handOption(h, i)}
+								{handOption(h, i, anonymize)}
 							</option>
 						))}
 					</select>
@@ -156,15 +166,17 @@ export function ReplayView(props: {
 
 	return (
 		<div className="flex min-h-dvh flex-col lg:h-dvh">
-			<TopBar>
-				<div className="hidden min-w-0 flex-1 items-baseline gap-3 text-[15px] leading-[1.4] lg:flex">
-					<h1 className="shrink-0 font-bold">{title}</h1>
-					<p className="truncate text-muted-foreground">{detail}</p>
-				</div>
-				<Button variant="outline" size="touch" onClick={props.onNew}>
-					New hand
-				</Button>
-			</TopBar>
+			{!props.embed && (
+				<TopBar home={props.home}>
+					<div className="hidden min-w-0 flex-1 items-baseline gap-3 text-[15px] leading-[1.4] lg:flex">
+						<h1 className="shrink-0 font-bold">{title}</h1>
+						<p className="truncate text-muted-foreground">{detail}</p>
+					</div>
+					<div className="flex shrink-0 items-center gap-2">
+						{props.actions}
+					</div>
+				</TopBar>
+			)}
 			{built.timeline ? (
 				<Replay
 					// A new hand starts from its deal, with its own equity.

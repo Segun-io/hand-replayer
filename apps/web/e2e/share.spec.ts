@@ -1,0 +1,419 @@
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import {
+	formatAmount,
+	type HandRecord,
+	parsePokerStars,
+	replay,
+} from "@hand-replayer/engine";
+import { buildTimeline } from "@hand-replayer/table";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
+
+// These tests save hands in the local Convex backend that Playwright starts.
+
+const read = (path: string) =>
+	readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
+const mttText = read("docs/research/samples/pokerstars_mtt.txt");
+const mtt: HandRecord = parsePokerStars(mttText).hands[0];
+const hero = mtt.seats.find((s) => s.seat === mtt.heroSeat);
+if (!hero) throw new Error("The fixture has a hero");
+
+const handNumber = mtt.source?.originalHandId ?? "";
+const tournamentNumber = mtt.tournament?.id ?? "";
+
+/**
+ * Puts the page's Convex connection through Playwright, so a test can read
+ * and change what passes. Returns the connections so far.
+ */
+async function routeConvex(
+	page: Page,
+	options: {
+		/** Answers a message from the page instead of the server, if it returns one. */
+		answer?: (message: Record<string, unknown>) => unknown;
+		/** Changes a message from the server before the page gets it. */
+		change?: (message: Record<string, unknown>) => void;
+	} = {},
+) {
+	const sockets: { page: WebSocketRoute; received: number }[] = [];
+	await page.routeWebSocket(/127\.0\.0\.1:3210/, (ws) => {
+		const socket = { page: ws, received: 0 };
+		sockets.push(socket);
+		const server = ws.connectToServer();
+		ws.onMessage((text) => {
+			const answer = options.answer?.(JSON.parse(String(text)));
+			if (answer) ws.send(JSON.stringify(answer));
+			else server.send(text);
+		});
+		server.onMessage((text) => {
+			const message = JSON.parse(String(text));
+			if (message.type === "Transition") socket.received++;
+			options.change?.(message);
+			ws.send(JSON.stringify(message));
+		});
+	});
+	return sockets;
+}
+
+const table = (page: Page) => page.locator('canvas[data-ready="true"]');
+const stat = (page: Page, id: string) => page.locator(`[data-stat="${id}"]`);
+const cell = (page: Page, seat: number, column: string) =>
+	page.locator(`tr[data-seat="${seat}"] [data-col="${column}"]`);
+
+/** Pastes the hand, saves it, and returns its link from the share dialog. */
+async function saveHand(page: Page) {
+	await page.goto("/");
+	const box = page.getByLabel("Hand history");
+	await expect(box).toHaveAttribute("data-ready", "true");
+	await box.fill(mttText);
+	await page.getByRole("button", { name: "Replay hand" }).click();
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await page.getByRole("button", { name: "Save & share" }).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toBeVisible();
+	const link = await dialog.getByRole("textbox", { name: "Link" }).inputValue();
+	expect(link).toMatch(/\/h\/[0-9A-Za-z]{16}$/);
+	const publicId = link.slice(-16);
+	await expect(dialog.getByRole("textbox", { name: "Embed code" })).toHaveValue(
+		`<iframe src="${new URL(`/embed/${publicId}`, link).href}" width="960" height="600" style="border:0;max-width:100%" title="Poker hand replay" loading="lazy"></iframe>`,
+	);
+	await dialog.getByRole("button", { name: "Close" }).click();
+	// Saved once: the button now shares the same link.
+	await expect(page.getByRole("button", { name: "Share" })).toBeVisible();
+	return { link, publicId, path: new URL(link).pathname };
+}
+
+/** Steps the replay on screen to the river and checks it against the engine. */
+async function checkRiver(page: Page) {
+	const timeline = buildTimeline(mtt, { showCards: "known" });
+	const river = timeline.frames.find(
+		(f) => f.kind === "street" && f.street === "river",
+	);
+	if (!river) throw new Error("The hand has no river");
+	const state = replay(mtt)[river.state];
+	await page.getByRole("slider", { name: "Step" }).fill(String(river.step));
+	await expect(table(page)).toHaveAttribute("data-step", String(river.step));
+	await expect(page.getByRole("status")).toHaveText(
+		`River · Step ${river.step + 1} of ${timeline.frames.length}`,
+	);
+	const pot = state.pots.reduce((sum, p) => sum + p.amount, 0);
+	await expect(stat(page, "pot")).toHaveText(formatAmount(pot, mtt));
+	for (const player of state.players)
+		await expect(cell(page, player.seat, "stack")).toHaveText(
+			formatAmount(player.stack, mtt),
+		);
+}
+
+test("a saved hand opens in another browser with the same replay, names hidden, and no Delete", async ({
+	page,
+	browser,
+}) => {
+	const { link, path } = await saveHand(page);
+	expect(
+		await page.evaluate(() => localStorage.getItem("hand-replayer.editTokens")),
+	).toContain(link.slice(-16));
+
+	const other = await browser.newContext();
+	try {
+		const viewer = await other.newPage();
+		const response = await viewer.goto(path);
+		// Nobody may frame the page that has Delete on it.
+		expect(response?.headers()["content-security-policy"]).toBe(
+			"frame-ancestors 'none'",
+		);
+		await expect(table(viewer)).toHaveAttribute("data-step", "0");
+		// With names hidden, so are the numbers that would identify the hand.
+		await expect(
+			viewer.getByRole("heading", { name: "Tournament hand" }),
+		).toBeVisible();
+		await expect(viewer.locator("body")).not.toContainText(handNumber);
+		await expect(viewer.locator("body")).not.toContainText(tournamentNumber);
+		await checkRiver(viewer);
+
+		// Names start hidden, and the switch shows them.
+		const names = viewer.getByRole("switch", { name: "Hide names" });
+		await expect(names).toBeChecked();
+		await expect(cell(viewer, hero.seat, "name")).toHaveText("Hero");
+		await names.click();
+		await expect(cell(viewer, hero.seat, "name")).toHaveText(hero.name);
+		await expect(
+			viewer.getByRole("heading", { name: `Tournament #${tournamentNumber}` }),
+		).toBeVisible();
+		await expect(viewer.locator("body")).toContainText(`Hand #${handNumber}`);
+
+		await expect(viewer.getByRole("button", { name: "Share" })).toBeVisible();
+		await expect(viewer.getByRole("button", { name: "Delete" })).toHaveCount(0);
+	} finally {
+		await other.close();
+	}
+});
+
+test("Delete in the browser that saved the hand makes its link say not found", async ({
+	page,
+	browser,
+}) => {
+	const { path, publicId } = await saveHand(page);
+	const other = await browser.newContext();
+	try {
+		const viewer = await other.newPage();
+		await viewer.goto(path);
+		await expect(table(viewer)).toHaveAttribute("data-step", "0");
+
+		await page.goto(path);
+		await expect(table(page)).toHaveAttribute("data-step", "0");
+		await page.getByRole("button", { name: "Delete" }).click();
+		const confirm = page.getByRole("dialog", { name: "Delete this hand?" });
+		// Cancel keeps it.
+		await confirm.getByRole("button", { name: "Cancel" }).click();
+		await expect(confirm).toBeHidden();
+		await expect(table(page)).toBeVisible();
+
+		await page.getByRole("button", { name: "Delete" }).click();
+		await confirm.getByRole("button", { name: "Delete hand" }).click();
+		await expect(
+			page.getByRole("heading", { name: "Hand not found" }),
+		).toBeVisible();
+		expect(
+			await page.evaluate(() =>
+				localStorage.getItem("hand-replayer.editTokens"),
+			),
+		).not.toContain(publicId);
+
+		// A browser that had it open sees it go, and so does a new visit.
+		await expect(
+			viewer.getByRole("heading", { name: "Hand not found" }),
+		).toBeVisible();
+		await viewer.goto(path);
+		await expect(
+			viewer.getByRole("heading", { name: "Hand not found" }),
+		).toBeVisible();
+		await viewer.goto(`/embed/${publicId}`);
+		await expect(
+			viewer.getByRole("heading", { name: "Hand not found" }),
+		).toBeVisible();
+	} finally {
+		await other.close();
+	}
+});
+
+/** Saves a record through the local backend's HTTP API, as any client could. */
+async function saveDirectly(record: unknown) {
+	const response = await fetch("http://127.0.0.1:3210/api/action", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			path: "hands:create",
+			args: { record },
+			format: "json",
+		}),
+	});
+	const body = (await response.json()) as {
+		status: string;
+		value?: { publicId: string };
+	};
+	expect(body.status).toBe("success");
+	return `/h/${body.value?.publicId}`;
+}
+
+const source = mtt.source;
+if (!source) throw new Error("The fixture has a source");
+const { rawText: _raw, ...withoutText } = source;
+
+test("a hand saved as a version 1 record opens as version 2 and replays", async ({
+	page,
+}) => {
+	// What version 1 kept: no table name, header time or fingerprint.
+	const { tableName: _t, deductions: _d, ...rest } = mtt;
+	const { headerTime: _h, fingerprint: _f, ...v1Source } = source;
+	const path = await saveDirectly({
+		...rest,
+		version: 1,
+		schemaVersion: 1,
+		source: v1Source,
+	});
+	await page.goto(path);
+	await expect(
+		page.getByRole("heading", { name: "Tournament hand" }),
+	).toBeVisible();
+	await checkRiver(page);
+});
+
+test("a hand saved without its original text replays", async ({ page }) => {
+	const path = await saveDirectly({ ...mtt, source: withoutText });
+	await page.goto(path);
+	await expect(
+		page.getByRole("heading", { name: "Tournament hand" }),
+	).toBeVisible();
+	await checkRiver(page);
+	await page.getByRole("switch", { name: "Hide names" }).click();
+	await expect(cell(page, hero.seat, "name")).toHaveText(hero.name);
+});
+
+test("a link that was never saved says not found", async ({ page }) => {
+	await page.goto("/h/0123456789abcdef");
+	await expect(
+		page.getByRole("heading", { name: "Hand not found" }),
+	).toBeVisible();
+	await page.getByRole("link", { name: "Replay a hand" }).click();
+	await expect(page.getByLabel("Hand history")).toBeVisible();
+});
+
+test("/embed/:id renders the replayer alone, and any site may frame it", async ({
+	page,
+}) => {
+	const { publicId } = await saveHand(page);
+	const response = await page.goto(`/embed/${publicId}`);
+	expect(response?.headers()["content-security-policy"]).toBe(
+		"frame-ancestors *",
+	);
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await expect(
+		page.getByRole("heading", { name: "Tournament hand" }),
+	).toBeVisible();
+	await expect(page.locator("body")).not.toContainText(handNumber);
+	await checkRiver(page);
+	// No site chrome, and nothing that changes the hand.
+	await expect(page.getByRole("banner")).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Share" })).toHaveCount(0);
+
+	// In another site's iframe, too: a page from another origin frames the
+	// embed, and can't frame the hand's own page, which has Delete on it.
+	const embed = new URL(`/embed/${publicId}`, page.url()).href;
+	const own = new URL(`/h/${publicId}`, page.url()).href;
+	const site = createServer((_, response) => {
+		response.setHeader("content-type", "text/html");
+		response.end(
+			`<iframe id="embed" src="${embed}" width="960" height="600"></iframe><iframe id="own" src="${own}" width="960" height="600"></iframe>`,
+		);
+	});
+	await new Promise<void>((done) => site.listen(0, "127.0.0.1", done));
+	try {
+		const { port } = site.address() as AddressInfo;
+		await page.goto(`http://127.0.0.1:${port}/`);
+		await expect(
+			page.frameLocator("#embed").locator('canvas[data-ready="true"]'),
+		).toHaveAttribute("data-step", "0");
+		// The browser refused the hand's own page: nothing of it is drawn.
+		await expect(
+			page.frameLocator("#own").getByRole("link", { name: "Hand Replayer" }),
+		).toHaveCount(0);
+		expect(page.frames().map((f) => f.url())).toContain(
+			"chrome-error://chromewebdata/",
+		);
+	} finally {
+		site.close();
+	}
+});
+
+test("the share dialog says what anyone with the link gets", async ({
+	page,
+}) => {
+	await saveHand(page);
+	await page.getByRole("button", { name: "Share" }).click();
+	await expect(page.getByRole("dialog")).toContainText(
+		"every player's screen name, which seat is the hero, and the original hand history",
+	);
+});
+
+// The backend's two refusals, as `hands.ts` words them.
+const paused = [
+	{
+		code: "busy",
+		message:
+			"Saving is paused because many hands were saved this hour. It starts again within the hour.",
+	},
+	{
+		code: "full",
+		message:
+			"Saving is paused because the space for saved hands is full. Hands already saved, and their links, still work.",
+	},
+];
+
+for (const refusal of paused)
+	test(`when saving is paused (${refusal.code}), the page says so and the replay goes on`, async ({
+		page,
+	}) => {
+		await routeConvex(page, {
+			answer: (message) =>
+				message.type === "Action" && message.udfPath === "hands:create"
+					? {
+							type: "ActionResponse",
+							requestId: message.requestId,
+							success: false,
+							result: refusal.message,
+							logLines: [],
+							errorData: refusal,
+						}
+					: undefined,
+		});
+		await page.goto("/");
+		const box = page.getByLabel("Hand history");
+		await expect(box).toHaveAttribute("data-ready", "true");
+		await box.fill(mttText);
+		await page.getByRole("button", { name: "Replay hand" }).click();
+		await expect(table(page)).toHaveAttribute("data-step", "0");
+		await page.getByRole("button", { name: "Save & share" }).click();
+		const dialog = page.getByRole("dialog", { name: "The hand wasn't saved" });
+		await expect(dialog.getByRole("alert")).toHaveText(refusal.message);
+		await page.keyboard.press("Escape");
+		await expect(dialog).toBeHidden();
+		await page.getByRole("button", { name: "Step forward" }).click();
+		await expect(table(page)).toHaveAttribute("data-step", "1");
+		await expect(
+			page.getByRole("button", { name: "Save & share" }),
+		).toBeEnabled();
+	});
+
+test("a reconnect keeps the replay where it was", async ({ page, browser }) => {
+	const { path } = await saveHand(page);
+	const other = await browser.newContext();
+	try {
+		const viewer = await other.newPage();
+		const sockets = await routeConvex(viewer);
+		await viewer.goto(path);
+		await expect(table(viewer)).toHaveAttribute("data-step", "0");
+		await viewer.getByRole("button", { name: "Step forward" }).click();
+		await viewer.getByRole("button", { name: "Step forward" }).click();
+		await expect(table(viewer)).toHaveAttribute("data-step", "2");
+		await viewer.getByRole("switch", { name: "Hide names" }).click();
+		await expect(cell(viewer, hero.seat, "name")).toHaveText(hero.name);
+
+		// The server drops the connection; the page connects again and is sent
+		// the same hand.
+		await sockets[0].page.close({ code: 1011, reason: "test" });
+		await expect.poll(() => sockets[1]?.received ?? 0).toBeGreaterThan(0);
+		await expect(table(viewer)).toHaveAttribute("data-step", "2");
+		await expect(cell(viewer, hero.seat, "name")).toHaveText(hero.name);
+	} finally {
+		await other.close();
+	}
+});
+
+test("a hand saved by a newer version asks for a reload", async ({
+	page,
+	browser,
+}) => {
+	const { path } = await saveHand(page);
+	const other = await browser.newContext();
+	try {
+		const viewer = await other.newPage();
+		// As if the backend were a version ahead of this build of the page.
+		const bump = (value: unknown) => {
+			if (typeof value !== "object" || value === null) return;
+			if ("schemaVersion" in value && "version" in value)
+				(value as { version: number }).version = 3;
+			for (const child of Object.values(value)) bump(child);
+		};
+		await routeConvex(viewer, { change: bump });
+		await viewer.goto(path);
+		await expect(
+			viewer.getByRole("heading", { name: "Reload to see this hand" }),
+		).toBeVisible();
+		await expect(viewer.getByRole("main")).toContainText(
+			"This hand was saved with a newer version of the replayer. Reload the page to see it.",
+		);
+	} finally {
+		await other.close();
+	}
+});

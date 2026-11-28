@@ -156,16 +156,24 @@ export function logRows(
 export const cardText = (card: Card) =>
 	`${card[0] === "T" ? "10" : card[0]}${SUIT_SIGNS[card[1] as Suit]}`;
 
-/** A title and a line of detail for a hand, from what the record knows. */
-export function handTitle(record: HandRecord) {
+/**
+ * A title and a line of detail for a hand, from what the record knows. With
+ * names hidden, the numbers that would identify the hand or the tournament
+ * are left out too, so it can't be looked up by them.
+ */
+export function handTitle(record: HandRecord, anonymize = false) {
 	const money = (n: number) => formatAmount(n, record);
 	const blinds = `${money(record.sb)}/${money(record.bb)}`;
 	const { tournament } = record;
 	return {
-		title: tournament ? `Tournament #${tournament.id}` : `${blinds} cash game`,
+		title: tournament
+			? anonymize
+				? "Tournament hand"
+				: `Tournament #${tournament.id}`
+			: `${blinds} cash game`,
 		detail: [
 			record.source?.site,
-			record.source && `Hand #${record.source.originalHandId}`,
+			record.source && !anonymize && `Hand #${record.source.originalHandId}`,
 			tournament && tournament.level > 0 && `Level ${tournament.level}`,
 			tournament && `Blinds ${blinds}`,
 			record.ante > 0 && `Ante ${money(record.ante)}`,
@@ -177,11 +185,15 @@ export function handTitle(record: HandRecord) {
 }
 
 /** The line for a hand in the list of pasted hands. */
-export function handOption(record: HandRecord, index: number) {
+export function handOption(
+	record: HandRecord,
+	index: number,
+	anonymize = false,
+) {
 	const hero = record.seats.find((s) => s.seat === record.heroSeat)?.cards;
 	return [
 		`${index + 1}`,
-		record.source ? `#${record.source.originalHandId}` : null,
+		record.source && !anonymize ? `#${record.source.originalHandId}` : null,
 		hero ? hero.map(cardText).join(" ") : null,
 	]
 		.filter(Boolean)

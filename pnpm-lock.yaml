@@ -96,6 +96,12 @@ importers:
 
   packages/backend:
     dependencies:
+      '@hand-replayer/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@hand-replayer/table':
+        specifier: workspace:*
+        version: link:../table
       convex:
         specifier: ^1.33.1
         version: 1.51.0(react@19.3.1)
