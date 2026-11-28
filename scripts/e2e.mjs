@@ -10,6 +10,11 @@
 // - When the run ends, the checkout is left as a dev backend expects it: the
 //   backend's data is erased again and packages/backend/.env.local is put
 //   back as it was, so `sh scripts/start-local-convex.sh` starts as usual.
+// - Two runs that start together would both start the Convex CLI's dashboard
+//   on the same port, and the CLI then waits forever without pushing. So a run
+//   holds a lock, shared by every run on this machine, from starting
+//   `convex dev` until its dashboard is up (START_LOCK_PORT). The web server
+//   and the tests don't wait for it.
 // - Each server, and the tests, run in a process group of their own, led by
 //   this script run as `--lead`. Only that leader signals the group, and only
 //   while it is alive, so the group is still this run's. A leader stops its
@@ -34,8 +39,14 @@ const ENV_FILE = join(ROOT, "packages/backend/.env.local");
 const TIMEOUT = 120_000;
 const NO_BACKEND = Boolean(process.env.E2E_NO_BACKEND);
 const POSIX = process.platform !== "win32";
-// The leader of the backend's group gets .env.local as it was before the run.
+// The leader of the backend's group gets .env.local as it was before the run:
+// "b" and its bytes in base64, or "" when there was no file.
 const SAVED = "E2E_SAVED_ENV_LOCAL";
+// The start lock is this port, listened on by the run whose Convex CLI is
+// starting. The system frees it when that process ends, however it ends. It
+// is below the ports the system hands out for port 0 (freePort) and below
+// 6790, where the CLI's dashboard ports start.
+const START_LOCK_PORT = 6780;
 
 function fail(message) {
 	console.error(`\n${message}`);
@@ -66,6 +77,12 @@ function backendOfThisCheckout() {
 		.split("\n")
 		.find((line) => line.includes(join(BACKEND_STATE, "default")));
 	return line ? line.trim().split(" ")[0] : null;
+}
+
+/** .env.local as it was, from the SAVED variable: its bytes, or null. */
+function savedEnvFile() {
+	const value = process.env[SAVED] ?? "";
+	return value === "" ? null : Buffer.from(value.slice(1), "base64");
 }
 
 /** Erases the backend's data and puts .env.local back, if no backend uses them. */
@@ -100,7 +117,7 @@ function othersInGroup() {
  */
 function lead(backend, command, args) {
 	for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
-	const saved = backend ? JSON.parse(process.env[SAVED] ?? "null") : undefined;
+	const saved = backend ? savedEnvFile() : undefined;
 	const env = { ...process.env };
 	delete env[SAVED];
 	const child = spawn(command, args, {
@@ -175,7 +192,7 @@ async function tidyAfter(group) {
 		if (Date.now() > deadline) return;
 		await sleep(100);
 	}
-	tidy(JSON.parse(process.env[SAVED] ?? "null"));
+	tidy(savedEnvFile());
 }
 
 // --- The run ------------------------------------------------------------
@@ -255,7 +272,7 @@ async function main() {
 			);
 			return;
 		}
-		if (existsSync(ENV_FILE)) saved = readFileSync(ENV_FILE, "utf8");
+		if (existsSync(ENV_FILE)) saved = readFileSync(ENV_FILE);
 		rmSync(BACKEND_STATE, { recursive: true, force: true });
 	}
 
@@ -269,31 +286,36 @@ async function main() {
 
 	const groups = [];
 	const servers = [];
-	if (!NO_BACKEND) {
-		servers.push(
-			startGroup(
-				"Convex",
-				"sh",
-				[
-					join(ROOT, "scripts/start-local-convex.sh"),
-					"--local-cloud-port",
-					String(cloudPort),
-					"--local-site-port",
-					String(sitePort),
-				],
-				{ cwd: ROOT, env: { ...env, [SAVED]: JSON.stringify(saved) }, backend: true },
-			),
-		);
-	}
-	servers.push(
-		startGroup(
-			"Web server",
-			"pnpm",
-			["dev", "--host", "127.0.0.1", "--port", String(webPort), "--strictPort"],
-			{ cwd: WEB, env: { ...env, VITE_CONVEX_URL: convexUrl } },
-		),
+	const web = startGroup(
+		"Web server",
+		"pnpm",
+		["dev", "--host", "127.0.0.1", "--port", String(webPort), "--strictPort"],
+		{ cwd: WEB, env: { ...env, VITE_CONVEX_URL: convexUrl } },
 	);
-	groups.push(...servers);
+	servers.push(web);
+	groups.push(web);
+	const startConvex = () => {
+		const convex = startGroup(
+			"Convex",
+			"sh",
+			[
+				join(ROOT, "scripts/start-local-convex.sh"),
+				"--local-cloud-port",
+				String(cloudPort),
+				"--local-site-port",
+				String(sitePort),
+			],
+			{
+				cwd: ROOT,
+				// "b" keeps an empty file apart from no file.
+				env: { ...env, [SAVED]: saved === null ? "" : `b${saved.toString("base64")}` },
+				backend: true,
+			},
+		);
+		servers.unshift(convex);
+		groups.push(convex);
+		return convex;
+	};
 	let tests;
 	let stopping = false;
 	// Closing a leader's pipe tells it to stop its group; it exits once that's done.
@@ -318,22 +340,36 @@ async function main() {
 		});
 	}
 
-	try {
-		await Promise.all(
-			servers.map((server) =>
-				server.name === "Convex"
-					? waitFor(
-							server,
-							() => servesFunctions(convexUrl),
-							`The local Convex backend at ${convexUrl} doesn't serve hands:get after ${TIMEOUT / 1000} s. This checkout's functions were not pushed; its output above says why.`,
-						)
-					: waitFor(
-							server,
-							() => answers(webUrl),
-							`The web server at ${webUrl} didn't answer after ${TIMEOUT / 1000} s.`,
-						),
-			),
+	const backendReady = async () => {
+		const lock = await takeStartLock();
+		let convex;
+		try {
+			if (stopping) return;
+			convex = startConvex();
+			await waitFor(
+				convex,
+				() => dashboardIsUp(convexUrl),
+				`The Convex CLI didn't start its dashboard after ${TIMEOUT / 1000} s, so it hasn't begun to push this checkout's functions. Its output above says why.`,
+			);
+		} finally {
+			lock.close();
+		}
+		if (!convex) return;
+		await waitFor(
+			convex,
+			() => servesFunctions(convexUrl),
+			`The local Convex backend at ${convexUrl} doesn't serve hands:get after ${TIMEOUT / 1000} s. This checkout's functions were not pushed; its output above says why.`,
 		);
+	};
+	try {
+		await Promise.all([
+			waitFor(
+				web,
+				() => answers(webUrl),
+				`The web server at ${webUrl} didn't answer after ${TIMEOUT / 1000} s.`,
+			),
+			...(NO_BACKEND ? [] : [backendReady()]),
+		]);
 	} catch (error) {
 		for (const server of servers) printOutput(server);
 		await stop(fail(error.message));
@@ -354,6 +390,60 @@ async function main() {
 	if (code !== 0) for (const server of servers) printOutput(server);
 	const died = servers.find((server) => server.exited);
 	await stop(died && code === 0 ? fail(`${died.name} exited during the tests.`) : code);
+}
+
+/**
+ * Takes the start lock: listens on START_LOCK_PORT once no other run does.
+ * Close the returned server to let the lock go.
+ */
+async function takeStartLock() {
+	const deadline = Date.now() + TIMEOUT;
+	for (;;) {
+		const server = createServer();
+		const error = await new Promise((done) => {
+			server.once("error", done);
+			server.listen(START_LOCK_PORT, "127.0.0.1", () => done(null));
+		});
+		if (error === null) return server.unref();
+		if (error.code !== "EADDRINUSE") {
+			throw new Error(`Couldn't listen on 127.0.0.1:${START_LOCK_PORT}, the lock runs take while a Convex backend starts (${error.code}).`);
+		}
+		if (Date.now() > deadline) {
+			throw new Error(
+				`127.0.0.1:${START_LOCK_PORT}, the lock runs take while a Convex backend starts, was held for ${TIMEOUT / 1000} s. Each run holds it for a few seconds; \`lsof -nP -iTCP:${START_LOCK_PORT} -sTCP:LISTEN\` shows what holds it.`,
+			);
+		}
+		await sleep(200);
+	}
+}
+
+/**
+ * True once the Convex CLI's dashboard for this run's backend answers, which
+ * the CLI starts just before its first push. Throws if the dashboard's port
+ * answers for another backend: the CLI (1.51, `handleDashboard`) picks the
+ * first free port from 6790 and, if another process takes that port first,
+ * waits for it forever and never pushes.
+ */
+async function dashboardIsUp(url) {
+	if (await servesFunctions(url)) return true;
+	let port;
+	try {
+		const file = join(BACKEND_STATE, "default/dashboard.json");
+		({ port } = JSON.parse(readFileSync(file, "utf8")));
+	} catch {
+		return false; // not written yet
+	}
+	let deployment;
+	try {
+		const response = await fetch(`http://127.0.0.1:${port}/api/current_deployment`);
+		deployment = await response.json().catch(() => ({}));
+	} catch {
+		return false; // not listening yet
+	}
+	if (deployment.url === url) return true;
+	throw new Error(
+		`The Convex CLI chose port ${port} for its dashboard, but another process answers there${deployment.url ? ` (the dashboard of the backend at ${deployment.url})` : ""}. The CLI then waits forever without pushing. A Convex backend started outside a test run at the same moment, such as \`sh scripts/start-local-convex.sh\`, does this; run the tests again.`,
+	);
 }
 
 async function answers(url) {

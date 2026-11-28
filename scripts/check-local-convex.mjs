@@ -58,7 +58,8 @@ function readEnvFile(path) {
 		refuse(`can't read ${path} to check it doesn't select a cloud deployment (${error.code}).`);
 	}
 	const values = [];
-	for (const line of text.split(/\r?\n/)) {
+	// Line ends as the CLI's dotenv (16.6) reads them: CR, CRLF and LF.
+	for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
 		const match = /^\s*(?:export\s+)?([\w.-]+)\s*[=:]\s*(.*)$/.exec(line);
 		if (!match) continue;
 		let value = match[2].trim();

@@ -11,6 +11,7 @@ if (!baseURL) {
 
 export default defineConfig({
 	testDir: "./e2e",
+	globalSetup: "./e2e/warm-up.ts",
 	fullyParallel: true,
 	use: { ...devices["Desktop Chrome"], baseURL },
 });
