@@ -688,9 +688,12 @@ test("a note longer than the editor allows is kept whole, and can only get short
 	// Another program saves a hand with a 5,000-character note.
 	const posts = mtt.actions.findIndex((a) => a.type !== "post");
 	const record = { ...mtt, notes: { [posts]: "n".repeat(5000) } };
-	const response = await request.post(`${process.env.E2E_CONVEX_URL}/api/action`, {
-		data: { path: "hands:create", args: { record }, format: "json" },
-	});
+	const response = await request.post(
+		`${process.env.E2E_CONVEX_URL}/api/action`,
+		{
+			data: { path: "hands:create", args: { record }, format: "json" },
+		},
+	);
 	const { value } = (await response.json()) as {
 		value: { publicId: string; editToken: string };
 	};
