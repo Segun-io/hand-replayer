@@ -5,45 +5,44 @@
 //   backend, so two checkouts can run at once without sharing servers.
 // - The local backend starts from no data, so it serves only the functions
 //   this checkout pushes. It refuses to start if a Convex backend from this
-//   checkout is already running (its data would be erased under it).
-// - The servers run in their own process groups. They are stopped when the
-//   run ends, when it is interrupted, and, through a watchdog process, when
-//   this script is killed outright.
+//   checkout is already running (its data would be erased under it), or if
+//   `ps` can't be run to find out.
+// - When the run ends, the checkout is left as a dev backend expects it: the
+//   backend's data is erased again and packages/backend/.env.local is put
+//   back as it was, so `sh scripts/start-local-convex.sh` starts as usual.
+// - Each server, and the tests, run in a process group of their own, led by
+//   this script run as `--lead`. Only that leader signals the group, and only
+//   while it is alive, so the group is still this run's. A leader stops its
+//   group when its command ends or when the pipe from this script closes,
+//   which happens however this script ends, even by SIGKILL.
 //
 // E2E_NO_BACKEND=1 runs without the Convex backend (the table screenshots
 // need none). The tests read the servers' URLs from E2E_WEB_URL and
 // E2E_CONVEX_URL.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const SELF = fileURLToPath(import.meta.url);
+const ROOT = dirname(dirname(SELF));
 const WEB = join(ROOT, "apps/web");
 const BACKEND_STATE = join(ROOT, "packages/backend/.convex/local");
+const ENV_FILE = join(ROOT, "packages/backend/.env.local");
 const TIMEOUT = 120_000;
 const NO_BACKEND = Boolean(process.env.E2E_NO_BACKEND);
-
-// The watchdog: this script writes the pid of each process group it starts
-// to the watchdog's stdin. The pipe closes when this script ends, however it
-// ends, even by SIGKILL, and the watchdog then stops every group.
-if (process.argv[2] === "--watchdog") {
-	const groups = [];
-	process.stdin.setEncoding("utf8");
-	process.stdin.on("data", (text) => {
-		for (const line of text.split("\n")) if (line) groups.push(Number(line));
-	});
-	process.stdin.on("close", () => stopGroups(groups).then(() => process.exit(0)));
-} else {
-	await main();
-}
+const POSIX = process.platform !== "win32";
+// The leader of the backend's group gets .env.local as it was before the run.
+const SAVED = "E2E_SAVED_ENV_LOCAL";
 
 function fail(message) {
 	console.error(`\n${message}`);
 	return 1;
 }
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 async function freePort() {
 	return new Promise((resolve, reject) => {
@@ -56,59 +55,160 @@ async function freePort() {
 	});
 }
 
-/** Sends a signal to each process group, ignoring groups already gone. */
-function signalGroups(groups, signal) {
-	let any = false;
-	for (const group of groups) {
-		try {
-			process.kill(-group, signal);
-			any = true;
-		} catch {}
-	}
-	return any;
-}
-
-/** Stops the groups: SIGTERM, then SIGKILL for whatever is left after 5 s. */
-async function stopGroups(groups) {
-	if (process.platform === "win32") return;
-	if (!signalGroups(groups, "SIGTERM")) return;
-	const deadline = Date.now() + 5_000;
-	while (Date.now() < deadline) {
-		if (!signalGroups(groups, 0)) return;
-		await new Promise((done) => setTimeout(done, 100));
-	}
-	signalGroups(groups, "SIGKILL");
-}
-
-/** A Convex backend already running on this checkout's data, if any. */
+/**
+ * A Convex backend running on this checkout's data: its pid, null if there is
+ * none, or undefined if `ps` couldn't be run to find out.
+ */
 function backendOfThisCheckout() {
 	const ps = spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" });
 	if (ps.status !== 0) return undefined;
 	const line = ps.stdout
 		.split("\n")
 		.find((line) => line.includes(join(BACKEND_STATE, "default")));
-	return line?.trim().split(" ")[0];
+	return line ? line.trim().split(" ")[0] : null;
 }
 
-/** Starts a server in its own process group, keeping what it prints. */
-function startServer(guard, name, command, args, options) {
+/** Erases the backend's data and puts .env.local back, if no backend uses them. */
+function tidy(saved) {
+	if (backendOfThisCheckout() !== null) return;
+	rmSync(BACKEND_STATE, { recursive: true, force: true });
+	if (saved === null) rmSync(ENV_FILE, { force: true });
+	else writeFileSync(ENV_FILE, saved);
+}
+
+// --- The leader of one process group -------------------------------------
+
+/** True while a process other than this one and `ps` is in this group. */
+function othersInGroup() {
+	const ps = spawnSync("ps", ["-axo", "pid=,pgid=,stat="], { encoding: "utf8" });
+	if (ps.status !== 0) return true;
+	return ps.stdout.split("\n").some((line) => {
+		const [pid, group, stat = ""] = line.trim().split(/\s+/);
+		return (
+			Number(group) === process.pid &&
+			Number(pid) !== process.pid &&
+			Number(pid) !== ps.pid &&
+			!stat.startsWith("Z")
+		);
+	});
+}
+
+/**
+ * Runs `command` in this process's group, which this process leads (it was
+ * started detached). Every signal it sends to the group is sent while it is
+ * alive and in it, so the group can only be this run's.
+ */
+function lead(backend, command, args) {
+	for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
+	const saved = backend ? JSON.parse(process.env[SAVED] ?? "null") : undefined;
+	const env = { ...process.env };
+	delete env[SAVED];
 	const child = spawn(command, args, {
-		...options,
-		detached: process.platform !== "win32",
-		stdio: ["ignore", "pipe", "pipe"],
+		env,
+		stdio: ["ignore", "inherit", "inherit"],
+		shell: !POSIX,
 	});
-	guard(child);
-	const server = { name, child, output: [], exited: undefined };
-	const keep = (chunk) => {
-		server.output.push(chunk.toString());
-		if (server.output.length > 500) server.output.shift();
+	let code;
+	let ending;
+	const end = () => {
+		ending ??= stopGroup(child, backend).then(() => {
+			if (backend) tidy(saved);
+			process.exit(code ?? 1);
+		});
 	};
-	child.stdout.on("data", keep);
-	child.stderr.on("data", keep);
-	child.on("exit", (code, signal) => {
-		server.exited = signal ?? `code ${code}`;
+	child.on("error", () => {
+		code = 1;
+		end();
 	});
-	return server;
+	child.on("exit", (status, signal) => {
+		code = signal ? 1 : (status ?? 1);
+		end();
+	});
+	// Passed on to the command, so Playwright can stop by itself. The SIGTERM
+	// this leader sends its own group while ending is ignored here.
+	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+		process.on(signal, () => {
+			if (!ending) child.kill(signal);
+		});
+	}
+	process.stdin.on("end", end);
+	process.stdin.on("error", end);
+	process.stdin.resume();
+}
+
+/** SIGTERM to the group, then SIGKILL if anything is left after 5 s. */
+async function stopGroup(child, backend) {
+	if (!POSIX) {
+		child.kill();
+		return;
+	}
+	process.kill(-process.pid, "SIGTERM");
+	const deadline = Date.now() + 5_000;
+	while (othersInGroup()) {
+		if (Date.now() > deadline) {
+			// SIGKILL ends this leader too, so the tidying is left to a process
+			// outside the group, which waits for the group to be gone.
+			if (backend) {
+				spawn(process.execPath, [SELF, "--tidy", String(process.pid)], {
+					detached: true,
+					stdio: "ignore",
+				}).unref();
+			}
+			process.kill(-process.pid, "SIGKILL");
+		}
+		await sleep(100);
+	}
+}
+
+/** Tidies once the group is gone; does nothing if it isn't gone in 15 s. */
+async function tidyAfter(group) {
+	const deadline = Date.now() + 15_000;
+	const exists = () => {
+		try {
+			process.kill(-group, 0); // sends no signal; only asks if it exists
+			return true;
+		} catch (error) {
+			return error.code === "EPERM";
+		}
+	};
+	while (exists()) {
+		if (Date.now() > deadline) return;
+		await sleep(100);
+	}
+	tidy(JSON.parse(process.env[SAVED] ?? "null"));
+}
+
+// --- The run ------------------------------------------------------------
+
+/** Starts a command in a process group of its own, under a leader. */
+function startGroup(name, command, args, { cwd, env, backend = false, inherit = false }) {
+	const child = spawn(
+		process.execPath,
+		[SELF, "--lead", backend ? "backend" : "-", command, ...args],
+		{
+			cwd,
+			env,
+			detached: POSIX,
+			stdio: ["pipe", inherit ? "inherit" : "pipe", inherit ? "inherit" : "pipe"],
+		},
+	);
+	child.stdin.on("error", () => {});
+	const group = { name, child, output: [], exited: undefined };
+	group.done = new Promise((done) =>
+		child.on("exit", (code, signal) => {
+			group.exited = signal ?? `code ${code}`;
+			done(signal ? 1 : (code ?? 1));
+		}),
+	);
+	if (!inherit) {
+		const keep = (chunk) => {
+			group.output.push(chunk.toString());
+			if (group.output.length > 500) group.output.shift();
+		};
+		child.stdout.on("data", keep);
+		child.stderr.on("data", keep);
+	}
+	return group;
 }
 
 function printOutput(server) {
@@ -123,13 +223,20 @@ async function waitFor(server, ready, timeoutMessage) {
 		if (server.exited)
 			throw new Error(`${server.name} exited (${server.exited}).`);
 		if (Date.now() > deadline) throw new Error(timeoutMessage);
-		await new Promise((done) => setTimeout(done, 250));
+		await sleep(250);
 	}
 }
 
 async function main() {
+	let saved = null;
 	if (!NO_BACKEND) {
 		const running = backendOfThisCheckout();
+		if (running === undefined) {
+			process.exitCode = fail(
+				"Couldn't run `ps` to check that no Convex backend from this checkout is running. The tests erase that backend's data, so they didn't start.",
+			);
+			return;
+		}
 		if (running) {
 			process.exitCode = fail(
 				`A Convex backend from this checkout is running (pid ${running}). The tests start the local backend from no data, so stop it first.`,
@@ -148,6 +255,7 @@ async function main() {
 			);
 			return;
 		}
+		if (existsSync(ENV_FILE)) saved = readFileSync(ENV_FILE, "utf8");
 		rmSync(BACKEND_STATE, { recursive: true, force: true });
 	}
 
@@ -159,23 +267,11 @@ async function main() {
 	const convexUrl = `http://127.0.0.1:${cloudPort}`;
 	const env = { ...process.env, E2E_WEB_URL: webUrl, E2E_CONVEX_URL: convexUrl };
 
-	const watchdog = spawn(
-		process.execPath,
-		[fileURLToPath(import.meta.url), "--watchdog"],
-		{ detached: true, stdio: ["pipe", "ignore", "ignore"] },
-	);
-	watchdog.unref();
 	const groups = [];
-	const guard = (child) => {
-		groups.push(child.pid);
-		watchdog.stdin.write(`${child.pid}\n`);
-	};
-
 	const servers = [];
 	if (!NO_BACKEND) {
 		servers.push(
-			startServer(
-				guard,
+			startGroup(
 				"Convex",
 				"sh",
 				[
@@ -185,29 +281,27 @@ async function main() {
 					"--local-site-port",
 					String(sitePort),
 				],
-				{ cwd: ROOT, env },
+				{ cwd: ROOT, env: { ...env, [SAVED]: JSON.stringify(saved) }, backend: true },
 			),
 		);
 	}
 	servers.push(
-		startServer(
-			guard,
+		startGroup(
 			"Web server",
 			"pnpm",
 			["dev", "--host", "127.0.0.1", "--port", String(webPort), "--strictPort"],
-			{
-				cwd: WEB,
-				env: { ...env, VITE_CONVEX_URL: convexUrl },
-				shell: process.platform === "win32",
-			},
+			{ cwd: WEB, env: { ...env, VITE_CONVEX_URL: convexUrl } },
 		),
 	);
+	groups.push(...servers);
 	let tests;
 	let stopping = false;
+	// Closing a leader's pipe tells it to stop its group; it exits once that's done.
 	const stop = async (code) => {
 		if (stopping) return;
 		stopping = true;
-		await stopGroups(groups);
+		for (const group of groups) group.child.stdin.end();
+		await Promise.all(groups.map((group) => group.done));
 		process.exit(code);
 	};
 	for (const [signal, code] of [
@@ -217,8 +311,9 @@ async function main() {
 	]) {
 		process.on(signal, () => {
 			// The tests run in their own group, so pass the signal on and let
-			// Playwright stop; stop() then ends whatever is left.
-			if (tests) signalGroups([tests.pid], signal);
+			// Playwright stop; stop() then ends whatever is left. kill() does
+			// nothing once the leader has exited.
+			tests?.child.kill(signal);
 			stop(code);
 		});
 	}
@@ -245,20 +340,17 @@ async function main() {
 		return;
 	}
 
+	if (stopping) return;
 	console.log(
 		`Testing this checkout on ${webUrl}${NO_BACKEND ? "" : `, Convex on ${convexUrl}`}.`,
 	);
-	tests = spawn("pnpm", ["exec", "playwright", "test", ...process.argv.slice(2)], {
+	tests = startGroup("Tests", "pnpm", ["exec", "playwright", "test", ...process.argv.slice(2)], {
 		cwd: WEB,
 		env,
-		detached: process.platform !== "win32",
-		stdio: "inherit",
-		shell: process.platform === "win32",
+		inherit: true,
 	});
-	guard(tests);
-	const code = await new Promise((done) =>
-		tests.on("exit", (status, signal) => done(signal ? 1 : (status ?? 1))),
-	);
+	groups.push(tests);
+	const code = await tests.done;
 	if (code !== 0) for (const server of servers) printOutput(server);
 	const died = servers.find((server) => server.exited);
 	await stop(died && code === 0 ? fail(`${died.name} exited during the tests.`) : code);
@@ -290,4 +382,12 @@ async function servesFunctions(url) {
 	} catch {
 		return false;
 	}
+}
+
+if (process.argv[2] === "--lead") {
+	lead(process.argv[3] === "backend", process.argv[4], process.argv.slice(5));
+} else if (process.argv[2] === "--tidy") {
+	await tidyAfter(Number(process.argv[3]));
+} else {
+	await main();
 }
