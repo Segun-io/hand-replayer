@@ -4,46 +4,95 @@
 @source "../../../../apps/**/*.{ts,tsx}";
 @source "../../**/*.{ts,tsx}";
 
-@custom-variant dark (&:is(.dark *));
+/*
+ * Dark styles apply under `.dark`, and under the system's dark setting
+ * unless `.light` forces the light theme.
+ */
+@custom-variant dark {
+	&:is(.dark *) {
+		@slot;
+	}
+	@media (prefers-color-scheme: dark) {
+		&:not(.light *) {
+			@slot;
+		}
+	}
+}
 
-:root {
-	--background: oklch(1 0 0);
-	--foreground: oklch(0.145 0 0);
-	--primary: oklch(0.205 0 0);
-	--primary-foreground: oklch(0.985 0 0);
-	--secondary: oklch(0.97 0 0);
-	--secondary-foreground: oklch(0.205 0 0);
-	--muted: oklch(0.97 0 0);
-	--muted-foreground: oklch(0.556 0 0);
-	--accent: oklch(0.97 0 0);
-	--accent-foreground: oklch(0.205 0 0);
-	--destructive: oklch(0.58 0.22 27);
-	--border: oklch(0.922 0 0);
-	--input: oklch(0.922 0 0);
-	--ring: oklch(0.708 0 0);
+/*
+ * Colours by role. The values are the table's (packages/table/src/theme.ts),
+ * so the page around a table belongs to it; docs/design/replayer.md lists
+ * each text pairing with its contrast ratio. The page follows the system's
+ * light or dark setting; `.light` and `.dark` force one.
+ */
+:root,
+.light {
+	color-scheme: light;
+	--background: #f3f0e8;
+	--foreground: #18201c;
+	/* Surface of panels and fields: the table's plate. */
+	--card: #ffffff;
+	--card-foreground: #18201c;
+	/* The table's accent. */
+	--primary: #b4530a;
+	--primary-foreground: #ffffff;
+	/* Raised surface, for hover, the current row and tags: the table's tag. */
+	--secondary: #e6e2d6;
+	--secondary-foreground: #18201c;
+	--muted: #e6e2d6;
+	--muted-foreground: #56615a;
+	--accent: #e6e2d6;
+	--accent-foreground: #18201c;
+	--destructive: #c8372f;
+	--destructive-foreground: #ffffff;
+	/* A hairline between parts. Too faint to be the only edge of a control. */
+	--border: #d5d0c2;
+	/* The edge of a control, at 3:1 or better on the background and the surface. */
+	--input: #7c857e;
+	--ring: #b4530a;
+	--card-face: #ffffff;
+	--card-edge: #18201c;
 	--radius: 0.625rem;
 }
 
+@utility theme-dark {
+	color-scheme: dark;
+	--background: #0e1311;
+	--foreground: #f4f0e7;
+	--card: #141a17;
+	--card-foreground: #f4f0e7;
+	--primary: #f2b33d;
+	--primary-foreground: #1a1408;
+	--secondary: #2b3731;
+	--secondary-foreground: #f4f0e7;
+	--muted: #2b3731;
+	--muted-foreground: #a7b2a9;
+	--accent: #2b3731;
+	--accent-foreground: #f4f0e7;
+	--destructive: #c8372f;
+	--destructive-foreground: #ffffff;
+	--border: #27332d;
+	--input: #6f8177;
+	--ring: #f2b33d;
+	--card-face: #faf8f2;
+	--card-edge: #0e1311;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not(.light) {
+		@apply theme-dark;
+	}
+}
+
 .dark {
-	--background: oklch(0.145 0 0);
-	--foreground: oklch(0.985 0 0);
-	--primary: oklch(0.87 0 0);
-	--primary-foreground: oklch(0.205 0 0);
-	--secondary: oklch(0.269 0 0);
-	--secondary-foreground: oklch(0.985 0 0);
-	--muted: oklch(0.269 0 0);
-	--muted-foreground: oklch(0.708 0 0);
-	--accent: oklch(0.371 0 0);
-	--accent-foreground: oklch(0.985 0 0);
-	--destructive: oklch(0.704 0.191 22.216);
-	--border: oklch(1 0 0 / 10%);
-	--input: oklch(1 0 0 / 15%);
-	--ring: oklch(0.556 0 0);
+	@apply theme-dark;
 }
 
 @theme inline {
 	--color-background: var(--background);
 	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
 	--color-primary: var(--primary);
 	--color-primary-foreground: var(--primary-foreground);
 	--color-secondary: var(--secondary);
@@ -53,9 +102,17 @@
 	--color-accent: var(--accent);
 	--color-accent-foreground: var(--accent-foreground);
 	--color-destructive: var(--destructive);
+	--color-destructive-foreground: var(--destructive-foreground);
 	--color-border: var(--border);
 	--color-input: var(--input);
 	--color-ring: var(--ring);
+	--color-card-face: var(--card-face);
+	--color-card-edge: var(--card-edge);
+	/* The four-colour deck, the same in both themes. */
+	--color-suit-s: #15191a;
+	--color-suit-h: #c92a37;
+	--color-suit-d: #1f5fc4;
+	--color-suit-c: #177a3e;
 	--radius-sm: calc(var(--radius) - 4px);
 	--radius-md: calc(var(--radius) - 2px);
 	--radius-lg: var(--radius);
