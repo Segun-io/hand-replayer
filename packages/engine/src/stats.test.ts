@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Action, HandRecord, Street } from "./hand";
 import { replay } from "./rules";
-import { antesPerOrbit, formatAmount, stats } from "./stats";
+import { antesPerOrbit, formatAmount, formatRatio, stats } from "./stats";
 
 const post = (
 	seat: number,
@@ -105,10 +105,8 @@ const multiway: HandRecord = {
 	board: { flop: ["Qs", "Jh", "4d"], turn: "3c", river: "8s" },
 };
 
-const at = (record: HandRecord, step: number) => {
-	const states = replay(record);
-	return stats(states[step], record, states);
-};
+const at = (record: HandRecord, step: number) =>
+	stats(replay(record), step, record);
 
 describe("stats: cash hand", () => {
 	it("button opening, facing only the big blind", () => {
@@ -128,11 +126,12 @@ describe("stats: cash hand", () => {
 	it("small blind facing the open raise", () => {
 		const s = at(cash, 3);
 		// Pot 150 + raise 250 = 400. SB has 50 in, owes 200.
-		// Pot odds 200 ÷ 600 = 33.33%. Raise added 250 to a 150 pot = 166.67%.
+		// Pot odds 200 ÷ 600 = 33.33%. The button called 100 (pot 250) and
+		// raised 150 more: 150 ÷ 250 = 60%.
 		expect(s.pot.total).toBe(400);
 		expect(s.facing?.toCall).toBe(200);
 		expect(s.facing?.potOdds).toBeCloseTo(100 / 3, 10);
-		expect(s.facing?.betPct).toBeCloseTo((250 / 150) * 100, 10);
+		expect(s.facing?.betPct).toBeCloseTo(60, 10);
 		// SB depth 8,000 vs max(10,000, 12,000) → 8,000.
 		expect(s.effectiveStack).toBe(8000);
 	});
@@ -179,8 +178,9 @@ describe("stats: MTT hand with a BB ante", () => {
 		expect(s.facing?.toCall).toBe(200);
 		expect(s.facing?.potOdds).toBeCloseTo((200 / 700) * 100, 10);
 		expect(s.facing?.betPct).toBeNull();
-		// BB has 6,000 − 400 = 5,600 behind: 28 BB, M 5,600 ÷ 500 = 11.2.
-		expect(s.stacks[2]).toEqual({ seat: 3, chips: 5600, bb: 28, m: 11.2 });
+		// BB has 6,000 − 400 = 5,600 behind: 28 BB. M stays at the
+		// start-of-hand 6,000 ÷ 500 = 12.
+		expect(s.stacks[2]).toEqual({ seat: 3, chips: 5600, bb: 28, m: 12 });
 		// Preflop SPR: depths 5,000 / 4,000 / 5,800 / 3,000 → 5,000 ÷ 500 = 10.
 		expect(s.spr).toBe(10);
 		// UTG 3,000 vs deepest opponent → 3,000.
@@ -190,11 +190,12 @@ describe("stats: MTT hand with a BB ante", () => {
 	it("big blind facing the all-in", () => {
 		const s = at(mtt, 6);
 		// Pot 500 + 3,000 = 3,500. BB has 200 in, owes 2,800.
-		// Pot odds 2,800 ÷ 6,300 = 44.44%. The shove added 3,000 to 500 = 600%.
+		// Pot odds 2,800 ÷ 6,300 = 44.44%. UTG called 200 (pot 700) and
+		// raised 2,800 more: 2,800 ÷ 700 = 400%.
 		expect(s.pot.total).toBe(3500);
 		expect(s.facing?.toCall).toBe(2800);
 		expect(s.facing?.potOdds).toBeCloseTo((2800 / 6300) * 100, 10);
-		expect(s.facing?.betPct).toBeCloseTo(600, 10);
+		expect(s.facing?.betPct).toBeCloseTo(400, 10);
 		// BB depth 5,800 vs UTG 3,000 (SB and button folded) → 3,000.
 		expect(s.effectiveStack).toBe(3000);
 		expect(s.effectiveStacks).toEqual([{ seats: [3, 4], amount: 3000 }]);
@@ -206,8 +207,10 @@ describe("stats: MTT hand with a BB ante", () => {
 		expect(s.pot).toEqual({ total: 6300, main: 6300, side: [] });
 		// River SPR: UTG has 0 behind, so 0 ÷ 6,300 = 0.
 		expect(s.spr).toBe(0);
-		// BB has 2,800 behind: 14 BB, M 5.6.
-		expect(s.stacks[2]).toEqual({ seat: 3, chips: 2800, bb: 14, m: 5.6 });
+		// BB has 2,800 behind: 14 BB. M is still the start-of-hand 12, and
+		// UTG, now all in, still shows 3,000 ÷ 500 = 6.
+		expect(s.stacks[2]).toEqual({ seat: 3, chips: 2800, bb: 14, m: 12 });
+		expect(s.stacks[3].m).toBe(6);
 	});
 });
 
@@ -246,10 +249,11 @@ describe("stats: multiway hand with a side pot", () => {
 		// Main: 30 × 4 + 270 × 2 (SB, BB) = 660, everyone still eligible.
 		// Side: BB's extra 700 above the SB's 300, which the SB can't win.
 		expect(s.pot).toEqual({ total: 1360, main: 660, side: [700] });
-		// Pot odds 970 ÷ (1,360 + 970) = 41.63%. Raise added 970 to 390 = 248.72%.
+		// Pot odds 970 ÷ (1,360 + 970) = 41.63%; UTG covers nobody's extra.
+		// The BB called 270 (pot 660) and raised 700 more: 700 ÷ 660 = 106.06%.
 		expect(s.facing?.toCall).toBe(970);
 		expect(s.facing?.potOdds).toBeCloseTo((970 / 2330) * 100, 10);
-		expect(s.facing?.betPct).toBeCloseTo((970 / 390) * 100, 10);
+		expect(s.facing?.betPct).toBeCloseTo((700 / 660) * 100, 10);
 		// UTG depth 970 vs BB 0 behind + 970 in front → 970.
 		expect(s.effectiveStack).toBe(970);
 		// Flop SPR is unchanged within the street.
@@ -266,12 +270,187 @@ describe("stats: multiway hand with a side pot", () => {
 		expect(s.effectiveStack).toBeNull();
 	});
 
-	it("accepts a state from a separate replay", () => {
-		const state = replay(multiway)[9];
-		expect(stats(state, multiway).pot.side).toEqual([700]);
-		expect(() => stats({ ...state, street: "river" }, multiway)).toThrow(
-			"State is not a step of this hand",
+	it("rejects a step outside the hand", () => {
+		expect(() => at(multiway, 14)).toThrow("No step 14 in this hand");
+	});
+});
+
+/** Chips game builder for the short scenarios below. Seat 1 is the button. */
+const hand = (
+	blinds: [number, number],
+	stacks: number[],
+	actions: Action[],
+	board: HandRecord["board"] = {},
+): HandRecord => ({
+	...base,
+	tableSize: stacks.length,
+	sb: blinds[0],
+	bb: blinds[1],
+	currency: "chips",
+	seats: seats(stacks),
+	buttonSeat: 1,
+	actions,
+	board,
+});
+const flopCards: HandRecord["board"] = { flop: ["2c", "7d", "9h"] };
+/** Stats at the last step before the final action (a fold that ends the hand). */
+const beforeLast = (r: HandRecord) => {
+	const states = replay(r);
+	return stats(states, states.length - 2, r);
+};
+
+describe("stats: pot odds when the caller is covered", () => {
+	it("heads-up, a big stack shoves on a short big blind", () => {
+		// Button (SB) 10,000 shoves over a 2,000 big blind. The big blind can
+		// win 2,000 from the button plus their own 200: 1,800 ÷ 4,000 = 45%.
+		const r = hand(
+			[100, 200],
+			[10000, 2000],
+			[
+				post(1, "sb", 100),
+				post(2, "bb", 200),
+				act("preflop", 1, "raise", 10000),
+				act("preflop", 2, "fold"),
+			],
 		);
+		const s = beforeLast(r);
+		expect(s.facing?.toCall).toBe(1800);
+		expect(s.facing?.potOdds).toBeCloseTo(45, 10);
+	});
+
+	it("flop bet larger than the caller's stack", () => {
+		// Heads-up, limped to a 400 pot, the button bets 2,000 into a big
+		// blind with 500 behind. Winnable: 400 + 500 from the bettor = 900.
+		// Call 500: 500 ÷ 1,400 = 35.7% (the bet counted in full gives 17.9%).
+		const r = hand(
+			[100, 200],
+			[10000, 700],
+			[
+				post(1, "sb", 100),
+				post(2, "bb", 200),
+				act("preflop", 1, "call", 100),
+				act("preflop", 2, "check"),
+				act("flop", 2, "check"),
+				act("flop", 1, "bet", 2000),
+				act("flop", 2, "fold"),
+			],
+			flopCards,
+		);
+		const s = beforeLast(r);
+		expect(s.facing?.toCall).toBe(500);
+		expect(s.facing?.potOdds).toBeCloseTo((500 / 1400) * 100, 10);
+	});
+
+	it("multiway: each opponent counts only up to what the caller can match", () => {
+		// 100/200, button 10,000 shoves, SB calls all in for 1,000, BB has
+		// 2,000. BB can win 2,000 from the button, 1,000 from the SB and
+		// their own 200: 3,200. Call 1,800: 1,800 ÷ 5,000 = 36%.
+		const r = hand(
+			[100, 200],
+			[10000, 1000, 2000],
+			[
+				post(2, "sb", 100),
+				post(3, "bb", 200),
+				act("preflop", 1, "raise", 10000),
+				act("preflop", 2, "call", 900),
+				act("preflop", 3, "fold"),
+			],
+			{ ...flopCards, turn: "Js", river: "Kc" },
+		);
+		const s = at(r, 4);
+		expect(s.pot.total).toBe(11200);
+		expect(s.facing?.toCall).toBe(1800);
+		expect(s.facing?.potOdds).toBeCloseTo(36, 10);
+	});
+
+	it("multiway: an opponent who put in less than the caller can match counts in full", () => {
+		// 100/200, button opens to 600, SB re-raises all in to 5,000. The BB
+		// (1,000) can win 1,000 from the SB, the button's 600 and their own
+		// 200: 1,800. Call 800: 800 ÷ 2,600 = 30.8%.
+		const r = hand(
+			[100, 200],
+			[10000, 5000, 1000],
+			[
+				post(2, "sb", 100),
+				post(3, "bb", 200),
+				act("preflop", 1, "raise", 600),
+				act("preflop", 2, "raise", 5000),
+				act("preflop", 3, "fold"),
+				act("preflop", 1, "fold"),
+			],
+		);
+		const s = at(r, 4);
+		expect(s.facing?.toCall).toBe(800);
+		expect(s.facing?.potOdds).toBeCloseTo((800 / 2600) * 100, 10);
+	});
+});
+
+describe("stats: bet size of a raise", () => {
+	// Heads-up 100/200, limped to a 400 pot on the flop. The big blind acts first.
+	const flop = (...actions: Action[]) =>
+		hand(
+			[100, 200],
+			[20000, 20000],
+			[
+				post(1, "sb", 100),
+				post(2, "bb", 200),
+				act("preflop", 1, "call", 100),
+				act("preflop", 2, "check"),
+				...actions,
+				act("flop", actions.length % 2 ? 1 : 2, "fold"),
+			],
+			flopCards,
+		);
+	const last = beforeLast;
+
+	it("a pot-sized bet is 100%", () => {
+		expect(last(flop(act("flop", 2, "bet", 400))).facing?.betPct).toBeCloseTo(
+			100,
+			10,
+		);
+	});
+
+	it("a pot-sized raise is 100%", () => {
+		// Bet 400 into 400, raise to 1,600: call 400 makes 1,200, raise 1,200 more.
+		const r = flop(act("flop", 2, "bet", 400), act("flop", 1, "raise", 1600));
+		expect(last(r).facing?.betPct).toBeCloseTo(100, 10);
+	});
+
+	it("a min-raise is a third of the pot after the call", () => {
+		// Bet 400 into 400, raise to 800: 400 ÷ (800 + 400) = 33.3%.
+		const r = flop(act("flop", 2, "bet", 400), act("flop", 1, "raise", 800));
+		expect(last(r).facing?.betPct).toBeCloseTo(100 / 3, 10);
+	});
+
+	it("a re-raise counts the re-raiser's call", () => {
+		// Bet 200 into 400, raise to 600, re-raise to 1,800. Before the
+		// re-raise the pot is 1,200 and the re-raiser owes 400: 1,200 ÷ 1,600.
+		const r = flop(
+			act("flop", 2, "bet", 200),
+			act("flop", 1, "raise", 600),
+			act("flop", 2, "raise", 1800),
+		);
+		expect(last(r).facing?.betPct).toBeCloseTo(75, 10);
+	});
+});
+
+describe("stats: bet size against a short all-in big blind", () => {
+	it("is null after a fold lowers the bet to the all-in amount", () => {
+		// 50/100, the big blind posts 60 all in, the button folds. The small
+		// blind owes 10 and faces only the forced post.
+		const r = hand(
+			[50, 100],
+			[1000, 1000, 60],
+			[
+				post(2, "sb", 50),
+				post(3, "bb", 60),
+				act("preflop", 1, "fold"),
+				act("preflop", 2, "fold"),
+			],
+		);
+		const s = at(r, 3);
+		expect(s.facing?.toCall).toBe(10);
+		expect(s.facing?.betPct).toBeNull();
 	});
 });
 
@@ -296,5 +475,23 @@ describe("formatAmount", () => {
 		expect(formatAmount(100, { currency: "chips", bb: 300 }, "bb")).toBe(
 			"0.33 BB",
 		);
+	});
+	it("never shows a negative zero", () => {
+		expect(formatAmount(-1, { currency: "chips", bb: 1000 }, "bb")).toBe(
+			"0 BB",
+		);
+		expect(formatAmount(-50, chips, "bb")).toBe("-0.25 BB");
+	});
+});
+
+describe("formatRatio", () => {
+	it("shows percentages and ratios to one decimal", () => {
+		expect(formatRatio(100 / 3, "percent")).toBe("33.3%");
+		expect(formatRatio(60, "percent")).toBe("60%");
+		expect(formatRatio(970 / 120)).toBe("8.1");
+		expect(formatRatio(12)).toBe("12");
+		expect(formatRatio(1234.56)).toBe("1,234.6");
+		expect(formatRatio(-0.01)).toBe("0");
+		expect(formatRatio(null)).toBe("–");
 	});
 });

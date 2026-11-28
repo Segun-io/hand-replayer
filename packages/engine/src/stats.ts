@@ -1,12 +1,15 @@
 import type { HandRecord } from "./hand";
-import { type PlayerState, type Pot, replay, type State } from "./rules";
+import type { PlayerState, Pot, State } from "./rules";
 
 export interface StackStat {
 	seat: number;
 	/** Chips behind, in minor units. */
 	chips: number;
 	bb: number;
-	/** Tournament M-ratio; null in cash games. */
+	/**
+	 * Tournament M-ratio for the stack at the start of the hand, so it is the
+	 * same at every step: stack ÷ (sb + bb + antes per orbit). Null in cash games.
+	 */
 	m: number | null;
 }
 export interface PairStat {
@@ -16,11 +19,17 @@ export interface PairStat {
 export interface FacingStat {
 	/** Chips the actor must put in to call (capped at their stack). */
 	toCall: number;
-	/** Equity needed to call, as a percentage: call ÷ (pot + call) × 100. */
+	/**
+	 * Equity needed to call, as a percentage: call ÷ (pot the caller can win
+	 * + call) × 100. Each opponent counts only up to what the caller will
+	 * have in after calling.
+	 */
 	potOdds: number;
 	/**
-	 * Chips added by the bet or raise being faced, as a percentage of the pot
-	 * before that action. Null when the amount faced is only a forced blind.
+	 * Size of the bet or raise being faced, as a percentage. A bet: bet ÷ pot
+	 * before it. A raise: amount raised above the call ÷ pot after the raiser
+	 * calls, so a pot-sized raise is 100%. Null when the amount faced is only
+	 * a forced blind.
 	 */
 	betPct: number | null;
 }
@@ -59,32 +68,27 @@ function streetStart(state: State, states: State[]): State | undefined {
 		: states.find((s) => s.street === state.street);
 }
 
-function stepIndex(state: State, states: State[]): number {
-	const byRef = states.indexOf(state);
-	if (byRef >= 0) return byRef;
-	const key = JSON.stringify(state);
-	const i = states.findIndex((s) => JSON.stringify(s) === key);
-	if (i < 0) throw new Error("State is not a step of this hand");
-	return i;
-}
-
 /**
- * Figures the replayer shows at one step. `states` defaults to
- * `replay(record)`; pass it to avoid replaying again for every step.
+ * Figures the replayer shows at step `index` of `states`, the array that
+ * `replay(record)` returns. Replay once, then call this for each step.
  */
 export function stats(
-	state: State,
+	states: State[],
+	index: number,
 	record: HandRecord,
-	states: State[] = replay(record),
 ): Stats {
-	const index = stepIndex(state, states);
+	const state = states[index];
+	if (!state) throw new RangeError(`No step ${index} in this hand`);
 	const live = state.players.filter((p) => !p.folded);
 	const orbit = record.sb + record.bb + antesPerOrbit(record);
+	// M is quoted for the stack a player starts the hand with.
+	const startStack = (seat: number) =>
+		states[0].players.find((p) => p.seat === seat)?.stack ?? 0;
 	const stacks = state.players.map((p) => ({
 		seat: p.seat,
 		chips: p.stack,
 		bb: p.stack / record.bb,
-		m: record.tournament ? p.stack / orbit : null,
+		m: record.tournament ? startStack(p.seat) / orbit : null,
 	}));
 
 	const effectiveStacks: PairStat[] = [];
@@ -120,6 +124,15 @@ export function stats(
 	if (actor) {
 		const toCall = Math.min(state.currentBet - actor.bet, actor.stack);
 		if (toCall > 0) {
+			// The caller can win from each opponent at most what the caller
+			// will have in after calling; chips above that are not at stake.
+			const cap = actor.contributed + toCall;
+			const winnable =
+				pot -
+				state.players
+					.filter((p) => p.seat !== actor.seat)
+					.reduce((n, p) => n + Math.max(0, p.contributed - cap), 0);
+
 			// Walk back to the step whose action raised the bet to its current
 			// level. A voluntary action had someone to act before it.
 			let j = index;
@@ -130,16 +143,23 @@ export function stats(
 			)
 				j--;
 			const before = states[j - 1];
-			const voluntary =
-				before !== undefined &&
+			const raiser = before?.players.find((p) => p.seat === before.toAct);
+			let betPct: number | null = null;
+			if (
+				raiser &&
 				before.street === state.street &&
-				before.toAct !== null;
-			const potBefore = before ? total(before.pots) : 0;
-			const added = total(states[j].pots) - potBefore;
+				states[j].currentBet > before.currentBet
+			) {
+				// Amount raised above the call ÷ the pot once the raiser has
+				// called. For a plain bet the call is 0: bet ÷ pot before it.
+				const potCalled = total(before.pots) + before.currentBet - raiser.bet;
+				const raisedBy = states[j].currentBet - before.currentBet;
+				if (potCalled > 0) betPct = (raisedBy / potCalled) * 100;
+			}
 			facing = {
 				toCall,
-				potOdds: (toCall / (pot + toCall)) * 100,
-				betPct: voluntary && potBefore > 0 ? (added / potBefore) * 100 : null,
+				potOdds: (toCall / (winnable + toCall)) * 100,
+				betPct,
 			};
 		}
 	}
@@ -181,7 +201,10 @@ export function formatAmount(
 			minimumFractionDigits: digits[0],
 			maximumFractionDigits: digits[1],
 		});
-	if (unit === "bb") return `${number(amount / record.bb, [0, 2])} BB`;
+	if (unit === "bb") {
+		const text = number(amount / record.bb, [0, 2]);
+		return `${text === "-0" ? "0" : text} BB`;
+	}
 	if (record.currency.toLowerCase() === "chips") return number(amount, [0, 0]);
 	const sign = amount < 0 ? "-" : "";
 	const value = number(Math.abs(amount) / 100, [2, 2]);
@@ -189,4 +212,18 @@ export function formatAmount(
 	return symbol
 		? `${sign}${symbol}${value}`
 		: `${sign}${value} ${record.currency}`;
+}
+
+/**
+ * Formats a ratio from `stats` for display: `"percent"` for `potOdds` and
+ * `betPct` (`33.3%`), `"ratio"` for SPR and M (`8.1`). Rounds to one decimal
+ * and shows `–` for null.
+ */
+export function formatRatio(
+	value: number | null,
+	kind: "percent" | "ratio" = "ratio",
+): string {
+	if (value === null || !Number.isFinite(value)) return "–";
+	const text = value.toLocaleString("en-US", { maximumFractionDigits: 1 });
+	return `${text === "-0" ? "0" : text}${kind === "percent" ? "%" : ""}`;
 }
