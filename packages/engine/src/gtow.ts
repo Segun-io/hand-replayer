@@ -1,0 +1,415 @@
+import { exportGGPoker, parseGGPoker } from "./ggpoker";
+import { namesTitle } from "./ggpoker/format";
+import type { HandRecord } from "./hand";
+import { exportPokerStars, parsePokerStars } from "./pokerstars";
+import { namesBuyIn } from "./pokerstars/format";
+import { replay } from "./rules";
+
+/** The hand-history layouts the exporters write. */
+export type ExportFormat = "pokerstars" | "ggpoker";
+
+/**
+ * Something to know before a hand is exported, in words for the page.
+ *
+ * `basis` says what the warning rests on, and the page shows it as a tag:
+ * - `tested`: the GTO Wizard upload of issue #4 (docs/research/gtow/README.md)
+ *   or the exporters' own code shows it;
+ * - `gtowHelp`: GTO Wizard's help says it, in words the detail quotes from
+ *   the page `source` links to;
+ * - `unconfirmed`: nobody here has checked it. The detail says what it rests
+ *   on instead.
+ */
+export interface ExportWarning {
+	kind: string;
+	title: string;
+	detail: string;
+	basis: "tested" | "gtowHelp" | "unconfirmed";
+	/** The open issue that tracks it, if there is one. */
+	issue?: number;
+	/** The page the detail quotes, if it quotes one. */
+	source?: { href: string; label: string };
+}
+
+/** The site each format is named after, as `source.site` names it. */
+export const SITES: Record<ExportFormat, string> = {
+	pokerstars: "PokerStars",
+	ggpoker: "GGPoker",
+};
+
+/** GTO Wizard's help pages, which the warnings quote. */
+export const GTOW_UPLOAD_HELP =
+	"https://help.gtowizard.com/how-to-upload-your-hand-histories/";
+export const GTOW_ANALYZER_HELP =
+	"https://help.gtowizard.com/how-to-use-the-hand-history-analyzer/";
+
+/** The day the owner uploaded the three files of issue #4 to GTO Wizard. */
+const UPLOADED = "28 November 2026";
+
+/**
+ * Effective stacks, in big blinds, outside which a warning says GTO Wizard
+ * may have no solution. The numbers are this app's rule of thumb, not GTO
+ * Wizard's: its help says stacks can be too deep or too shallow but gives no
+ * depth (both pages read on 28 November 2026), and the upload tested hands of
+ * 18 to 100 big blinds only.
+ */
+export const SHORT_STACK_BB = 10;
+export const DEEP_STACK_BB = 200;
+
+/**
+ * The kinds of hand GTO Wizard has imported in the form the exporters write
+ * (the three files of docs/research/gtow/, which the exporters write again
+ * byte for byte), by format and game type.
+ */
+const UPLOADED_KINDS: Record<ExportFormat, { cash?: string; mtt?: string }> = {
+	pokerstars: {
+		cash: "a PokerStars cash hand",
+		mtt: "a PokerStars tournament hand with a big blind ante",
+	},
+	ggpoker: { mtt: "a GGPoker tournament hand with an ante from every player" },
+};
+
+/**
+ * What the GTO Wizard upload of issue #4 showed about hands like this one, as
+ * text of this format: whether a hand of the same site and game type was
+ * uploaded, and which hands were. Pure; the page shows it only when there is
+ * text to export.
+ */
+export function gtowTested(record: HandRecord, format: ExportFormat): string {
+	const game = record.tournament ? "mtt" : "cash";
+	const kind = UPLOADED_KINDS[format][game];
+	const what = `${SITES[format]} ${record.tournament ? "tournament" : "cash"}`;
+	if (kind)
+		return `Of ${what} hands, GTO Wizard has imported one, on ${UPLOADED}: ${kind}, in exactly the text these exporters write. Whether it analysed it isn't confirmed.`;
+	return `No ${what} hand has been uploaded to GTO Wizard, so whether this text imports isn't known. On ${UPLOADED} it imported ${UPLOADED_KINDS.pokerstars.cash}, ${UPLOADED_KINDS.pokerstars.mtt} and ${UPLOADED_KINDS.ggpoker.mtt}.`;
+}
+
+/**
+ * What GTO Wizard may make of a hand written as this format's text, from the
+ * record alone. Each warning says what it rests on; see `ExportWarning.basis`.
+ *
+ * Issue #14 also asked for a warning for more than 9 players. A record can't
+ * have more than 9 seats (`validateSchema` refuses it), so there is nothing to
+ * warn about and no such warning.
+ */
+export function gtowWarnings(
+	record: HandRecord,
+	format: ExportFormat,
+): ExportWarning[] {
+	const warnings: ExportWarning[] = [];
+	const hero = record.seats.find((s) => s.seat === record.heroSeat);
+
+	// Known: in all three uploaded hands GTO Wizard took the hero and the
+	// hero's cards from the `Dealt to` line (README, "Read correctly"). Both
+	// exporters put cards on that line for the hero only (GGPoker text has a
+	// `Dealt to` line for every seat, without cards for the others). Not
+	// checked: what GTO Wizard does with a hand that has none, since no such
+	// hand was uploaded.
+	if (!hero?.cards)
+		warnings.push({
+			kind: "noHero",
+			title: hero ? "The hero has no cards" : "No hero",
+			detail: `In every hand uploaded on ${UPLOADED}, GTO Wizard read the hero and their cards from the “Dealt to” line. The text puts cards on that line for the hero only, and this hand has ${hero ? "none for the hero" : "no hero"}. No hand like it has been uploaded, so what GTO Wizard makes of it isn't known.`,
+			basis: "unconfirmed",
+		});
+
+	// Issue #14 said an all-ante hand "doesn't parse"; the upload contradicts
+	// that for GGPoker text. Its GGPoker file has a 150 ante from every player,
+	// and GTO Wizard imported it with the hero's ante counted in the win/loss
+	// (9.66 BB, where 9.78 BB would leave it out). No PokerStars text with an
+	// ante from every player was uploaded (README, "Not shown by this test"):
+	// the PokerStars file has a big blind ante, which gets no warning.
+	if (record.ante > 0 && record.anteType === "each")
+		warnings.push(
+			format === "ggpoker"
+				? {
+						kind: "anteEach",
+						title: "An ante from every player",
+						detail: `One GGPoker hand with an ante from every player was uploaded, on ${UPLOADED}. GTO Wizard imported it with the hero's ante counted. Whether it analyses such a hand isn't confirmed.`,
+						basis: "tested",
+					}
+				: {
+						kind: "anteEach",
+						title: "An ante from every player",
+						detail: `No PokerStars text with an ante from every player has been uploaded to GTO Wizard, so whether it imports isn't known. GGPoker text with one did import, on ${UPLOADED}.`,
+						basis: "unconfirmed",
+					},
+		);
+
+	// GTO Wizard's upload help (read 28 November 2026) says the analyzer
+	// ignores multiway postflop spots. None of the three uploaded hands was
+	// multiway, so what it does with this one, its preflop play included, is
+	// not checked. It warns only when three or more players see the flop and
+	// someone acts after it, since a hand whose betting ended before the flop
+	// has no postflop play.
+	const flop = statesOf(record).find((s) => s.street === "flop");
+	const seeFlop = flop ? flop.players.filter((p) => !p.folded).length : 0;
+	if (seeFlop >= 3 && record.actions.some((a) => a.street !== "preflop"))
+		warnings.push({
+			kind: "multiway",
+			title: `${seeFlop} players see the flop`,
+			detail:
+				"GTO Wizard's upload help says: “The Analyzer will ignore certain hands for which we don’t have solutions – such as multiway postflop spots.” What it does with this hand's preflop play hasn't been checked: no multiway hand has been uploaded.",
+			basis: "gtowHelp",
+			source: { href: GTOW_UPLOAD_HELP, label: "GTO Wizard's upload help" },
+		});
+
+	// GTO Wizard's analyzer help (read 28 November 2026) gives "Non-existing
+	// GTO spot" for stacks too deep or shallow, without saying where; the
+	// limits here are this app's own (see `SHORT_STACK_BB`).
+	const depth = effectiveStack(record) / record.bb;
+	const short = depth < SHORT_STACK_BB;
+	if (short || depth > DEEP_STACK_BB)
+		warnings.push({
+			kind: short ? "shortStack" : "deepStack",
+			title: `${short ? "Short" : "Deep"} stacks: ${formatBB(depth)} effective`,
+			detail: `GTO Wizard's help says a hand gets “Non-existing GTO spot” in “situations where the stack sizes are too deep or shallow”, but not where those limits are. This app flags stacks under ${SHORT_STACK_BB} or over ${DEEP_STACK_BB} big blinds as its own rule of thumb; whether GTO Wizard has a solution for this hand hasn't been checked.`,
+			basis: "unconfirmed",
+			source: { href: GTOW_ANALYZER_HELP, label: "GTO Wizard's analyzer help" },
+		});
+
+	return warnings;
+}
+
+/** The hand's states, or none for a record the rules refuse. */
+function statesOf(record: HandRecord) {
+	try {
+		return replay(record);
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * The stack the hand is played for at the start, before any post: the hero's
+ * against the biggest other stack, or without a hero, the second biggest.
+ */
+function effectiveStack(record: HandRecord): number {
+	const stacks = record.seats.map((s) => s.stack).sort((a, b) => b - a);
+	const hero = record.seats.find((s) => s.seat === record.heroSeat);
+	if (!hero) return stacks[1] ?? stacks[0];
+	const other = Math.max(
+		0,
+		...record.seats.filter((s) => s !== hero).map((s) => s.stack),
+	);
+	return Math.min(hero.stack, other);
+}
+
+const formatBB = (n: number) =>
+	`${n.toLocaleString("en-US", { maximumFractionDigits: 1 })} BB`;
+
+const EXPORTERS = { pokerstars: exportPokerStars, ggpoker: exportGGPoker };
+
+/**
+ * The exporter's text, or null when it refuses the hand. A record with no
+ * source is dated with a fixed time: no caveat depends on the time.
+ */
+function textOf(record: HandRecord, format: ExportFormat): string | null {
+	try {
+		return EXPORTERS[format](record, { playedAt: "2026-01-01T00:00:00.000Z" });
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Where the text this format's exporter writes for the record is known to
+ * differ from the hand or from the site's own text. Each says what it rests
+ * on; most name the open issue that tracks them. A record the exporter
+ * refuses gets none: the page shows the exporter's message instead.
+ *
+ * `namesHidden` says the record is one whose screen names, hand and
+ * tournament numbers and table were hidden for export, so the hand number is
+ * made up for that reason and the text is not the original history.
+ */
+export function exportCaveats(
+	record: HandRecord,
+	format: ExportFormat,
+	options: { namesHidden?: boolean } = {},
+): ExportWarning[] {
+	const text = textOf(record, format);
+	if (text === null) return [];
+	const caveats: ExportWarning[] = [];
+	const cash = !record.tournament;
+	const money = cash && ["USD", "EUR", "GBP"].includes(record.currency);
+	const site = SITES[format];
+	const source = record.source;
+	const from = source?.site;
+	const sameSite = from === site;
+	const t = record.tournament;
+
+	// The exporters keep a hand's number only while the hand is unedited and
+	// written to its own site (their doc comments); read from the text, so no
+	// rule is copied here.
+	const header = text.slice(0, text.indexOf("\n"));
+	const kept =
+		source?.originalHandId && header.includes(`#${source.originalHandId}:`);
+	if (!kept)
+		caveats.push({
+			kind: "handNumber",
+			title: "The hand number is made up",
+			detail: options.namesHidden
+				? "With screen names hidden, the text has a made-up hand number, so the hand can't be looked up by it."
+				: !source
+					? `A hand built here has no ${site} hand number, so the text has a made-up one.`
+					: !sameSite
+						? `A ${from} hand has no ${site} hand number, so the text has a made-up one.`
+						: "The hand has been changed since it was imported, so it is no longer the hand its number names, and the text has a made-up one.",
+			basis: "tested",
+		});
+
+	if (format === "pokerstars") {
+		// #36, R9: the exporter always writes stakes with cents.
+		if (money && record.sb % 100 === 0 && record.bb % 100 === 0)
+			caveats.push({
+				kind: "wholeStakes",
+				title: "Stakes written with cents",
+				detail:
+					"The stakes are written as, for example, $1.00/$2.00, where PokerStars writes $1/$2.",
+				basis: "tested",
+				issue: 36,
+			});
+		// #36, R13: the exporter takes all the rake from the main pot.
+		if (cash && record.rake > 0 && sidePots(record))
+			caveats.push({
+				kind: "rakeMainPot",
+				title: "Rake taken from the main pot",
+				detail:
+					"The summary takes all of the rake from the main pot, where PokerStars takes some from each pot.",
+				basis: "tested",
+				issue: 36,
+			});
+		// #36, R10: a name that isn't buy-in text, such as "1FPP", gives way to
+		// the buy-in. What it reads back as is read from the text.
+		if (t && t.name !== "" && !namesBuyIn(t.name))
+			caveats.push(
+				nameCaveat(t.name, readBack(text, format), "PokerStars", 36),
+			);
+	} else {
+		// #43, R3: GGPoker's split of the rake across pots isn't published, and
+		// the exporter's rule (`splitRake`) matched 17 of 50 real raked
+		// side-pot hands when #43 checked it.
+		if (cash && record.rake > 0 && sidePots(record))
+			caveats.push({
+				kind: "rakeSplit",
+				title: "The rake's split across pots is a guess",
+				detail:
+					"GGPoker doesn't publish how it splits the rake across pots. The summary splits it in proportion to each pot's size, a rule that matched 17 of 50 real raked side-pot hands when issue #43 checked it.",
+				basis: "tested",
+				issue: 43,
+			});
+		if (t && t.name !== "" && !namesTitle(t.name))
+			caveats.push(nameCaveat(t.name, readBack(text, format), "GGPoker"));
+		// #43, R1: some buy-ins, such as PokerStars' "$10.00+$1.00 USD", read
+		// back from GGPoker text without the fee. Found by reading the text
+		// back, so it shows only when it happens.
+		const buyIn = readBack(text, format)?.tournament?.buyIn;
+		if (t && buyIn !== undefined && buyIn !== t.buyIn)
+			caveats.push({
+				kind: "buyInFee",
+				title: "The buy-in reads back differently",
+				detail: `Read back, this text gives a buy-in of ${dollars(buyIn)} where the hand has ${dollars(t.buyIn)}.`,
+				basis: "tested",
+				issue: 43,
+			});
+	}
+
+	// The exporters' doc comments: a hand from the other site keeps its play;
+	// a cash table name is made up and a tournament table is named in the
+	// target site's form; PokerStars text has one rake figure where GGPoker
+	// lists parts.
+	if (from && !sameSite) {
+		const changes = [
+			cash
+				? "the table name is made up"
+				: `the table is named as ${site} names a tournament table`,
+		];
+		if (format === "pokerstars" && record.rake > 0)
+			changes.push("the rake is one figure");
+		caveats.push({
+			kind: "crossSite",
+			title: `A ${from} hand written as ${site} text`,
+			detail: `The play is the same, but ${list(changes)}.`,
+			basis: "tested",
+		});
+	}
+
+	// The same site's history, as pasted: either this is it, line for line,
+	// or the record left something out. Not said with names hidden, where the
+	// text is plainly not the original.
+	if (sameSite && source?.rawText && !options.namesHidden)
+		caveats.push(
+			lines(text) === lines(source.rawText)
+				? {
+						kind: "original",
+						title: "The original history, line for line",
+						detail:
+							"This text has the same lines as the history the hand was imported from.",
+						basis: "tested",
+					}
+				: {
+						kind: "notOriginal",
+						title: "Not the original history, line for line",
+						detail:
+							"The text is written from the hand as the replayer holds it, which doesn't keep every line of the original history, such as players sitting out or joining, or bounty and finishing-place lines.",
+						basis: "tested",
+					},
+		);
+
+	// #43: the hand record has no place for an EV Cashout (ggpoker/parse.ts,
+	// CASHOUT), so no export writes one. Only the original text shows it.
+	if (source?.rawText?.includes("EV Cashout"))
+		caveats.push({
+			kind: "evCashout",
+			title: "The EV Cashout is left out",
+			detail:
+				"The original history has an EV Cashout, which the hand record doesn't keep, so the text doesn't have it.",
+			basis: "tested",
+			issue: 43,
+		});
+
+	return caveats;
+}
+
+/** Whether the hand ends with more than one pot. */
+const sidePots = (record: HandRecord) =>
+	(statesOf(record).at(-1)?.pots.length ?? 0) > 1;
+
+/** A text's lines, with its line endings and the blank lines at its end set aside. */
+const lines = (text: string) => text.replace(/\r\n/g, "\n").replace(/\n+$/, "");
+
+/** A buy-in, which both exporters write in US dollars: "$11.00". */
+const dollars = (n: number) =>
+	`$${Math.floor(n / 100)}.${String(n % 100).padStart(2, "0")}`;
+
+/** The hand the text reads back as with this format's importer, if it does. */
+function readBack(text: string, format: ExportFormat): HandRecord | undefined {
+	try {
+		return (format === "pokerstars" ? parsePokerStars : parseGGPoker)(text)
+			.hands[0];
+	} catch {
+		return undefined;
+	}
+}
+
+/** A tournament name the header can't carry, and what the text has instead. */
+function nameCaveat(
+	name: string,
+	back: HandRecord | undefined,
+	site: string,
+	issue?: number,
+): ExportWarning {
+	const as = back?.tournament?.name;
+	return {
+		kind: "tournamentName",
+		title: "The tournament name gives way to the buy-in",
+		detail: `A ${site} header can't carry the name “${name}”, so the text has the buy-in in its place${as ? `, which reads back as “${as}”` : ""}.`,
+		basis: "tested",
+		...(issue ? { issue } : {}),
+	};
+}
+
+/** "a", "a and b", "a, b and c". */
+const list = (items: string[]) =>
+	items.length > 1
+		? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`
+		: items[0];
