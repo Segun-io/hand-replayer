@@ -41,6 +41,17 @@ function clockwise(seats: number[], after: number): number[] {
 		.filter((n) => n > after)
 		.concat([...seats].sort((a, b) => a - b).filter((n) => n <= after));
 }
+// A folded all-in player's stake closes a pot, as PokerStars writes it, even
+// when the same players can win the next pot, but only while two or more
+// players are left in the hand. Once one player is left, every pot goes to
+// them and PokerStars writes a single pot. A stake of 0 means it all went in
+// as dead money, which then stays a pot of its own.
+function closesAt(players: PlayerState[], level: number): boolean {
+	return (
+		players.filter((p) => !p.folded).length > 1 &&
+		players.some((p) => p.folded && p.allIn && p.contributed === level)
+	);
+}
 function pots(players: PlayerState[], open: boolean): Pot[] {
 	const levels = [
 		...new Set(players.map((p) => p.contributed).filter((n) => n > 0)),
@@ -56,7 +67,12 @@ function pots(players: PlayerState[], open: boolean): Pot[] {
 			.map((p) => p.seat);
 		const amount = (level - previous) * contributors.length;
 		const last = result.at(-1);
-		if (last && last.eligible.join() === eligible.join()) last.amount += amount;
+		if (
+			last &&
+			!closesAt(players, previous) &&
+			last.eligible.join() === eligible.join()
+		)
+			last.amount += amount;
 		else result.push({ amount, eligible });
 		previous = level;
 	}
@@ -121,7 +137,7 @@ function run(record: HandRecord): State[] {
 	// Clockwise from the button (even an empty one), the first two dealt-in
 	// seats are SB and BB; heads-up the button is SB and the other seat BB.
 	// Without an SB post (dead SB), the BB is the first dealt-in seat, or the
-	// second only when an "each" ante took the first seat's whole stack so it
+	// second only when an ante took the first seat's whole stack so it
 	// could not post. Heads-up still uses the non-button BB. Only the next
 	// dealt-in seat after the BB may straddle, and never a blind seat. Extra live/dead
 	// posts belong to other seats, not to a blind or straddle poster.
@@ -136,14 +152,12 @@ function run(record: HandRecord): State[] {
 			a.amount === record.seats.find((p) => p.seat === inferredBb)?.stack,
 	);
 	const bb = bbPost?.seat ?? (exhaustedBb ? inferredBb : undefined);
-	const exhaustedSb =
-		record.anteType === "each" &&
-		posts.some(
-			(a) =>
-				a.kind === "ante" &&
-				a.seat === seats[0] &&
-				a.amount === record.seats.find((p) => p.seat === seats[0])?.stack,
-		);
+	const exhaustedSb = posts.some(
+		(a) =>
+			a.kind === "ante" &&
+			a.seat === seats[0] &&
+			a.amount === record.seats.find((p) => p.seat === seats[0])?.stack,
+	);
 	const seenPosts = new Set<string>();
 	const blindSeats = new Set([sbPost?.seat, bb, straddlePost?.seat]);
 	const s: State = {
@@ -163,6 +177,9 @@ function run(record: HandRecord): State[] {
 	let postIndex = 0;
 	let deadMoney = 0;
 	let postsComplete = false;
+	// The turn passes clockwise from this seat; it is the last seat to act.
+	let lastSeat = record.buttonSeat;
+	const acted = new Set<number>();
 	const active = () => players.filter((p) => !p.folded && !p.allIn);
 	const refund = () => {
 		const sorted = [...players].sort((a, b) => b.bet - a.bet);
@@ -196,7 +213,10 @@ function run(record: HandRecord): State[] {
 		s.pots = pots(players, !postsComplete || s.toAct !== null);
 		if (deadMoney > 0) {
 			const eligible = players.filter((p) => !p.folded).map((p) => p.seat);
-			if (s.pots[0]?.eligible.join() === eligible.join())
+			if (
+				!closesAt(players, 0) &&
+				s.pots[0]?.eligible.join() === eligible.join()
+			)
 				s.pots[0].amount += deadMoney;
 			else s.pots.unshift({ amount: deadMoney, eligible });
 		}
@@ -365,9 +385,38 @@ function run(record: HandRecord): State[] {
 				if (postsComplete) {
 					s.currentBet = Math.max(s.currentBet, record.bb);
 					s.pending = active().map((p) => p.seat);
-					choose(straddlePost?.seat ?? bb);
+					lastSeat = straddlePost?.seat ?? bb;
+					choose(lastSeat);
 				}
 			}
+		} else if (
+			// PokerStars writes a tournament player who is sitting out as folding
+			// when the turn passes their seat, even when a forced post put them all
+			// in. That fold puts no chips in and moves no turn: it only gives up the
+			// player's claim to the pots. A fold by any other all-in player, or out
+			// of that turn order, is still refused below. So is a fold that leaves
+			// a pot nobody can win: another player still in must have put in at
+			// least as much as the folder.
+			a.type === "fold" &&
+			postsComplete &&
+			s.street === "preflop" &&
+			p.allIn &&
+			!p.folded &&
+			!acted.has(p.seat) &&
+			players.some(
+				(o) => o !== p && !o.folded && o.contributed >= p.contributed,
+			) &&
+			(() => {
+				const order = clockwise(
+					players.map((o) => o.seat),
+					lastSeat,
+				);
+				const until =
+					s.toAct === null ? order.length - 1 : order.indexOf(s.toAct);
+				return order.indexOf(p.seat) < until;
+			})()
+		) {
+			p.folded = true;
 		} else {
 			if (!postsComplete) fail(i, "Missing forced posts");
 			if (a.seat !== s.toAct) fail(i, "Acting out of turn");
@@ -396,6 +445,8 @@ function run(record: HandRecord): State[] {
 					.map((o) => o.seat);
 			}
 			s.actedAt[p.seat] = s.currentBet;
+			acted.add(p.seat);
+			lastSeat = p.seat;
 			choose(p.seat);
 		}
 		snapshot();
