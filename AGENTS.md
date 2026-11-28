@@ -23,5 +23,6 @@ Work is tracked in GitHub issues. Every open issue has one `type:` label and one
 - Production web URL: **not deployed yet** (fill this in after the owner deploys the web app).
 - Run a browser smoke check against a built app with `SMOKE_URL=<url> pnpm smoke`.
 - Run the full check suite with `pnpm verify`.
+- The home page `/` is the replayer (`apps/web/src/replayer`): paste a hand history and replay it. Its look is specified in `docs/design/replayer.md`, and the colours every page uses are the UI kit's variables in `packages/ui/src/styles/globals.css`. A hand-history format is plugged in at one place, `apps/web/src/replayer/import-hands.ts`.
 - The poker table is drawn by `packages/table` (timeline and Canvas 2D renderer, no React). Look at it on its own at `/dev/table`, a route that exists only in development builds. Its look is specified in `docs/design/table.md`.
 - The table's screenshot baselines (`apps/web/e2e/table.spec.ts-snapshots`) are made on Linux, because text is drawn differently on macOS and Windows. Off Linux, `pnpm verify` skips those comparisons and CI runs them. After changing how the table draws, run `pnpm screenshots` to compare in a Linux image with CI's Ubuntu release and browser (needs Docker), look at what changed, and run `pnpm screenshots:update` to rewrite the baselines. Never loosen the comparison to make it pass.
