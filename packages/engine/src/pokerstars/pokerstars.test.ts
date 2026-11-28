@@ -8,11 +8,15 @@ import type { Action, Card, HandRecord } from "../hand";
 
 type Tournament = NonNullable<HandRecord["tournament"]>;
 
-import { validate } from "../rules";
+import { replay, validate } from "../rules";
 import deadBlind from "./fixtures/dead_blind_sitting_out.txt?raw";
 import endsPreflop from "./fixtures/ends_preflop.txt?raw";
 import headsUp from "./fixtures/heads_up.txt?raw";
 import real2009 from "./fixtures/real_2009_mtt_three_allins.txt?raw";
+import realAllInAnteFolds from "./fixtures/real_2010_mtt_allin_ante_folds.txt?raw";
+import realAllInBbFolds from "./fixtures/real_2010_mtt_allin_bb_folds.txt?raw";
+import realAllInSbFoldsHoldem from "./fixtures/real_2010_stt_allin_sb_folds_holdem.txt?raw";
+import realAllInBbFolds2012 from "./fixtures/real_2012_stt_allin_bb_folds.txt?raw";
 import realCash9max from "./fixtures/real_2016_cash_9max.txt?raw";
 import realHeadsUp from "./fixtures/real_2016_cash_heads_up.txt?raw";
 import sidePots from "./fixtures/side_pots_3way_allin.txt?raw";
@@ -699,4 +703,79 @@ describe("smaller review findings", () => {
 	])("describes %j as %s (R14)", (cards, words) => {
 		expect(describeHand(evaluate(cards as Card[]).value)).toBe(words);
 	});
+});
+
+describe("a sitting-out tournament player all in on a forced post who folds (#37)", () => {
+	// Real hands from FPDB's PokerStars regression files; see fixtures/README.md.
+	it.each([
+		{
+			name: "47656382023, all in on the ante",
+			text: realAllInAnteFolds,
+			folder: 3,
+			pots: [
+				{ amount: 90, eligible: [4, 9] },
+				{ amount: 905, eligible: [4, 9] },
+			],
+		},
+		{
+			name: "16652117062, all in on the big blind after the ante",
+			text: realAllInBbFolds,
+			folder: 3,
+			pots: [
+				{ amount: 1040, eligible: [2, 4, 5, 6] },
+				{ amount: 920, eligible: [2, 4, 5, 6] },
+				{ amount: 510, eligible: [4, 5, 6] },
+			],
+		},
+		{
+			name: "75726253875, all in on the big blind",
+			text: realAllInBbFolds2012,
+			folder: 6,
+			pots: [
+				{ amount: 100, eligible: [3, 7] },
+				{ amount: 2590, eligible: [3, 7] },
+			],
+		},
+		{
+			// A real Badugi hand rewritten as Hold'em; see fixtures/README.md.
+			// Everyone folds, so PokerStars writes one pot, not a main and side pot.
+			name: "52589452703, all in on the small blind, everyone folds",
+			text: realAllInSbFoldsHoldem,
+			folder: 2,
+			pots: [{ amount: 125, eligible: [1] }],
+		},
+	])(
+		"imports $name and replays to the stated pots",
+		({ text, folder, pots }) => {
+			const hand = parseOne(text);
+			expect(validate(hand)).toEqual([]);
+			const states = replay(hand);
+			const final = states.at(-1);
+			expect(final?.pots).toEqual(pots);
+			expect(final?.players.find((p) => p.seat === folder)?.folded).toBe(true);
+
+			// The fold moves no chips and no turn: only the folder's claim goes.
+			const i = hand.actions.findIndex(
+				(a) => a.seat === folder && a.type === "fold",
+			);
+			const [before, after] = [states[i], states[i + 1]];
+			expect(after.toAct).toBe(before.toAct);
+			expect(after.pending).toEqual(before.pending);
+			expect(after.players.map((p) => p.stack)).toEqual(
+				before.players.map((p) => p.stack),
+			);
+			expect(after.pots.map((p) => p.amount)).toEqual(
+				before.pots.map((p) => p.amount),
+			);
+			for (const p of after.pots) expect(p.eligible).not.toContain(folder);
+
+			// The export writes the fold back. "1FPP" comes back as "Freeroll", the
+			// open buy-in finding R10 on #30, so the name is left out here.
+			const named = (h: HandRecord) => ({
+				...withoutRaw(h),
+				tournament: h.tournament && { ...h.tournament, name: "" },
+			});
+			expect(named(parseOne(exportPokerStars(hand)))).toEqual(named(hand));
+		},
+	);
 });
