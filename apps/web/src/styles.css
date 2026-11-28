@@ -1,47 +1,82 @@
 @import "@hand-replayer/ui/globals.css";
 @import "@hand-replayer/table/fonts.css";
 
-:root {
-	color-scheme: dark;
-	font-family: ui-sans-serif, system-ui, sans-serif;
-	background: #10130f;
-	color: #f4f0e7;
+/* The page is set in the table's font, so the two read as one thing. */
+@theme inline {
+	--font-sans: "Barlow Semi Condensed", ui-sans-serif, system-ui, sans-serif;
 }
-* {
-	box-sizing: border-box;
-}
+
 body {
 	margin: 0;
 	min-width: 320px;
-	min-height: 100vh;
 }
-.home {
-	min-height: 100vh;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	padding: 2rem;
-	text-align: center;
-	background: radial-gradient(ellipse at 50% 45%, #21382d 0, #10130f 62%);
+
+/*
+ * The scrubber: a range input with a thin track, filled up to the thumb in
+ * the accent, and a square thumb. `--fill` is how far along the thumb is.
+ */
+.scrubber {
+	appearance: none;
+	display: block;
+	width: 100%;
+	height: 2.75rem;
+	margin: 0;
+	background: transparent;
+	cursor: pointer;
+	--track: linear-gradient(
+		to right,
+		var(--primary) var(--fill, 0%),
+		var(--input) var(--fill, 0%)
+	);
 }
-.eyebrow {
-	color: #a3bd90;
-	font-size: 0.75rem;
-	font-weight: 700;
-	letter-spacing: 0.24em;
+.scrubber:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
 }
-.home h1 {
-	max-width: 12ch;
-	margin: 1.25rem 0 0.75rem;
-	font-size: clamp(3rem, 9vw, 6.5rem);
-	line-height: 0.98;
-	letter-spacing: -0.065em;
+.scrubber::-webkit-slider-runnable-track {
+	height: 4px;
+	background: var(--track);
 }
-.home p {
-	color: #bdc4b8;
-	font-size: clamp(1rem, 2vw, 1.25rem);
+.scrubber::-moz-range-track {
+	height: 4px;
+	background: var(--track);
 }
-.home a span {
-	margin-left: 0.5rem;
+.scrubber::-webkit-slider-thumb {
+	appearance: none;
+	width: 20px;
+	height: 20px;
+	margin-top: -8px;
+	border: 2px solid var(--background);
+	border-radius: 0;
+	background: var(--primary);
+}
+.scrubber::-moz-range-thumb {
+	box-sizing: border-box;
+	width: 20px;
+	height: 20px;
+	border: 2px solid var(--background);
+	border-radius: 0;
+	background: var(--primary);
+}
+
+/*
+ * How far the reading of a long paste has got: the scrubber's track, with
+ * no thumb.
+ */
+.reading {
+	appearance: none;
+	display: block;
+	width: 100%;
+	height: 4px;
+	border: 0;
+	background: var(--input);
+}
+.reading::-webkit-progress-bar {
+	background: var(--input);
+}
+.reading::-webkit-progress-value {
+	background: var(--primary);
+}
+.reading::-moz-progress-bar {
+	background: var(--primary);
 }

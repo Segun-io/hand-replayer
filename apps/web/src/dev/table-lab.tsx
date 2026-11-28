@@ -301,7 +301,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 
 	return (
 		<main
-			className={`${theme === "dark" ? "dark" : ""} min-h-screen bg-background text-foreground`}
+			className={`${theme === "dark" ? "dark" : "light"} min-h-screen bg-background text-foreground`}
 		>
 			<div className="mx-auto flex max-w-[1200px] flex-col gap-4 p-4 md:p-6">
 				<header className="flex flex-wrap items-baseline justify-between gap-2">
