@@ -1,4 +1,4 @@
-import { evaluateCodes, parseCards } from "../evaluator";
+import { evaluate } from "../evaluator";
 import type { Action, Card, HandRecord } from "../hand";
 import { awardPots, replay, validate } from "../rules";
 import {
@@ -254,7 +254,7 @@ export function exportPokerStars(
 		undefined;
 	const value = (seat: number) => {
 		const hole = holeOf(seat);
-		return hole ? evaluateCodes(parseCards([...hole, ...fullBoard])) : -1;
+		return hole ? evaluate([...hole, ...fullBoard]).value : -1;
 	};
 	const describe = (seat: number) => {
 		const hole = holeOf(seat) as readonly [Card, Card];
