@@ -1,0 +1,14 @@
+# hand-replayer
+
+## Agent workflow
+
+Agents working in this repo read these settings. Keep them current.
+
+- **Base branch:** `main`
+- **Verify:** `none yet`
+- **Mode:** `finish`
+- **Reviewer:** `agent`
+
+Verify is the command that must pass before a PR is ready. Mode `ready` means agents stop with a PR ready for a person to merge; `finish` means agents merge a PR themselves once checks and review pass. Reviewer is the name of the review bot installed on this repo, or `agent` when agents review the PRs.
+
+Work is tracked in GitHub issues. Every open issue has one `type:` label and one `status:` label, and `gh label list` describes each. An issue can be started when it is `status:ready`, has no open "blocked by" issues, and does not carry `needs-human`.
