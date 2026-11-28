@@ -20,7 +20,7 @@ These are the designer's picks, not the owner's:
 
 The home page **is** the replayer. `/` opens on the paste view; a pasted hand replaces it with the replay view at the same address, because nothing is saved yet and so no hand has an address.
 
-The replay is its own entry in the browser's history, on top of the paste view's. The back button or gesture from the replay returns to the paste view with the text still in the box, and forward opens the replay again. "New hand" and "Review" are that same step back; "Back to the replay" opens the replay again. A reload forgets the hand and opens the empty paste view: the page says nothing is saved, so nothing is kept in the browser either, until hands can be saved (issue #12).
+The replay is its own entry in the browser's history, on top of the paste view's. The back button or gesture from the replay returns to the paste view with the text still in the box, and forward opens the replay again. "New hand" and "Review" are that same step back; "Back to the replay" opens the replay again. A reload forgets the pasted text and opens the empty paste view; a hand that should outlive the page is saved with "Save & share" (see Saved hands).
 
 ## Layout
 
@@ -46,6 +46,18 @@ States:
 - **Some hands imported, some not**: the replay view opens on the first hand, with a one-line notice above the panel ("Imported 2 hands. 1 problem in the text.") and a "Review" button that opens the paste view with the problems listed.
 - **Long content**: names are cut with an ellipsis in the players table and the log. Amounts are never cut. The log scrolls in its own box and follows the current step. A session of hundreds of hands is a native select. The problem list scrolls after 40% of the screen height, and lists the first 100 problems.
 - **Too much**: one paste gives up to 2,000 hands. The hands past that are left out, and the paste is treated as one with a problem: the replay opens on the first hand with the notice, and the problem names the line the hands were left out from. 2,000 hands (about 3 MB of text) are read in about 2.5 seconds on a laptop and in about 25 with the processor slowed six times, as on a slow phone; the list of hands is still a usable select at that length; and nothing is saved, so a bigger archive has nowhere to live yet.
+
+## Saved hands
+
+Added for issue #12. A saved hand has an address and no owner account.
+
+- **Save & share** (outline button, in the replay's top bar beside "New hand"; it says "Share" below 640px, where the bar has room for one word). It saves the hand on screen, keeps the hand's edit token in this browser's localStorage (`hand-replayer.editTokens`, `{ publicId: editToken }`), copies the link and opens the share dialog. Once saved, the button says "Share" and opens the dialog again rather than saving a second copy. A hand picked from a paste's list is a new hand to save.
+- **Share dialog**: the kit's dialog, restyled to the brief: surface, control edge, square, the page dimmed under it and no motion. A title ("Saved. The link is copied." or "Share this hand"), one sentence saying that anyone with the link can watch and that names start hidden and can be shown, then two fields in mono, each with a Copy button: the link, and the `<iframe>` code for `/embed/<id>`. When the browser won't let the page write to the clipboard, Copy selects the text and says to press Ctrl+C. "Open the link" closes it. If saving fails, the dialog says why on a danger bar.
+- **`/h/<id>`**: the replay view of the saved hand, with names hidden when it opens. The wordmark links to `/`. The top bar has Share for everyone, and Delete before it in the browser that saved the hand.
+- **Delete**: an outline button that opens a dialog, "Delete this hand?", saying that the link stops working for everyone. Its confirm button is the one danger fill on the page (white on danger, 5.2:1), beside Cancel.
+- **Not found**: the top bar and the paste view's column: the display heading "Hand not found", one muted sentence, and "Replay a hand" (primary) to `/`. An unknown id, a deleted hand and a mistyped link look the same. A page left open on a hand that is deleted turns into this by itself.
+- **Loading** and **can't load**: the same column, with "Loading the hand…" or "The hand couldn't be loaded" and a sentence.
+- **`/embed/<id>`**: the replay view alone, for another site's iframe: no top bar, so no Share or Delete, and the hand's title is at the head of the panel at every width. Names start hidden. Not found is the heading and sentence at the value level, with no link.
 
 ## Type
 

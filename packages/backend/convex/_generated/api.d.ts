@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as hands from "../hands.js";
 import type * as hello from "../hello.js";
 
 import type {
@@ -17,6 +18,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  hands: typeof hands;
   hello: typeof hello;
 }>;
 
