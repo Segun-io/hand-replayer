@@ -1,0 +1,46 @@
+PokerStars Hand #171563428861:  Hold'em No Limit ($0.01/$0.02 USD) - 2017/06/09 20:26:48 UTC [2017/06/09 16:26:48 ET]
+Table 'Romilda' 6-max Seat #3 is the button
+Seat 1: zelittle ($1.30 in chips) 
+Seat 2: yakka34 ($1.26 in chips) 
+Seat 3: Zaco7319 ($2.16 in chips) 
+Seat 4: Pat10man ($1.57 in chips) 
+Seat 6: Rihan2 ($1.19 in chips) 
+Pat10man: posts small blind $0.01
+jumpshotftw: is sitting out 
+Rihan2: posts big blind $0.02
+*** HOLE CARDS ***
+Dealt to yakka34 [Qh As]
+jumpshotftw leaves the table
+zelittle: raises $0.03 to $0.05
+yakka34: calls $0.05
+Zaco7319: folds 
+Pat10man: folds 
+Rihan2: calls $0.03
+*** FLOP *** [4c 6h 2h]
+Rihan2: checks 
+zelittle: checks 
+yakka34: bets $0.02
+Rihan2: calls $0.02
+zelittle: calls $0.02
+*** TURN *** [4c 6h 2h] [Js]
+Rihan2: checks 
+valera207426 joins the table at seat #5 
+zelittle: checks 
+yakka34: checks 
+*** RIVER *** [4c 6h 2h Js] [4d]
+Rihan2: bets $0.02
+zelittle: calls $0.02
+yakka34: calls $0.02
+*** SHOW DOWN ***
+Rihan2: shows [8s 9h] (a pair of Fours)
+zelittle: shows [7d 7h] (two pair, Sevens and Fours)
+yakka34: mucks hand 
+zelittle collected $0.27 from pot
+*** SUMMARY ***
+Total pot $0.28 | Rake $0.01 
+Board [4c 6h 2h Js 4d]
+Seat 1: zelittle showed [7d 7h] and won ($0.27) with two pair, Sevens and Fours
+Seat 2: yakka34 mucked [Qh As]
+Seat 3: Zaco7319 (button) folded before Flop (didn't bet)
+Seat 4: Pat10man (small blind) folded before Flop
+Seat 6: Rihan2 (big blind) showed [8s 9h] and lost with a pair of Fours
