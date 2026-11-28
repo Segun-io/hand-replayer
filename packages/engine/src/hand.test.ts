@@ -4,14 +4,23 @@ import psGtowCash from "../../../docs/research/gtow/pokerstars_cash_6max_3bet.tx
 import psGtowMtt from "../../../docs/research/gtow/pokerstars_mtt_8max_bbante_allin.txt?raw";
 import ggSampleCash from "../../../docs/research/samples/ggpoker_cash.txt?raw";
 import psSampleCash from "../../../docs/research/samples/pokerstars_cash.txt?raw";
+import pins from "./fingerprint.pins.json";
 import { exportGGPoker, parseGGPoker } from "./ggpoker";
 import ggRealNoParts from "./ggpoker/fixtures/real_2020_mtt_total_pot_no_parts.txt?raw";
 import ggRunItTwice from "./ggpoker/fixtures/run_it_twice.txt?raw";
 import ggSidePotRake from "./ggpoker/fixtures/side_pot_rake.txt?raw";
-import { fingerprint, type HandRecord, migrate, validateSchema } from "./hand";
+import {
+	type Card,
+	fingerprint,
+	type HandRecord,
+	migrate,
+	type Seat,
+	validateSchema,
+} from "./hand";
 import { exportPokerStars, parsePokerStars } from "./pokerstars";
 import psDeadBlind from "./pokerstars/fixtures/dead_blind_sitting_out.txt?raw";
 import psEndsPreflop from "./pokerstars/fixtures/ends_preflop.txt?raw";
+import psHeroFolds from "./pokerstars/fixtures/real_2016_cash_9max.txt?raw";
 import psSidePots from "./pokerstars/fixtures/side_pots_3way_allin.txt?raw";
 import { validate } from "./rules";
 
@@ -107,20 +116,131 @@ describe("migrate", () => {
 	});
 });
 
+// `migrate()` reads a version 1 text with a linear scan, where version 1's
+// code used a regex and `split`. These are the edge cases where a slip in the
+// scan would differ (review of #45, R15); the expected values are what that
+// code gave.
+describe("what migrate reads from a version 1 text", () => {
+	const v1Of = (h: HandRecord, rawText: string) => {
+		const v1 = asVersion1(h) as Record<string, unknown>;
+		return { ...v1, source: { ...(v1.source as object), rawText } };
+	};
+	const read = (h: HandRecord, rawText: string) => {
+		const migrated = migrate(v1Of(h, rawText));
+		return {
+			headerTime: migrated.source?.headerTime,
+			tableName: migrated.tableName,
+			deductions: migrated.deductions,
+		};
+	};
+	const header = "PokerStars Hand #1: Hold'em No Limit ($0.50/$1.00 USD)";
+	const table = "Table 'Replayer II' 6-max Seat #3 is the button";
+	it.each<[string, string, string | undefined]>([
+		["a time", `${header} - 2026/11/27 14:05:12 ET`, "2026/11/27 14:05:12 ET"],
+		[
+			"white space at the end",
+			`${header} - 2026/11/27 ET \t `,
+			"2026/11/27 ET",
+		],
+		["one space after the slash", `${header} - 2026/ `, "2026/ "],
+		["one character after the slash", `${header} - 2026/1`, "2026/1"],
+		["nothing after the slash", `${header} - 2026/`, undefined],
+		["a U+2028 after the slash", `${header} - 2026/\u2028x`, undefined],
+		[
+			"a U+2028 at the end, after the slash",
+			`${header} - 2026/\u2028`,
+			undefined,
+		],
+		["a U+2029 and spaces at the end", `${header} - 2026/1\u2029 `, "2026/1"],
+		["a lone CR after the slash", `${header} - 2026/\rx`, undefined],
+		["a time cut by a lone CR", `${header} - 2026/x\ry`, undefined],
+		["a time after a lone CR", `${header} - 2026/x\r - 2027/y`, "2027/y"],
+		["a time after a U+2029", `x - 2026/1\u2029 - 2027/2 `, "2027/2"],
+		["two times", `${header} - 2026/1 - 2027/2`, "2026/1 - 2027/2"],
+		["no year", `${header} - 26/11/27`, undefined],
+	])("reads the header time with %s", (_, first, headerTime) => {
+		const hand = stars(psGtowCash);
+		expect(read(hand, `${first}\n${table}\n`).headerTime).toBe(headerTime);
+		expect(read(hand, `${first}\r\n${table}\r\n`).headerTime).toBe(headerTime);
+	});
+
+	it.each<[string, string, string | undefined]>([
+		["a table line", `${table}\n`, "Replayer II"],
+		["a CRLF table line", `${table}\r\nSeat 1`, "Replayer II"],
+		["a last line", table, "Replayer II"],
+		["a table line ending at its size", "Table 'x' 6-max \r\n", "x"],
+		["a CR in the name", "Table 'x\ry' 6-max \n", undefined],
+		["no size", "Table 'x' Seat #3\n", undefined],
+	])("reads the table name from %s", (_, rest, tableName) => {
+		const hand = stars(psGtowCash);
+		expect(read(hand, `${header} - 2026/1\r\n${rest}`).tableName).toBe(
+			tableName,
+		);
+	});
+
+	const rake = (rake: number, jackpot: number) => [
+		{ kind: "rake", amount: rake },
+		{ kind: "jackpot", amount: jackpot },
+	];
+	it.each<[string, string, unknown]>([
+		[
+			"a line",
+			"H\nT\nTotal pot $1 | Rake $0.49 | Jackpot $0.05\n",
+			rake(49, 5),
+		],
+		[
+			"a CRLF line",
+			"H\r\nT\r\nTotal pot $1 | Rake $0.5 | Jackpot $0\r\n",
+			rake(50, 0),
+		],
+		["the first line", "Total pot $1 | Rake $0.5 | Jackpot $0\nT", rake(50, 0)],
+		[
+			"the last line",
+			"H\nTotal pot $1 | Rake $0.5 | Jackpot $1",
+			rake(50, 100),
+		],
+		[
+			"the first of two lines",
+			"H\nTotal pot $1 | Rake $1 | Jackpot $1\nTotal pot $1 | Rake $2 | Jackpot $2",
+			rake(100, 100),
+		],
+		[
+			"a line that doesn't start with it",
+			"H\n Total pot $1 | Rake $1\n",
+			undefined,
+		],
+		[
+			"a part it can't read",
+			"H\nTotal pot $1 | Rake $1 | Other $1\n",
+			undefined,
+		],
+	])("reads GGPoker's rake parts from %s", (_, rawText, deductions) => {
+		const hand = gg(ggSidePotRake);
+		expect(
+			read({ ...hand, deductions: undefined }, rawText).deductions,
+		).toEqual(deductions);
+	});
+});
+
 // The save endpoint (#12) runs `migrate()` and `validate` on records from
-// anyone, so their time must stay linear in the record's size. The bound is
-// relative to the same record with an ordinary hand's text of the same size,
-// so a slow runner moves both. Before this test, a run of spaces in the first
-// line took 2.5 s at 64 KB and 40 s at 256 KB, and a run of " - 2020/" before
-// a U+2028 took 1.5 s and 23 s.
+// anyone, so their time must stay linear in the record's size. Every case
+// takes under 60 ms on a developer's Mac, so the bound of 1 s leaves a slow
+// runner room. What was quadratic took far longer: a run of spaces in the
+// first line took 2.5 s at 64 KB and 40 s at 256 KB, a run of " - 2020/"
+// before a U+2028 1.5 s and 23 s, and each of the validator's old loops 2.4
+// to 9 s at 256 KB (review of #45, R14).
 describe("migrate and validate on hostile records", () => {
-	const time = (record: unknown) => {
+	const bound = 1000;
+	const time = (
+		record: unknown,
+		run: (r: unknown) => unknown = (r) => validate(migrate(r)),
+	) => {
 		let best = Number.POSITIVE_INFINITY;
 		for (let i = 0; i < 2; i++) {
 			const copy = structuredClone(record);
 			const start = performance.now();
 			try {
-				validate(migrate(copy));
+				run(copy);
 			} catch {
 				// An invalid record is refused, which is what the endpoint does.
 			}
@@ -232,12 +352,6 @@ describe("migrate and validate on hostile records", () => {
 	};
 	for (const n of [64 * 1024, 256 * 1024])
 		it(`stays linear at ${n / 1024} KB`, () => {
-			const ordinary = fill("", `${psGtowCash}\n\n`, n, "");
-			const baseline = Math.max(
-				time(withRaw(starsHand, ordinary)),
-				time(withRaw(ggHand, ordinary)),
-			);
-			const bound = Math.max(250, 50 * baseline);
 			const slow: string[] = [];
 			const cases: [string, unknown][] = [
 				...texts(n).flatMap(([label, text]): [string, unknown][] => [
@@ -251,8 +365,33 @@ describe("migrate and validate on hostile records", () => {
 				const ms = time(record);
 				if (ms > bound) slow.push(`${label}: ${ms.toFixed(0)} ms`);
 			}
-			expect(slow, `bound ${bound.toFixed(0)} ms`).toEqual([]);
+			expect(slow, `bound ${bound} ms`).toEqual([]);
 		}, 120_000);
+
+	// The fingerprint of a valid record (`contentKey`) looks up each seat's
+	// first showdown entry. Searching for it instead takes time quadratic in
+	// the entries that come before a seat's first one: 40,000 entries for one
+	// seat and then 40,000 for another (3.5 MB) took 3.1 s, against 0.26 s for
+	// the same entries taken in turns, where a search ends at once. The bound
+	// is relative to that record, so a slow runner moves both.
+	it("takes the fingerprint in linear time", () => {
+		const hand = withoutRaw(starsHand);
+		const shown = (hand.showdown ?? []).filter((e) => e.type === "show");
+		expect(shown.length).toBe(2);
+		const n = 40_000;
+		const run = (r: unknown) => fingerprint(r as HandRecord);
+		const after: HandRecord = {
+			...hand,
+			showdown: [...Array(n).fill(shown[0]), ...Array(n).fill(shown[1])],
+		};
+		const inTurns: HandRecord = {
+			...hand,
+			showdown: Array.from({ length: 2 * n }, (_, i) => shown[i % 2]),
+		};
+		expect(JSON.stringify(after).length).toBeGreaterThan(3_500_000);
+		expect(validateSchema(after)).toEqual([]);
+		expect(time(after, run)).toBeLessThan(3 * time(inTurns, run));
+	}, 60_000);
 });
 
 /** What each exporter writes for the hand, or the reason it can't. */
@@ -283,6 +422,20 @@ describe("fingerprint", () => {
 		// what it covers or how it hashes needs a migration that re-stamps them.
 		expect(fingerprint(stars(psGtowCash))).toBe("1f81354d2826b5da");
 		expect(fingerprint(gg(ggGtowMtt))).toBe("0b682eb8c009b795");
+	});
+
+	// fingerprint.pins.json holds records as they would be stored, with the
+	// fingerprint each had when fingerprints were frozen (#54): every fixture
+	// and sample hand as imported, and records in the forms each rule on
+	// `contentKey` writes one way. Never update a value here without the
+	// migration `contentKey` describes.
+	it.each(
+		(pins as { label: string; fingerprint: string; record: unknown }[]).map(
+			(p): [string, string, unknown] => [p.label, p.fingerprint, p.record],
+		),
+	)("is pinned for %s", (_, pinned, record) => {
+		expect(validateSchema(record)).toEqual([]);
+		expect(fingerprint(record as HandRecord)).toBe(pinned);
 	});
 
 	// Each of these means the same hand as played and exports the same text
@@ -540,6 +693,118 @@ describe("fingerprint", () => {
 		// So does an export, apart from the hand id.
 		const noId = (text: string) => text.replace(/#[A-Z]*\d+:/, "#:");
 		expect(written(changed).map(noId)).not.toEqual(written(hand).map(noId));
+	});
+});
+
+// The schema check looks seats and their cards up in maps (review of #45,
+// R15).
+describe("the schema check of showdown cards", () => {
+	const hand = withoutRaw(stars(psGtowCash));
+	const entry = hand.showdown?.find(
+		(e) => e.type === "show" && e.seat !== hand.heroSeat,
+	) as NonNullable<HandRecord["showdown"]>[number];
+	const seat = hand.seats.find((s) => s.seat === entry.seat) as Seat;
+	const [a, b] = seat.cards as readonly [Card, Card];
+	const withEntry = (cards: readonly Card[], seats = hand.seats) => ({
+		...hand,
+		seats,
+		showdown: [
+			...(hand.showdown ?? []).filter((e) => e !== entry),
+			{ ...entry, cards },
+		],
+	});
+	const reasons = (value: unknown) =>
+		validateSchema(value).map((e) => `${e.path}: ${e.reason}`);
+	const at = `showdown.${(hand.showdown?.length ?? 1) - 1}.cards`;
+
+	it("accepts a seat's own cards in either order", () => {
+		expect(reasons(withEntry([a, b]))).toEqual([]);
+		expect(reasons(withEntry([b, a]))).toEqual([]);
+	});
+
+	it("refuses cards that differ from the seat's", () => {
+		const other = (["2c", "2d", "2h", "2s"] as const).find(
+			(c) => !JSON.stringify(hand).includes(`"${c}"`),
+		) as Card;
+		expect(reasons(withEntry([a, other]))).toEqual([
+			`${at}: Conflicting hole cards`,
+		]);
+	});
+
+	it("refuses cards that another seat holds", () => {
+		const hero = hand.seats.find((s) => s.seat === hand.heroSeat) as Seat;
+		const [h] = hero.cards as readonly [Card, Card];
+		expect(reasons(withEntry([a, h]))).toEqual([
+			`${at}: Duplicate card`,
+			`${at}: Conflicting hole cards`,
+		]);
+	});
+
+	it("reports flops nested deep on both boards, without comparing them (R12)", () => {
+		// Comparing them first took time in the depth, and threw a RangeError
+		// past about 4,500 levels.
+		let nested: unknown = "Ac";
+		for (let i = 0; i < 10_000; i++) nested = [nested];
+		const record = {
+			...hand,
+			board: { flop: nested },
+			secondBoard: { flop: nested },
+		};
+		expect(reasons(record)).toEqual([
+			"board.flop: Invalid cards",
+			"secondBoard.flop: Invalid cards",
+		]);
+	});
+
+	it("looks up only seats with a valid number (R13)", () => {
+		// A seat numbered outside the table is not a seat, so an entry for it
+		// holds cards of its own, which repeat that seat's.
+		const [x, y] = (["2c", "2d", "2h", "2s"] as const).filter(
+			(c) => !JSON.stringify(hand).includes(`"${c}"`),
+		);
+		const record = {
+			...hand,
+			seats: [...hand.seats, { seat: 10, name: "X", stack: 1, cards: [x, y] }],
+			showdown: [{ seat: 10, type: "show", cards: [x, y] }],
+		};
+		expect(reasons(record)).toEqual([
+			`seats.${hand.seats.length}.seat: Invalid seat number`,
+			"showdown.0.seat: Unknown seat",
+			"showdown.0.cards: Duplicate card",
+			"showdown.0.cards: Duplicate card",
+		]);
+	});
+
+	it("checks the cards against the first seat with that number", () => {
+		const twice = [...hand.seats, { ...seat, cards: null }];
+		expect(reasons(withEntry([a, b], twice))).toEqual([
+			`seats.${hand.seats.length}.seat: Duplicate seat`,
+		]);
+		// With the copy that has no cards first, the entry's cards are not its
+		// own, so they repeat the cards of the seat that holds them.
+		const swapped = [{ ...seat, cards: null }, ...hand.seats];
+		expect(reasons(withEntry([a, b], swapped))).toEqual([
+			`seats.${hand.seats.indexOf(seat) + 1}.seat: Duplicate seat`,
+			`${at}: Duplicate card`,
+			`${at}: Duplicate card`,
+		]);
+	});
+});
+
+describe("the fingerprint of a hero who folds", () => {
+	it("covers the hero's cards", () => {
+		const hand = withoutRaw(stars(psHeroFolds));
+		const hero = hand.seats.find((s) => s.seat === hand.heroSeat) as Seat;
+		expect(hand.actions).toContainEqual(
+			expect.objectContaining({ seat: hero.seat, type: "fold" }),
+		);
+		const [a, b] = hero.cards as readonly [Card, Card];
+		const changed = {
+			...hand,
+			seats: hand.seats.map((s) => (s === hero ? { ...s, cards: [b, a] } : s)),
+		} as HandRecord;
+		expect(fingerprint(changed)).not.toBe(fingerprint(hand));
+		expect(exportPokerStars(changed)).not.toBe(exportPokerStars(hand));
 	});
 });
 
