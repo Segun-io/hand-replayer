@@ -72,6 +72,8 @@ export interface LogRow {
 	text: string;
 	/** Cards the step put on the board. */
 	cards: Card[];
+	/** The note on the step's action. */
+	note: string | null;
 }
 
 /**
@@ -92,6 +94,7 @@ export function logRows(
 			street: frame.street,
 			text,
 			cards,
+			note: frame.note,
 		});
 		switch (frame.kind) {
 			case "deal":
@@ -169,7 +172,10 @@ export function handTitle(record: HandRecord, anonymize = false) {
 		title: tournament
 			? anonymize
 				? "Tournament hand"
-				: `Tournament #${tournament.id}`
+				: // A hand built in the editor has no tournament number.
+					tournament.id
+					? `Tournament #${tournament.id}`
+					: tournament.name || "Tournament hand"
 			: `${blinds} cash game`,
 		detail: [
 			record.source?.site,

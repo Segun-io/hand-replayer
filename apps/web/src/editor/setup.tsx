@@ -1,0 +1,513 @@
+import type { Card } from "@hand-replayer/engine";
+import { Button } from "@hand-replayer/ui/components/button";
+import { cardText } from "@/replayer/hand-text";
+import { CardFace, field, label } from "@/replayer/ui";
+import type { PickerRequest } from "./card-picker";
+import {
+	ProblemText,
+	placeId,
+	Section,
+	Segmented,
+	SelectField,
+	TextField,
+} from "./fields";
+import {
+	addSeat,
+	type Compiled,
+	cardsInUse,
+	type Draft,
+	isMoney,
+	postsAreStandard,
+	removeSeat,
+	setButton,
+	setCards,
+	setField,
+	setGame,
+	setHero,
+	setSeat,
+	setStackUnit,
+	setTableSize,
+	setTournament,
+} from "./model";
+
+const CURRENCIES = [
+	{ value: "USD", label: "$ US dollars" },
+	{ value: "EUR", label: "€ Euros" },
+	{ value: "GBP", label: "£ Pounds" },
+	{ value: "chips", label: "Chips" },
+];
+
+/** The cards somewhere in the hand, apart from one seat's own. */
+export function usedBesides(draft: Draft, seat?: number): Set<Card> {
+	const own: readonly Card[] =
+		draft.seats.find((s) => s.seat === seat)?.cards ?? [];
+	return new Set(cardsInUse(draft).filter((card) => !own.includes(card)));
+}
+
+/** The request for the picker to set a seat's two cards. */
+export function handRequest(
+	draft: Draft,
+	seat: number,
+	onConfirm: (cards: readonly [Card, Card] | null) => void,
+): PickerRequest {
+	const player = draft.seats.find((s) => s.seat === seat);
+	return {
+		title: `${player?.name.trim() || `Seat ${seat}`}'s cards`,
+		description:
+			"Pick the two cards this player holds, or clear them when they aren't known.",
+		slots: 2,
+		value: player?.cards ?? [],
+		used: usedBesides(draft, seat),
+		mayBeEmpty: true,
+		confirm: "Done",
+		onConfirm: (cards) =>
+			onConfirm(cards.length === 2 ? [cards[0], cards[1]] : null),
+	};
+}
+
+/** The setup form: the game, the tournament, and the players. */
+export function Setup(props: {
+	draft: Draft;
+	compiled: Compiled;
+	change: (change: (draft: Draft) => Draft) => void;
+	pick: (request: PickerRequest) => void;
+	onContinue: () => void;
+}) {
+	const { draft, compiled, change } = props;
+	const problem = (id: string) =>
+		compiled.problems.find((p) => p.at.tab === "setup" && p.at.id === id)
+			?.message;
+	const cash = draft.game === "cash";
+	const money = cash && isMoney(draft.currency);
+	const headsUp = draft.seats.length === 2;
+	const players = draft.seats.map((s) => ({
+		value: String(s.seat),
+		label: `Seat ${s.seat} · ${s.name.trim() || "no name"}`,
+	}));
+	const customPosts =
+		draft.kept.posts !== null &&
+		compiled.base !== null &&
+		!postsAreStandard(draft.kept.posts, compiled.base);
+
+	return (
+		<form
+			className="flex flex-col gap-6"
+			onSubmit={(event) => {
+				event.preventDefault();
+				props.onContinue();
+			}}
+		>
+			<Section title="Game">
+				<Segmented
+					legend="Kind of game"
+					name="game"
+					value={draft.game}
+					onValue={(game) => change((d) => setGame(d, game))}
+					options={[
+						{ value: "cash", label: "Cash game" },
+						{ value: "tournament", label: "Tournament" },
+					]}
+				/>
+				<div className="grid grid-cols-2 gap-x-2 gap-y-3">
+					<SelectField
+						place="tableSize"
+						label="Seats at the table"
+						value={String(draft.tableSize)}
+						onValue={(value) => change((d) => setTableSize(d, Number(value)))}
+						options={[2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
+							value: String(n),
+							label: n === 2 ? "2 (heads-up)" : `${n}`,
+						}))}
+						problem={problem("tableSize")}
+						className={cash ? "" : "col-span-2 sm:col-span-1"}
+					/>
+					{cash && (
+						<SelectField
+							place="currency"
+							label="Currency"
+							value={draft.currency}
+							onValue={(value) => change((d) => setField(d, "currency", value))}
+							options={
+								CURRENCIES.some((c) => c.value === draft.currency)
+									? CURRENCIES
+									: [
+											...CURRENCIES,
+											{ value: draft.currency, label: draft.currency },
+										]
+							}
+							problem={problem("currency")}
+						/>
+					)}
+					<TextField
+						place="sb"
+						label="Small blind"
+						amount
+						value={draft.sb}
+						onValue={(value) => change((d) => setField(d, "sb", value))}
+						problem={problem("sb")}
+						className={cash ? "" : "col-start-1"}
+					/>
+					<TextField
+						place="bb"
+						label="Big blind"
+						amount
+						value={draft.bb}
+						onValue={(value) => change((d) => setField(d, "bb", value))}
+						problem={problem("bb")}
+					/>
+					<SelectField
+						place="anteType"
+						label="Ante"
+						value={draft.anteType}
+						onValue={(value) => change((d) => setField(d, "anteType", value))}
+						options={[
+							{ value: "none", label: "No ante" },
+							{ value: "bb", label: "Big blind ante" },
+							{ value: "each", label: "Everyone antes" },
+						]}
+						problem={problem("anteType")}
+					/>
+					<TextField
+						place="ante"
+						label="Ante amount"
+						amount
+						disabled={draft.anteType === "none"}
+						value={draft.anteType === "none" ? "" : draft.ante}
+						onValue={(value) => change((d) => setField(d, "ante", value))}
+						problem={problem("ante")}
+					/>
+					<TextField
+						place="straddle"
+						label="Straddle"
+						amount
+						placeholder="None"
+						disabled={headsUp && !draft.straddle}
+						value={draft.straddle}
+						onValue={(value) => change((d) => setField(d, "straddle", value))}
+						problem={problem("straddle")}
+						hint={
+							headsUp ? "Not heads-up." : "From the seat after the big blind."
+						}
+					/>
+					{cash && (
+						<TextField
+							place="rake"
+							label="Rake"
+							amount
+							placeholder="None"
+							value={draft.rake}
+							onValue={(value) => change((d) => setField(d, "rake", value))}
+							problem={problem("rake")}
+							hint="Taken from the pot at the end."
+						/>
+					)}
+				</div>
+				{money && (
+					<p className="text-[15px] leading-[1.4] text-muted-foreground">
+						Amounts are in {draft.currency}, with cents after a point: 0.50.
+					</p>
+				)}
+			</Section>
+
+			{!cash && (
+				<Section title="Tournament">
+					<TextField
+						place="tournament-name"
+						label="Name"
+						placeholder="Optional"
+						value={draft.tournament.name}
+						onValue={(value) => change((d) => setTournament(d, "name", value))}
+						onBlur={(event) => {
+							const name = event.target.value.trim();
+							if (name !== event.target.value)
+								change((d) => setTournament(d, "name", name));
+						}}
+						problem={problem("tournament-name")}
+					/>
+					<div className="grid grid-cols-2 gap-x-2 gap-y-3">
+						<TextField
+							place="tournament-buyIn"
+							label="Buy-in"
+							amount
+							placeholder="Optional"
+							value={draft.tournament.buyIn}
+							onValue={(value) =>
+								change((d) => setTournament(d, "buyIn", value))
+							}
+							problem={problem("tournament-buyIn")}
+						/>
+						<TextField
+							place="tournament-level"
+							label="Level"
+							amount
+							value={draft.tournament.level}
+							onValue={(value) =>
+								change((d) => setTournament(d, "level", value))
+							}
+							problem={problem("tournament-level")}
+						/>
+						<TextField
+							place="tournament-playersLeft"
+							label="Players left"
+							amount
+							placeholder="Optional"
+							value={draft.tournament.playersLeft}
+							onValue={(value) =>
+								change((d) => setTournament(d, "playersLeft", value))
+							}
+							problem={problem("tournament-playersLeft")}
+						/>
+						<TextField
+							place="tournament-payouts"
+							label="Payouts"
+							placeholder="1000, 600, 400"
+							value={draft.tournament.payouts}
+							onValue={(value) =>
+								change((d) => setTournament(d, "payouts", value))
+							}
+							problem={problem("tournament-payouts")}
+						/>
+					</div>
+				</Section>
+			)}
+
+			<Section title="Players" place="players">
+				{problem("players") && <ProblemText>{problem("players")}</ProblemText>}
+				<div className="grid grid-cols-2 gap-x-2 gap-y-3">
+					<SelectField
+						place="button"
+						label="Button"
+						value={String(draft.buttonSeat)}
+						onValue={(value) => change((d) => setButton(d, Number(value)))}
+						options={players}
+						problem={problem("button")}
+					/>
+					<SelectField
+						place="hero"
+						label="Hero"
+						value={draft.heroSeat === null ? "" : String(draft.heroSeat)}
+						onValue={(value) =>
+							change((d) => setHero(d, value ? Number(value) : null))
+						}
+						options={[{ value: "", label: "No hero" }, ...players]}
+						problem={problem("hero")}
+					/>
+				</div>
+				<Segmented
+					legend="Stacks in"
+					labelled
+					name="stack-unit"
+					value={draft.stackUnit}
+					onValue={(unit) => change((d) => setStackUnit(d, unit))}
+					options={[
+						{ value: "chips", label: money ? draft.currency : "Chips" },
+						{ value: "bb", label: "Big blinds" },
+					]}
+				/>
+				{(customPosts || problem("posts")) && (
+					<div
+						id={placeId("posts")}
+						tabIndex={-1}
+						className="flex flex-col gap-2 outline-none"
+					>
+						{problem("posts") && (
+							<ProblemText>
+								<span className="font-bold">Blinds and antes.</span>{" "}
+								{problem("posts")}
+							</ProblemText>
+						)}
+						{customPosts && (
+							<p className="text-[15px] leading-[1.4] text-muted-foreground">
+								<span className="font-bold text-foreground">
+									Blinds and antes are kept as they were posted,
+								</span>{" "}
+								which is not the usual way (a dead blind, say, or a straddle
+								from another seat). Changing the blinds, the ante, the straddle,
+								the button, a stack or the seats posts them again the usual way.
+							</p>
+						)}
+					</div>
+				)}
+
+				<div>
+					<div
+						aria-hidden="true"
+						className={`${label} hidden grid-cols-[3.5rem_minmax(0,1fr)_6rem_4.75rem_2.75rem] gap-2 pb-1 sm:grid`}
+					>
+						<span>Seat</span>
+						<span>Name</span>
+						<span>Stack</span>
+						<span>Cards</span>
+					</div>
+					<ul>
+						{Array.from({ length: draft.tableSize }, (_, i) => i + 1).map(
+							(number) => {
+								const seat = draft.seats.find((s) => s.seat === number);
+								if (!seat)
+									return (
+										<li
+											key={number}
+											className="flex items-center gap-2 border-t border-border py-1"
+										>
+											<span className={`${label} w-14 shrink-0 tabular-nums`}>
+												{number}
+											</span>
+											<span className="flex-1 text-[15px] text-muted-foreground">
+												Empty seat
+											</span>
+											<Button
+												type="button"
+												variant="ghost"
+												size="touch"
+												aria-label={`Add a player to seat ${number}`}
+												onClick={() => change((d) => addSeat(d, number))}
+											>
+												Add player
+											</Button>
+										</li>
+									);
+								const who = seat.name.trim() || `seat ${number}`;
+								const problems = ["name", "stack", "cards"]
+									.map((part) => problem(`seat-${number}-${part}`))
+									.filter(Boolean);
+								return (
+									<li
+										key={number}
+										data-seat={number}
+										className="grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)_2.75rem] items-center gap-2 border-t border-border py-2 sm:grid-cols-[3.5rem_minmax(0,1fr)_6rem_4.75rem_2.75rem]"
+									>
+										<span className="flex flex-col items-start gap-0.5">
+											<span className={`${label} tabular-nums`}>
+												<span className="text-foreground">{number}</span>{" "}
+												{compiled.positions[number]}
+											</span>
+											{draft.heroSeat === number && (
+												<span className="bg-primary px-1 text-xs font-bold uppercase tracking-[0.06em] text-primary-foreground">
+													Hero
+												</span>
+											)}
+										</span>
+										<input
+											id={placeId(`seat-${number}-name`)}
+											type="text"
+											autoComplete="off"
+											spellCheck={false}
+											aria-label={`Name of seat ${number}`}
+											aria-invalid={
+												problem(`seat-${number}-name`) ? true : undefined
+											}
+											placeholder="Name"
+											maxLength={40}
+											className={`${field} col-span-2 h-11 min-w-0 px-3 text-sm font-semibold aria-invalid:border-2 aria-invalid:border-destructive sm:col-span-1`}
+											value={seat.name}
+											onChange={(event) =>
+												change((d) =>
+													setSeat(d, number, { name: event.target.value }),
+												)
+											}
+											onBlur={(event) => {
+												// Spaces around a typed name are not part of it.
+												const name = event.target.value.trim();
+												if (name !== event.target.value)
+													change((d) => setSeat(d, number, { name }));
+											}}
+										/>
+										<input
+											id={placeId(`seat-${number}-stack`)}
+											type="text"
+											inputMode="decimal"
+											autoComplete="off"
+											aria-label={`Stack of ${who}`}
+											aria-invalid={
+												problem(`seat-${number}-stack`) ? true : undefined
+											}
+											placeholder="Stack"
+											className={`${field} col-start-2 row-start-2 h-11 min-w-0 px-3 text-sm font-semibold tabular-nums aria-invalid:border-2 aria-invalid:border-destructive sm:col-start-auto sm:row-start-auto`}
+											value={seat.stack}
+											onChange={(event) =>
+												change((d) =>
+													setSeat(d, number, { stack: event.target.value }),
+												)
+											}
+										/>
+										<button
+											id={placeId(`seat-${number}-cards`)}
+											type="button"
+											aria-label={`Cards of ${who}: ${seat.cards ? seat.cards.map(cardText).join(" ") : "not set"}`}
+											className={`${field} col-start-3 row-start-2 flex h-11 items-center justify-center gap-1 hover:bg-muted active:translate-y-px sm:col-start-auto sm:row-start-auto`}
+											onClick={() =>
+												props.pick(
+													handRequest(draft, number, (cards) =>
+														change((d) => setCards(d, number, cards)),
+													),
+												)
+											}
+										>
+											{seat.cards ? (
+												seat.cards.map((card) => (
+													<CardFace key={card} card={card} />
+												))
+											) : (
+												<>
+													<EmptyCard />
+													<EmptyCard />
+												</>
+											)}
+										</button>
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon-touch"
+											className="col-start-4 row-start-1 sm:col-start-auto sm:row-start-auto"
+											aria-label={`Empty seat ${number}`}
+											title={
+												headsUp
+													? "A hand needs two players"
+													: `Empty seat ${number}`
+											}
+											disabled={headsUp}
+											onClick={() => change((d) => removeSeat(d, number))}
+										>
+											<svg
+												aria-hidden="true"
+												width="16"
+												height="16"
+												viewBox="0 0 16 16"
+												fill="none"
+												stroke="currentColor"
+												strokeWidth="2"
+											>
+												<path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+											</svg>
+										</Button>
+										{problems.length > 0 && (
+											<div className="col-span-full">
+												<ProblemText>{problems.join(" ")}</ProblemText>
+											</div>
+										)}
+									</li>
+								);
+							},
+						)}
+					</ul>
+				</div>
+			</Section>
+
+			<Button
+				type="submit"
+				variant="outline"
+				size="touch"
+				className="self-start"
+			>
+				Continue to the actions
+			</Button>
+		</form>
+	);
+}
+
+/** A card that isn't set: the outline of a small card face. */
+export function EmptyCard() {
+	return (
+		<span className="inline-block h-5 w-7 border border-dashed border-input" />
+	);
+}

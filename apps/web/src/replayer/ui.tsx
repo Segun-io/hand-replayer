@@ -25,6 +25,10 @@ const RANK_NAMES: Record<string, string> = {
 	A: "Ace",
 };
 
+/** A card in words: "Ace of spades". */
+export const cardName = (card: Card) =>
+	`${RANK_NAMES[card[0]] ?? card[0]} of ${SUIT_NAMES[card[1] as Suit]}`;
+
 /** A small card face, with the suit's colour on it as on the table. */
 export function CardFace({ card }: { card: Card }) {
 	const rank = card[0];
@@ -32,7 +36,7 @@ export function CardFace({ card }: { card: Card }) {
 	return (
 		<span
 			role="img"
-			aria-label={`${RANK_NAMES[rank] ?? rank} of ${SUIT_NAMES[suit]}`}
+			aria-label={cardName(card)}
 			className={`inline-flex h-5 min-w-7 items-center justify-center border border-card-edge bg-card-face px-0.5 text-[13px] leading-none font-bold normal-case tracking-normal ${SUIT_COLOURS[suit]}`}
 		>
 			{rank === "T" ? "10" : rank}

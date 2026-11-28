@@ -3,8 +3,8 @@ import { api } from "@hand-replayer/backend/api";
 import type { HandRecord } from "@hand-replayer/engine";
 import { Button } from "@hand-replayer/ui/components/button";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
 import { ReplayView } from "./replay-view";
 import { useEditToken } from "./saved-hands";
 import { DeleteButton, ShareDialog } from "./share";
@@ -18,7 +18,16 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 	const { publicId, embed } = props;
 	const hand = useQuery(convexQuery(api.hands.get, { publicId }));
 	const editToken = useEditToken(publicId);
-	const [sharing, setSharing] = useState(false);
+	// Opened by saving the hand in the editor: the share dialog is the end of
+	// that save. The entry then forgets it, so a reload doesn't open it again.
+	const shared = useRouterState({ select: (s) => s.location.state.shared });
+	const [sharing, setSharing] = useState(shared !== undefined);
+	const [copied, setCopied] = useState(shared === "copied");
+	const navigate = useNavigate();
+	useEffect(() => {
+		if (shared !== undefined)
+			navigate({ to: ".", replace: true, state: {}, resetScroll: false });
+	}, [shared, navigate]);
 	// The query hands back a new object whenever the connection comes back,
 	// even for the same hand. The server's `updatedAt` changes only when the
 	// hand does, so the replay keeps its place and its switches until then.
@@ -72,7 +81,16 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 			actions={
 				<>
 					{editToken && (
-						<DeleteButton publicId={publicId} editToken={editToken} />
+						<>
+							<Link
+								to="/h/$publicId/edit"
+								params={{ publicId }}
+								className="inline-flex h-11 items-center border border-input bg-card px-4 text-sm font-semibold outline-none hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px"
+							>
+								Edit
+							</Link>
+							<DeleteButton publicId={publicId} editToken={editToken} />
+						</>
 					)}
 					<Button
 						variant="outline"
@@ -83,8 +101,13 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 					</Button>
 					<ShareDialog
 						open={sharing}
-						onOpenChange={setSharing}
+						onOpenChange={(open) => {
+							setSharing(open);
+							// "Saved" is said once, by the dialog the save opened.
+							if (!open) setCopied(false);
+						}}
 						publicId={publicId}
+						copied={copied}
 					/>
 				</>
 			}
@@ -98,10 +121,10 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
  * fail here when the engine moves on.
  */
 const RECORD_VERSION: HandRecord["version"] = 2;
-const newer = (record: HandRecord) =>
+export const newer = (record: HandRecord) =>
 	typeof record.version === "number" && record.version > RECORD_VERSION;
 
-function Message(props: {
+export function Message(props: {
 	embed?: boolean;
 	title: string;
 	text?: string;
