@@ -43,13 +43,22 @@ function choose(n: number, k: number): number {
  * board. Never samples. Uses no DOM or Node APIs, so it runs in a Web Worker.
  */
 export function equity(input: EquityInput): EquityResult {
+	if (!input || !Array.isArray(input.hands)) {
+		throw new Error("hands must be an array of two-card hands");
+	}
 	const { hands, board = [], dead = [], onProgress } = input;
 	if (hands.length < 2 || hands.length > 9) {
 		throw new Error(`Expected 2 to 9 hands, got ${hands.length}`);
 	}
 	for (const hand of hands) {
-		if (hand.length !== 2) {
-			throw new Error(`Each hand needs 2 cards, got ${hand.length}`);
+		if (
+			!Array.isArray(hand) ||
+			hand.length !== 2 ||
+			hand.some((card) => typeof card !== "string")
+		) {
+			throw new Error(
+				`Each hand needs 2 cards, got ${hand?.length ?? "invalid"}`,
+			);
 		}
 	}
 	if (![0, 3, 4, 5].includes(board.length)) {

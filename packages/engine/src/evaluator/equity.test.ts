@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { compareRanks, referenceRank } from "../../test/reference";
 import { parseCards } from "./cards";
 import { equity } from "./equity";
-import { compareRanks, referenceRank } from "./reference";
 
 const cards = (text: string) => text.split(" ");
 const pct = (x: number) => x * 100;
@@ -135,6 +135,10 @@ describe("equity on later streets", () => {
 
 describe("equity input and progress", () => {
 	it("rejects bad input", () => {
+		// Untyped callers can pass a flattened array despite the static API.
+		expect(() => equity({ hands: ["As", "Ah", "Ks", "Kh"] as never })).toThrow(
+			/Each hand/,
+		);
 		expect(() => equity({ hands: [cards("As Ah")] })).toThrow(/2 to 9/);
 		expect(() => equity({ hands: [cards("As Ah"), cards("Ks")] })).toThrow(
 			/2 cards/,

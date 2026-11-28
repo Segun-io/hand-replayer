@@ -92,6 +92,11 @@ export function evaluateSuitMasks(
 	s2: number,
 	s3: number,
 ): number {
+	for (const mask of [s0, s1, s2, s3]) {
+		if (!Number.isInteger(mask) || mask < 0 || mask >= MASKS) {
+			throw new Error(`Invalid suit mask ${mask}`);
+		}
+	}
 	// With 7 or fewer cards a flush rules out quads and a full house, so it can
 	// be decided first.
 	let flush = 0;
@@ -158,6 +163,9 @@ export function evaluateCodes(codes: readonly CardCode[]): number {
 	}
 	const suits = [0, 0, 0, 0];
 	for (const code of codes) {
+		if (!Number.isInteger(code) || code < 0 || code > 51) {
+			throw new Error(`Invalid card code ${code}`);
+		}
 		const bit = 1 << (code >> 2);
 		if (suits[code & 3] & bit) throw new Error("Duplicate card");
 		suits[code & 3] |= bit;
