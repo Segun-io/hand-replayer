@@ -1,5 +1,5 @@
 import { api } from "@hand-replayer/backend/api";
-import { formatAmount } from "@hand-replayer/engine";
+import { formatAmount, type HandRecord } from "@hand-replayer/engine";
 import { sceneAt, type Timeline, type Units } from "@hand-replayer/table";
 import { Button } from "@hand-replayer/ui/components/button";
 import {
@@ -116,6 +116,8 @@ export function EditorPage(props: {
 	const [listed, setListed] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [failure, setFailure] = useState<string | null>(null);
+	// A new hand waiting in the save dialog for the person check.
+	const [creating, setCreating] = useState<HandRecord | null>(null);
 	const navigate = useNavigate();
 	const createHand = useCreateHand();
 	const update = useAction(api.hands.update);
@@ -197,6 +199,16 @@ export function EditorPage(props: {
 		});
 	};
 
+	/** Goes to the saved hand, on purpose: nothing asks to stay. */
+	const leave = (publicId: string, shared?: "copied" | "saved") => {
+		leaving.current = true;
+		return navigate({
+			to: "/h/$publicId",
+			params: { publicId },
+			state: shared ? { shared } : undefined,
+		});
+	};
+
 	const save = async (asNew = false) => {
 		const target = asNew || gone ? undefined : saved;
 		if (!compiled.record) {
@@ -204,31 +216,33 @@ export function EditorPage(props: {
 			if (compiled.problems[0]) goToProblem(compiled.problems[0]);
 			return;
 		}
-		const leave = (publicId: string, shared?: "copied" | "saved") => {
-			leaving.current = true;
-			return navigate({
-				to: "/h/$publicId",
-				params: { publicId },
-				state: shared ? { shared } : undefined,
-			});
-		};
 		if (target && !dirty && !props.elsewhere) return leave(target.publicId);
-		setSaving(true);
+		const record = recordToSave(compiled.record);
 		setFailure(null);
+		// A new hand is saved from the share dialog, after the person check.
+		if (!target) return setCreating(record);
+		setSaving(true);
 		try {
-			const record = recordToSave(compiled.record);
-			if (target) {
-				await update({ ...target, record });
-				await leave(target.publicId);
-			} else {
-				const publicId = await createHand(record);
-				const copied = await copy(absolute(handPath(publicId)));
-				await leave(publicId, copied ? "copied" : "saved");
-			}
+			await update({ ...target, record });
+			await leave(target.publicId);
 			// The page is leaving: it stays "Saving…" until it has.
 		} catch (error) {
 			setFailure(failureMessage(error, "Couldn't save the hand. Try again."));
 			setSaving(false);
+		}
+	};
+
+	/** "Save" in the dialog: a refusal is thrown back to it, and the draft stays. */
+	const saveNew = async (record: HandRecord, turnstileToken: string) => {
+		setSaving(true);
+		try {
+			const publicId = await createHand(record, turnstileToken);
+			const copied = await copy(absolute(handPath(publicId)));
+			await leave(publicId, copied ? "copied" : "saved");
+			// The page is leaving: it stays "Saving…" until it has.
+		} catch (error) {
+			setSaving(false);
+			throw error;
 		}
 	};
 
@@ -393,10 +407,19 @@ export function EditorPage(props: {
 
 			<CardPicker request={picker} onClose={() => setPicker(null)} />
 			<ShareDialog
-				open={failure !== null}
-				onOpenChange={(open) => !open && setFailure(null)}
+				open={failure !== null || creating !== null}
+				onOpenChange={(open) => {
+					if (open) return;
+					setFailure(null);
+					setCreating(null);
+				}}
 				publicId={null}
 				error={failure}
+				onSave={
+					creating
+						? (turnstileToken) => saveNew(creating, turnstileToken)
+						: undefined
+				}
 			/>
 			<Dialog
 				open={blocker.status === "blocked"}

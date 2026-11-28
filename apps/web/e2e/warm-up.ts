@@ -1,4 +1,5 @@
 import { chromium, type Page } from "@playwright/test";
+import { setLocalTurnstileSecret } from "../../../scripts/local-turnstile-secret.mjs";
 
 // Vite compiles the app's client modules the first time a browser asks for
 // them, and each route has modules of its own. With several runs at once on
@@ -17,7 +18,31 @@ const ROUTES: [string, (page: Page) => Promise<void>][] = [
 	],
 ];
 
+/**
+ * The saves in these tests need the internet: the page loads Cloudflare's
+ * Turnstile script, and the local backend calls Cloudflare's siteverify. Say
+ * so up front, not as a save that times out.
+ */
+async function cloudflareReachable() {
+	const url = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+	try {
+		const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+		if (response.ok) return;
+		throw new Error(`HTTP ${response.status}`);
+	} catch (error) {
+		throw new Error(
+			`These tests need the internet: they reach Cloudflare Turnstile at challenges.cloudflare.com, from the browser and from the local backend, and ${url} couldn't be fetched (${error instanceof Error ? error.message : error}).`,
+		);
+	}
+}
+
 export default async function warmUp() {
+	if (!process.env.E2E_NO_BACKEND) {
+		await cloudflareReachable();
+		// Cloudflare's always-pass test secret on this run's backend. The
+		// script that starts the backend sets it too, but in the background.
+		await setLocalTurnstileSecret("pass", { url: process.env.E2E_CONVEX_URL });
+	}
 	const browser = await chromium.launch();
 	try {
 		const context = await browser.newContext({

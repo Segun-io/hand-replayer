@@ -290,7 +290,16 @@ async function main() {
 		"Web server",
 		"pnpm",
 		["dev", "--host", "127.0.0.1", "--port", String(webPort), "--strictPort"],
-		{ cwd: WEB, env: { ...env, VITE_CONVEX_URL: convexUrl } },
+		{
+			cwd: WEB,
+			env: {
+				...env,
+				VITE_CONVEX_URL: convexUrl,
+				// Cloudflare's always-pass test site key; the backend has the
+				// matching test secret (scripts/local-turnstile-secret.mjs).
+				VITE_TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+			},
+		},
 	);
 	servers.push(web);
 	groups.push(web);

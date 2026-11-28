@@ -398,24 +398,165 @@ async function admit(ctx: MutationCtx, record: unknown, freedBytes: number) {
 	};
 }
 
+// The check that a save comes from a person in a browser: Cloudflare
+// Turnstile. The page's widget gives a token; `create` asks Cloudflare
+// whether it is good before it does anything else, so a request without a
+// good token costs no save attempt against the hour.
+
+const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+/** Cloudflare's documented longest token. */
+export const MAX_TURNSTILE_TOKEN_LENGTH = 2048;
+/** How long `create` waits for Cloudflare before refusing the save. */
+export const SITEVERIFY_TIMEOUT_MS = 10_000;
+
+/** What `create` says for a missing, invalid, expired or reused token. */
+export const UNVERIFIED = {
+	code: "unverified",
+	message:
+		"The check that you're a person didn't pass, so the hand wasn't saved. Complete the check again, then save.",
+} as const;
+/**
+ * What it says when the check couldn't be made: Cloudflare didn't answer in
+ * time or answered with something other than a verdict. The save is refused
+ * (it fails closed).
+ */
+export const CHECK_UNAVAILABLE = {
+	code: "check_unavailable",
+	message:
+		"Couldn't check that you're a person, so the hand wasn't saved. Try again in a moment.",
+} as const;
+/**
+ * What it says when this deployment's own setup is at fault: it has no
+ * secret, or Cloudflare doesn't know the one it has. Waiting doesn't fix
+ * that, so it is told apart from `CHECK_UNAVAILABLE`, for the owner more than
+ * the visitor. It tells a caller only that nothing can be saved, which any
+ * failed save tells them too.
+ */
+export const CHECK_MISCONFIGURED = {
+	code: "check_misconfigured",
+	message:
+		"The check that you're a person isn't working on this site, so the hand wasn't saved. Try again later.",
+} as const;
+
+/** Cloudflare's error codes that say this deployment's secret is wrong. */
+const SECRET_ERRORS = new Set(["missing-input-secret", "invalid-input-secret"]);
+/** Cloudflare's error codes that are about the request, not the visitor. */
+const SERVER_SIDE_ERRORS = new Set([
+	...SECRET_ERRORS,
+	"bad-request",
+	"internal-error",
+]);
+/**
+ * What an error code from Cloudflare looks like. Only codes of this shape are
+ * logged, so a reply can't put anything else, a secret say, into the log.
+ */
+const ERROR_CODE = /^[a-z-]{1,40}$/;
+
+/**
+ * Asks Cloudflare whether a Turnstile token is good, and throws
+ * `UNVERIFIED`, `CHECK_UNAVAILABLE` or `CHECK_MISCONFIGURED` if it isn't.
+ * Only `success === true` in a 2xx answer passes. The secret is read here
+ * and nowhere else; it goes only into the request body to Cloudflare. Neither
+ * it nor the token is logged, and Cloudflare's answer never reaches the
+ * client: only the fixed refusals do. Cloudflare answers a request it
+ * refuses (a wrong secret) with HTTP 400 and its error codes, so the body is
+ * read whatever the status, and the codes are logged. No `remoteip` is sent,
+ * because Convex functions don't see the caller's address. A token is single
+ * use, so the page gets a fresh one for every attempt.
+ */
+async function verifyPerson(token: unknown): Promise<void> {
+	if (
+		typeof token !== "string" ||
+		token.length === 0 ||
+		token.length > MAX_TURNSTILE_TOKEN_LENGTH
+	)
+		throw new ConvexError(UNVERIFIED);
+	const secret = process.env.TURNSTILE_SECRET_KEY;
+	if (!secret) {
+		console.error("Saving is refused: TURNSTILE_SECRET_KEY is not set.");
+		throw new ConvexError(CHECK_MISCONFIGURED);
+	}
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), SITEVERIFY_TIMEOUT_MS);
+	let status: number;
+	let body: string;
+	try {
+		const response = await fetch(SITEVERIFY, {
+			method: "POST",
+			body: new URLSearchParams({ secret, response: token }),
+			signal: controller.signal,
+		});
+		status = response.status;
+		body = await response.text();
+	} catch (error) {
+		// The error is ours or the network's, and holds neither the secret nor
+		// the token; it is logged by name only, to be sure.
+		const reason = error instanceof Error ? error.name : "unknown";
+		console.warn(
+			`Turnstile siteverify couldn't be reached (${reason}); save refused.`,
+		);
+		throw new ConvexError(CHECK_UNAVAILABLE);
+	} finally {
+		clearTimeout(timer);
+	}
+	let outcome: unknown;
+	try {
+		outcome = JSON.parse(body);
+	} catch {
+		outcome = null;
+	}
+	const verdict =
+		typeof outcome === "object" && outcome !== null
+			? (outcome as { success?: unknown; "error-codes"?: unknown })
+			: null;
+	const ok = status >= 200 && status < 300;
+	if (ok && verdict?.success === true) return;
+	const codes = Array.isArray(verdict?.["error-codes"])
+		? (verdict["error-codes"] as unknown[]).filter(
+				(c): c is string => typeof c === "string" && ERROR_CODE.test(c),
+			)
+		: [];
+	const said = `HTTP ${status}${codes.length > 0 ? `, ${codes.join(", ")}` : ""}`;
+	if (codes.some((code) => SECRET_ERRORS.has(code))) {
+		console.error(
+			`Turnstile siteverify refused this deployment's secret (${said}); save refused. Check the secret in the Convex environment.`,
+		);
+		throw new ConvexError(CHECK_MISCONFIGURED);
+	}
+	if (
+		!ok ||
+		verdict?.success !== false ||
+		codes.some((code) => SERVER_SIDE_ERRORS.has(code))
+	) {
+		console.warn(
+			`Turnstile siteverify gave no verdict (${said}); save refused.`,
+		);
+		throw new ConvexError(CHECK_UNAVAILABLE);
+	}
+	throw new ConvexError(UNVERIFIED);
+}
+
 /**
  * Saves a hand. Returns its public id and its edit token; the token is not
- * kept and can't be got again.
+ * kept and can't be got again. `turnstileToken` is the token of the page's
+ * Turnstile widget, checked with Cloudflare first (`verifyPerson`).
  *
- * An action, so that the id and the token come from a random source Convex
- * documents no determinism for. The docs describe a mutation's randomness as
- * seeded, with the seed an implicit argument, so that a mutation can be
- * replayed; they promise nothing about that seed being secret. An edit token
- * is a secret, so it is made here. The action does no other work: the
- * record is checked only inside `insert`, whose time limit bounds whatever
- * the engine does with it.
+ * An action, so that it can call Cloudflare, and so that the id and the
+ * token come from a random source Convex documents no determinism for. The
+ * docs describe a mutation's randomness as seeded, with the seed an implicit
+ * argument, so that a mutation can be replayed; they promise nothing about
+ * that seed being secret. An edit token is a secret, so it is made here. The
+ * action does no other work: the record is checked only inside `insert`,
+ * whose time limit bounds whatever the engine does with it.
  */
 export const create = action({
-	args: { record: v.any() },
+	args: { record: v.any(), turnstileToken: v.optional(v.any()) },
 	handler: async (
 		ctx,
-		{ record },
+		{ record, turnstileToken },
 	): Promise<{ publicId: string; editToken: string }> => {
+		// First, before the record is looked at or the attempt is counted.
+		await verifyPerson(turnstileToken);
 		const editToken = randomEditToken();
 		const editTokenHash = await sha256(editToken);
 		// 62^16 ids: a clash is all but impossible, but costs only a retry.

@@ -21,5 +21,11 @@ if [ "$#" -eq 0 ]; then
 fi
 node "$SCRIPT_DIR/check-local-convex.mjs" "$@"
 
+# Saving needs a Turnstile secret. Once the backend is up, give it
+# Cloudflare's always-pass test secret (never a real one); this exits by
+# itself. It sets it on E2E_CONVEX_URL when scripts/e2e.mjs runs this, and
+# on 3210 otherwise.
+node "$SCRIPT_DIR/local-turnstile-secret.mjs" pass --wait &
+
 CONVEX_AGENT_MODE=anonymous CONVEX_ALLOW_ANONYMOUS=true \
 	exec pnpm --filter @hand-replayer/backend dev "$@"
