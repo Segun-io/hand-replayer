@@ -17,6 +17,7 @@ import { awardPots, replay, validate } from "../rules";
 import evCashout from "./fixtures/ev_cashout.txt?raw";
 import bbAnte from "./fixtures/mtt_bb_ante.txt?raw";
 import multiway from "./fixtures/multiway_allin.txt?raw";
+import realNoParts from "./fixtures/real_2020_mtt_total_pot_no_parts.txt?raw";
 import restraddle from "./fixtures/restraddle.txt?raw";
 import runItTwice from "./fixtures/run_it_twice.txt?raw";
 import sidePotRake from "./fixtures/side_pot_rake.txt?raw";
@@ -44,6 +45,7 @@ const fixtures = {
 	"straddle_cutoff.txt": straddleCutoff,
 	"restraddle.txt": restraddle,
 	"side_pot_rake.txt": sidePotRake,
+	"real_2020_mtt_total_pot_no_parts.txt": realNoParts,
 };
 
 const parseOne = (text: string) => {
@@ -52,10 +54,12 @@ const parseOne = (text: string) => {
 	expect(result.hands).toHaveLength(1);
 	return result.hands[0];
 };
-const withoutRaw = (h: HandRecord) => ({
-	...h,
-	source: h.source && { ...h.source, rawText: "" },
-});
+/** The record with `source.rawText` removed, so only the record's fields are left. */
+const withoutRaw = (h: HandRecord): HandRecord => {
+	if (!h.source) return h;
+	const { rawText: _rawText, ...source } = h.source;
+	return { ...h, source };
+};
 /** The error list for a text that should give no hand. */
 const rejected = (text: string) => {
 	const result = parseGGPoker(text);
@@ -838,7 +842,7 @@ describe("exportGGPoker", () => {
 		["restraddle.txt", restraddle],
 		["side_pot_rake.txt", sidePotRake],
 	])("reproduces %s byte for byte", (_, text) => {
-		expect(exportGGPoker(parseOne(text))).toBe(text);
+		expect(exportGGPoker(withoutRaw(parseOne(text)))).toBe(text);
 	});
 
 	it("takes the rake from each side pot in proportion, rounded down", () => {
@@ -901,10 +905,17 @@ describe("exportGGPoker", () => {
 	});
 });
 
+/** The parts of the rake GGPoker writes for a record with only a rake. */
+const rakeOnly = (rake: number) =>
+	(["rake", "jackpot", "bingo", "fortune", "tax"] as const).map((kind) => ({
+		kind,
+		amount: kind === "rake" ? rake : 0,
+	}));
+
 /** A hand as the editor would build it: cash, no source. */
 const editorCash: HandRecord = {
-	version: 1,
-	schemaVersion: 1,
+	version: 2,
+	schemaVersion: 2,
 	game: "NLHE",
 	tableSize: 6,
 	sb: 25,
@@ -960,6 +971,8 @@ describe("records built in code", () => {
 		// The show with no cards of its own takes the seat's cards.
 		expect(parsed).toEqual({
 			...editorCash,
+			tableName: "Replayer",
+			deductions: rakeOnly(100),
 			showdown: [
 				{ seat: 4, type: "show", cards: ["Ac", "Kd"] },
 				{ seat: 3, type: "show", cards: ["Js", "Jh"] },
@@ -1007,7 +1020,11 @@ describe("records built in code", () => {
 		expect(text).toContain("Seat 1: Ana (small blind) folded before Flop\n");
 		expect(text).toContain("Seat 3: Hero (big blind) collected ($0.5)\n");
 		const { source: _source, ...parsed } = parseOne(text);
-		expect(parsed).toEqual(headsUp);
+		expect(parsed).toEqual({
+			...headsUp,
+			tableName: "Replayer",
+			deductions: rakeOnly(0),
+		});
 	});
 
 	it("write a folded player's show after the last card", () => {
@@ -1065,9 +1082,14 @@ describe("between GGPoker and PokerStars", () => {
 	// PokerStars writes a tournament name it can't keep as its buy-in, and
 	// each site reads the buy-in differently, so those two fields are left out.
 	const comparable = (h: HandRecord) => {
-		const { source: _source, tournament, ...rest } = h;
+		// PokerStars lists only the rake, where GGPoker lists its parts.
+		const { source: _source, tournament, deductions: _deductions, ...rest } = h;
 		return {
 			...rest,
+			// A PokerStars tournament table is "<tournament id> <table number>",
+			// a GGPoker one the number alone. A cash table from the other site
+			// gets a made-up name.
+			tableName: tournament ? rest.tableName?.replace(/^\d+ /, "") : undefined,
 			showdown:
 				rest.showdown && [...rest.showdown].sort((a, b) => a.seat - b.seat),
 			tournament: tournament && { ...tournament, name: "", buyIn: 0 },

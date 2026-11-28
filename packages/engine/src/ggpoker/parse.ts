@@ -3,6 +3,8 @@ import {
 	type Board,
 	type Card,
 	card,
+	type Deduction,
+	fingerprint,
 	type HandRecord,
 	type Seat,
 } from "../hand";
@@ -177,7 +179,9 @@ function parseHand(
 	let section: "posts" | "actions" | "summary" = "posts";
 	let summaryLine = lines.length - 1;
 	let sawSummary = false;
-	let totalPot: { line: number; amount: number; rake: number } | undefined;
+	let totalPot:
+		| { line: number; amount: number; rake: number; deductions: Deduction[] }
+		| undefined;
 	const collected: Collected[] = [];
 	const summaryWon = new Map<number, { line: number; amount: number }>();
 	const cashedOut = new Set<number>();
@@ -222,14 +226,21 @@ function parseHand(
 				const total = amount(first.slice("Total pot ".length));
 				let rake = 0;
 				let ok = total !== null;
+				const deductions: Deduction[] = [];
 				for (const part of parts) {
-					const m = /^(?:Rake|Jackpot|Bingo|Fortune|Tax) (\S+)$/.exec(part);
-					const n = m ? amount(m[1]) : null;
-					if (n === null) ok = false;
-					else rake += n;
+					const m = /^(Rake|Jackpot|Bingo|Fortune|Tax) (\S+)$/.exec(part);
+					const n = m ? amount(m[2]) : null;
+					if (m === null || n === null) ok = false;
+					else {
+						rake += n;
+						deductions.push({
+							kind: m[1].toLowerCase() as Deduction["kind"],
+							amount: n,
+						});
+					}
 				}
 				if (!ok || total === null) fail(i, "Unrecognised total pot line");
-				else totalPot = { line: i, amount: total, rake };
+				else totalPot = { line: i, amount: total, rake, deductions };
 				continue;
 			}
 			if (
@@ -500,8 +511,8 @@ function parseHand(
 			.reduce((sum, a) => sum + ("amount" in a ? a.amount : 0), 0) ===
 		seats.find((s) => s.seat === bbSeat)?.stack;
 	const hand: HandRecord = {
-		version: 1,
-		schemaVersion: 1,
+		version: 2,
+		schemaVersion: 2,
 		game: "NLHE",
 		tableSize,
 		sb,
@@ -526,11 +537,15 @@ function parseHand(
 		...(secondBoard ? { secondBoard: secondBoard as Board } : {}),
 		...(showdown.length ? { showdown } : {}),
 		rake: totalPot?.rake ?? 0,
+		// An empty list is kept: "Total pot 588" is written back without parts.
+		...(totalPot ? { deductions: totalPot.deductions } : {}),
+		tableName: table[1],
 		...(tournament ? { tournament } : {}),
 		source: {
 			site: "GGPoker",
 			originalHandId: handId,
 			playedAt,
+			headerTime: timeText,
 			rawText: rawLines.join("\n"),
 		},
 	};
@@ -550,7 +565,12 @@ function parseHand(
 		summaryWon,
 		cashedOut,
 	});
-	return errors.length ? done() : { hand, errors };
+	if (errors.length) return done();
+	const source = hand.source as NonNullable<HandRecord["source"]>;
+	return {
+		hand: { ...hand, source: { ...source, fingerprint: fingerprint(hand) } },
+		errors,
+	};
 }
 
 const boardSize = (b: Board | undefined) =>

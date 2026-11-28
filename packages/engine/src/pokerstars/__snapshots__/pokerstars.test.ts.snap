@@ -577,7 +577,7 @@ Seat 6: HRfix_Jay folded on the Flop
 `;
 
 exports[`records built in code > export with a synthetic numeric id and table name 1`] = `
-"PokerStars Hand #916280775090:  Hold'em No Limit (€1.00/€2.00 EUR) - 2026/11/28 12:00:00 UTC [2026/11/28 07:00:00 ET]
+"PokerStars Hand #931331646533:  Hold'em No Limit (€1.00/€2.00 EUR) - 2026/11/28 12:00:00 UTC [2026/11/28 07:00:00 ET]
 Table 'Replayer' 6-max Seat #1 is the button
 Seat 1: Hero (€200 in chips) 
 Seat 3: Villain One (€150.50 in chips) 
@@ -616,7 +616,7 @@ Seat 4: Villain: Two (big blind) showed [Jh Js] and lost with a pair of Jacks
 
 exports[`records built in code > round-trip through export 1`] = `
 "PokerStars Hand #245678901234: Tournament #3456789012, $3.00+$0.30 USD Hold'em No Limit - Level IV (100/200) - 2026/07/04 23:59:30 UTC [2026/07/04 19:59:30 ET]
-Table '3456789012 1' 9-max Seat #8 is the button
+Table '3456789012 7' 9-max Seat #8 is the button
 Seat 2: short (1000 in chips)
 Seat 5: Hero (4000 in chips)
 Seat 7: middle (2525 in chips)

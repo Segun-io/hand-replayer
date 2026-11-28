@@ -24,6 +24,13 @@ export function formatAmount(n: number, cash: boolean): string {
 	return `$${group(Math.floor(n / 100))}${decimals}`;
 }
 
+/**
+ * Whether a tournament's name can be a GGPoker header's title: one line with
+ * no space at either end. The exporter writes the buy-in otherwise.
+ */
+export const namesTitle = (name: string) =>
+	name.trim() === name && /^[^\r\n]+$/.test(name);
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /**
