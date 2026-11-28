@@ -7,3 +7,6 @@ playwright-report
 test-results
 .env*
 !.env.example
+
+# Actual and diff images left by scripts/table-screenshots.sh
+apps/web/e2e/table.spec.ts-snapshots/.failed
