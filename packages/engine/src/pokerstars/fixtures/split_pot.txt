@@ -1,0 +1,38 @@
+PokerStars Hand #999000000103:  Hold'em No Limit ($0.10/$0.25 USD) - 2026/11/21 09:02:17 ET
+Table 'Replayer IV' 6-max Seat #5 is the button
+Seat 1: HRfix_Kai ($25 in chips) 
+Seat 2: HRfix_Hero ($25 in chips) 
+Seat 3: HRfix_Lea ($18.60 in chips) 
+Seat 5: HRfix_Max ($31.05 in chips) 
+Seat 6: HRfix_Ned ($25 in chips) 
+HRfix_Ned: posts small blind $0.10
+HRfix_Kai: posts big blind $0.25
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [Ah Tc]
+HRfix_Hero: raises $0.50 to $0.75
+HRfix_Lea: calls $0.75
+HRfix_Max: folds 
+HRfix_Ned: folds 
+HRfix_Kai: folds 
+*** FLOP *** [Kd Qs Jh]
+HRfix_Hero: bets $1.20
+HRfix_Lea: calls $1.20
+*** TURN *** [Kd Qs Jh] [4c]
+HRfix_Hero: checks 
+HRfix_Lea: checks 
+*** RIVER *** [Kd Qs Jh 4c] [2d]
+HRfix_Hero: bets $2.50
+HRfix_Lea: calls $2.50
+*** SHOW DOWN ***
+HRfix_Hero: shows [Ah Tc] (a straight, Ten to Ace)
+HRfix_Lea: shows [Ad Ts] (a straight, Ten to Ace)
+HRfix_Hero collected $4.40 from pot
+HRfix_Lea collected $4.39 from pot
+*** SUMMARY ***
+Total pot $9.25 | Rake $0.46 
+Board [Kd Qs Jh 4c 2d]
+Seat 1: HRfix_Kai (big blind) folded before Flop
+Seat 2: HRfix_Hero showed [Ah Tc] and won ($4.40) with a straight, Ten to Ace
+Seat 3: HRfix_Lea showed [Ad Ts] and won ($4.39) with a straight, Ten to Ace
+Seat 5: HRfix_Max (button) folded before Flop (didn't bet)
+Seat 6: HRfix_Ned (small blind) folded before Flop

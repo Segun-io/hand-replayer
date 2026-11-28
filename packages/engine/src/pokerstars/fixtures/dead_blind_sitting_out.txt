@@ -1,0 +1,38 @@
+PokerStars Hand #999000000106:  Hold'em No Limit ($0.05/$0.10 USD) - 2026/11/24 22:31:02 ET
+Table 'Replayer VI' 6-max Seat #4 is the button
+Seat 1: HRfix_Wes ($10 in chips) 
+Seat 2: HRfix_Xan ($8.75 in chips) 
+Seat 3: HRfix_Hero ($10.40 in chips) 
+Seat 4: HRfix_Yul ($11.10 in chips) 
+Seat 5: HRfix_Zoe ($6.30 in chips) is sitting out
+Seat 6: HRfix_Abe ($10 in chips) 
+HRfix_Abe: posts small blind $0.05
+HRfix_Wes: posts big blind $0.10
+HRfix_Hero: posts small & big blinds $0.15
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [Kc Js]
+HRfix_Xan: folds 
+HRfix_Hero: checks 
+HRfix_Yul: calls $0.10
+HRfix_Abe: folds 
+HRfix_Wes: checks 
+*** FLOP *** [Jd 6c 2s]
+HRfix_Wes: checks 
+HRfix_Hero: bets $0.30
+HRfix_Yul: folds 
+HRfix_Wes: calls $0.30
+*** TURN *** [Jd 6c 2s] [3h]
+HRfix_Wes: checks 
+HRfix_Hero: bets $0.75
+HRfix_Wes: folds 
+Uncalled bet ($0.75) returned to HRfix_Hero
+HRfix_Hero collected $0.95 from pot
+HRfix_Hero: doesn't show hand 
+*** SUMMARY ***
+Total pot $1 | Rake $0.05 
+Board [Jd 6c 2s 3h]
+Seat 1: HRfix_Wes (big blind) folded on the Turn
+Seat 2: HRfix_Xan folded before Flop (didn't bet)
+Seat 3: HRfix_Hero collected ($0.95)
+Seat 4: HRfix_Yul (button) folded on the Flop
+Seat 6: HRfix_Abe (small blind) folded before Flop

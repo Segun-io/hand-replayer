@@ -1,0 +1,35 @@
+PokerStars Hand #999000000101: Tournament #9990000101, $5.00+$0.50 USD Hold'em No Limit - Level V (50/100) - 2026/11/20 18:30:00 UTC [2026/11/20 13:30:00 ET]
+Table '9990000101 3' 6-max Seat #1 is the button
+Seat 1: HRfix_Amy (5000 in chips)
+Seat 2: HRfix_Bo (1200 in chips)
+Seat 3: HRfix_Cal (2500 in chips)
+Seat 4: HRfix_Dot (3000 in chips)
+HRfix_Amy: posts the ante 10
+HRfix_Bo: posts the ante 10
+HRfix_Cal: posts the ante 10
+HRfix_Dot: posts the ante 10
+HRfix_Bo: posts small blind 50
+HRfix_Cal: posts big blind 100
+*** HOLE CARDS ***
+Dealt to HRfix_Dot [Ah Ad]
+HRfix_Dot: raises 2890 to 2990 and is all-in
+HRfix_Amy: folds
+HRfix_Bo: calls 1140 and is all-in
+HRfix_Cal: calls 2390 and is all-in
+Uncalled bet (500) returned to HRfix_Dot
+*** FLOP *** [Kc 9s 4d]
+*** TURN *** [Kc 9s 4d] [7h]
+*** RIVER *** [Kc 9s 4d 7h] [2c]
+*** SHOW DOWN ***
+HRfix_Cal: shows [9h 9d] (three of a kind, Nines)
+HRfix_Dot: shows [Ah Ad] (a pair of Aces)
+HRfix_Cal collected 2600 from side pot
+HRfix_Bo: shows [Kh Kd] (three of a kind, Kings)
+HRfix_Bo collected 3610 from main pot
+*** SUMMARY ***
+Total pot 6210 Main pot 3610. Side pot 2600. | Rake 0
+Board [Kc 9s 4d 7h 2c]
+Seat 1: HRfix_Amy (button) folded before Flop (didn't bet)
+Seat 2: HRfix_Bo (small blind) showed [Kh Kd] and won (3610) with three of a kind, Kings
+Seat 3: HRfix_Cal (big blind) showed [9h 9d] and won (2600) with three of a kind, Nines
+Seat 4: HRfix_Dot showed [Ah Ad] and lost with a pair of Aces

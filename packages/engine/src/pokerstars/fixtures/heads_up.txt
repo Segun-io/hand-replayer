@@ -1,0 +1,30 @@
+PokerStars Hand #999000000104:  Hold'em No Limit ($0.25/$0.50 USD) - 2026/11/22 16:45:09 ET
+Table 'Replayer V' 2-max Seat #1 is the button
+Seat 1: HRfix_Oli ($50 in chips) 
+Seat 2: HRfix_Hero ($62.35 in chips) 
+HRfix_Oli: posts small blind $0.25
+HRfix_Hero: posts big blind $0.50
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [8s 8d]
+HRfix_Oli: raises $1 to $1.50
+HRfix_Hero: calls $1
+*** FLOP *** [Ac 7d 2h]
+HRfix_Hero: checks 
+HRfix_Oli: bets $1
+HRfix_Hero: calls $1
+*** TURN *** [Ac 7d 2h] [Tc]
+HRfix_Hero: checks 
+HRfix_Oli: checks 
+*** RIVER *** [Ac 7d 2h Tc] [5s]
+HRfix_Hero: checks 
+HRfix_Oli: bets $3
+HRfix_Hero: calls $3
+*** SHOW DOWN ***
+HRfix_Oli: shows [As 9c] (a pair of Aces)
+HRfix_Hero: mucks hand 
+HRfix_Oli collected $10.50 from pot
+*** SUMMARY ***
+Total pot $11 | Rake $0.50 
+Board [Ac 7d 2h Tc 5s]
+Seat 1: HRfix_Oli (button) (small blind) showed [As 9c] and won ($10.50) with a pair of Aces
+Seat 2: HRfix_Hero (big blind) mucked [8s 8d]
