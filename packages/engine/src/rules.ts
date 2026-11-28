@@ -1,0 +1,472 @@
+import {
+	type Card,
+	type HandError,
+	type HandRecord,
+	type Street,
+	validateSchema,
+} from "./hand";
+export interface PlayerState {
+	seat: number;
+	stack: number;
+	bet: number;
+	contributed: number;
+	folded: boolean;
+	allIn: boolean;
+}
+export interface Pot {
+	amount: number;
+	eligible: number[];
+}
+export interface State {
+	players: PlayerState[];
+	/** Includes live street bets; do not add bet amounts again. */
+	pots: Pot[];
+	street: Street;
+	board: Card[];
+	toAct: number | null;
+	buttonSeat: number;
+	bb: number;
+	currentBet: number;
+	minRaise: number;
+	actedAt: Record<number, number>;
+	pending: number[];
+}
+export type LegalAction =
+	| { type: "fold" | "check" }
+	| { type: "call" | "bet" | "raise"; min: number; max: number };
+const streets: Street[] = ["preflop", "flop", "turn", "river"];
+function clockwise(seats: number[], after: number): number[] {
+	return [...seats]
+		.sort((a, b) => a - b)
+		.filter((n) => n > after)
+		.concat([...seats].sort((a, b) => a - b).filter((n) => n <= after));
+}
+function pots(players: PlayerState[], open: boolean): Pot[] {
+	const levels = [
+		...new Set(players.map((p) => p.contributed).filter((n) => n > 0)),
+	].sort((a, b) => a - b);
+	let previous = 0;
+	const result: Pot[] = [];
+	for (const level of levels) {
+		const contributors = players.filter((p) => p.contributed >= level);
+		const eligible = players
+			.filter(
+				(p) => !p.folded && (p.contributed >= level || (open && !p.allIn)),
+			)
+			.map((p) => p.seat);
+		const amount = (level - previous) * contributors.length;
+		const last = result.at(-1);
+		if (last && last.eligible.join() === eligible.join()) last.amount += amount;
+		else result.push({ amount, eligible });
+		previous = level;
+	}
+	return result;
+}
+export function legalActions(s: State): LegalAction[] {
+	const p = s.players.find((p) => p.seat === s.toAct);
+	if (!p || p.folded || p.allIn) return [];
+	const owed = Math.max(0, s.currentBet - p.bet);
+	const actions: LegalAction[] = owed
+		? [
+				{ type: "fold" },
+				{
+					type: "call",
+					min: Math.min(owed, p.stack),
+					max: Math.min(owed, p.stack),
+				},
+			]
+		: [{ type: "check" }, { type: "fold" }];
+	const max = p.bet + p.stack;
+	const reopened =
+		s.actedAt[p.seat] === undefined ||
+		s.currentBet - s.actedAt[p.seat] >= s.minRaise;
+	if (
+		reopened &&
+		max > s.currentBet &&
+		s.players.some((o) => o.seat !== p.seat && !o.folded && !o.allIn)
+	) {
+		if (s.currentBet === 0)
+			actions.push({ type: "bet", min: Math.min(s.bb, max), max });
+		else
+			actions.push({
+				type: "raise",
+				min: Math.min(s.currentBet + s.minRaise, max),
+				max,
+			});
+	}
+	return actions;
+}
+function run(record: HandRecord): State[] {
+	const players = record.seats.map((p) => ({
+		seat: p.seat,
+		stack: p.stack,
+		bet: 0,
+		contributed: 0,
+		folded: false,
+		allIn: false,
+	}));
+	// The first recorded BB is the positional blind; subsequent BB posts or explicit extraBb posts are
+	// extra live cash-game posts. Dead portions are separate "dead" actions.
+	const firstAction = record.actions.findIndex((a) => a.type !== "post");
+	const posts = record.actions
+		.slice(0, firstAction < 0 ? record.actions.length : firstAction)
+		.filter((a) => a.type === "post");
+	const bbPost = posts.find((a) => a.kind === "bb");
+	const straddlePost = posts.find((a) => a.kind === "straddle");
+	// A blind can be absent when a preceding ante consumed the entire stack.
+	const seats = clockwise(
+		players.map((p) => p.seat),
+		record.buttonSeat,
+	);
+	// Clockwise from the button (even an empty one), the first two dealt-in
+	// seats are SB and BB; heads-up the button is SB and the other seat BB.
+	// Without an SB post, the BB may be first or second clockwise (dead SB),
+	// but heads-up still uses the non-button BB. Only the next dealt-in seat
+	// after the BB may straddle, and never a blind seat. Extra live/dead
+	// posts belong to other seats, not to a blind or straddle poster.
+	const sbPost = posts.find((a) => a.kind === "sb");
+	const headsUp = players.length === 2;
+	const sbSeat = headsUp ? record.buttonSeat : seats[0];
+	const inferredBb = clockwise(seats, sbSeat)[0];
+	const exhaustedBb = posts.some(
+		(a) =>
+			a.kind === "ante" &&
+			a.seat === inferredBb &&
+			a.amount === record.seats.find((p) => p.seat === inferredBb)?.stack,
+	);
+	const bb = bbPost?.seat ?? (exhaustedBb ? inferredBb : undefined);
+	const seenPosts = new Set<string>();
+	const blindSeats = new Set([sbPost?.seat, bb, straddlePost?.seat]);
+	const s: State = {
+		players,
+		pots: [],
+		street: "preflop",
+		board: [],
+		toAct: null,
+		buttonSeat: record.buttonSeat,
+		bb: record.bb,
+		currentBet: 0,
+		minRaise: record.bb,
+		actedAt: {},
+		pending: [],
+	};
+	const states: State[] = [];
+	let postIndex = 0;
+	let deadMoney = 0;
+	let postsComplete = false;
+	const active = () => players.filter((p) => !p.folded && !p.allIn);
+	const refund = () => {
+		const sorted = [...players].sort((a, b) => b.bet - a.bet);
+		const excess = sorted[0].bet - sorted[1].bet;
+		if (excess > 0) {
+			const p = sorted[0];
+			p.bet -= excess;
+			p.contributed -= excess;
+			p.stack += excess;
+			p.allIn = false;
+		}
+	};
+	const choose = (after: number) => {
+		if (players.filter((p) => !p.folded).length <= 1) {
+			s.pending = [];
+			s.toAct = null;
+			refund();
+			return;
+		}
+		s.pending = s.pending.filter((n) => active().some((p) => p.seat === n));
+		if (active().length === 1) {
+			s.currentBet = Math.max(...players.map((p) => p.bet));
+			s.pending = s.pending.filter((n) =>
+				players.some((p) => p.seat === n && p.bet < s.currentBet),
+			);
+		}
+		s.toAct = clockwise(s.pending, after)[0] ?? null;
+		if (s.toAct === null) refund();
+	};
+	const snapshot = () => {
+		s.pots = pots(players, !postsComplete || s.toAct !== null);
+		if (deadMoney > 0) {
+			const eligible = players.filter((p) => !p.folded).map((p) => p.seat);
+			if (s.pots[0]?.eligible.join() === eligible.join())
+				s.pots[0].amount += deadMoney;
+			else s.pots.unshift({ amount: deadMoney, eligible });
+		}
+		states.push(structuredClone(s));
+	};
+	const pay = (p: PlayerState, n: number, live: boolean) => {
+		p.stack -= n;
+		p.contributed += n;
+		if (live) p.bet += n;
+		p.allIn = p.stack === 0;
+	};
+	const fail = (i: number, reason: string): never => {
+		throw new RuleError({ path: `actions.${i}`, reason });
+	};
+	const advance = (street: Street, i: number) => {
+		if (s.toAct !== null || !postsComplete)
+			fail(i, "Betting round is incomplete");
+		if (players.filter((p) => !p.folded).length < 2)
+			fail(i, "Hand already ended");
+		if (streets.indexOf(street) !== streets.indexOf(s.street) + 1)
+			fail(i, "Street out of order");
+		const cards =
+			street === "flop"
+				? record.board.flop
+				: street === "turn"
+					? [record.board.turn]
+					: [record.board.river];
+		if (!cards || cards.some((c) => !c)) fail(i, "Missing board cards");
+		s.board.push(...(cards as Card[]));
+		s.street = street;
+		s.currentBet = 0;
+		s.minRaise = record.bb;
+		s.actedAt = {};
+		for (const p of players) p.bet = 0;
+		s.pending = active().map((p) => p.seat);
+		choose(record.buttonSeat);
+		snapshot();
+	};
+	snapshot();
+	for (const [i, a] of record.actions.entries()) {
+		while (streets.indexOf(a.street) > streets.indexOf(s.street))
+			advance(streets[streets.indexOf(s.street) + 1], i);
+		if (a.street !== s.street) fail(i, "Street out of order");
+		const p = players.find((p) => p.seat === a.seat);
+		if (!p)
+			throw new RuleError({
+				path: `actions.${i}.seat`,
+				reason: "Unknown seat",
+			});
+		if (a.type === "post") {
+			if (postsComplete || s.street !== "preflop") fail(i, "Unexpected post");
+			const key = `${a.seat}:${a.kind}`;
+			if (seenPosts.has(key)) fail(i, "Duplicate forced post");
+			seenPosts.add(key);
+			const nominal =
+				a.kind === "ante"
+					? record.ante
+					: a.kind === "sb"
+						? record.sb
+						: a.kind === "straddle"
+							? (record.straddle ?? 0)
+							: record.bb;
+			if (
+				a.kind === "ante" &&
+				(record.anteType === "none" ||
+					(record.anteType === "bb" && a.seat !== bb))
+			)
+				fail(i, "Incorrect forced post");
+			if (a.kind === "straddle" && a !== straddlePost)
+				fail(i, "Incorrect forced post");
+			if (
+				a.kind === "sb" &&
+				posts.some((other) => other !== a && other.kind === "sb")
+			)
+				fail(i, "Incorrect forced post");
+			if (a.kind === "sb" && (a.seat !== sbSeat || !seats.includes(sbSeat)))
+				fail(i, "Incorrect small blind position");
+			if (
+				a === bbPost &&
+				a.seat !== inferredBb &&
+				(headsUp || sbPost || a.seat !== seats[0])
+			)
+				fail(i, "Incorrect big blind position");
+			if (
+				a.kind === "straddle" &&
+				(bb === undefined ||
+					a.seat !== clockwise(seats, bb)[0] ||
+					a.seat === bb ||
+					a.seat === sbPost?.seat ||
+					headsUp)
+			)
+				fail(i, "Incorrect straddle position");
+			if (
+				(a.kind === "extraBb" ||
+					a.kind === "dead" ||
+					(a.kind === "bb" && a !== bbPost)) &&
+				blindSeats.has(a.seat)
+			)
+				fail(i, "Extra post on forced blind or straddle seat");
+			if (
+				(a.kind === "extraBb" || (a.kind === "bb" && a !== bbPost)) &&
+				p.bet !== 0
+			)
+				fail(i, "Duplicate live extra blind");
+			// A short BB may have either the ante or blind prioritized by the
+			// source. Validate the combined debit rather than the textual order.
+			const shared =
+				record.anteType === "bb" &&
+				a.seat === bb &&
+				(a.kind === "ante" || a.kind === "bb");
+			if (
+				a.amount > Math.min(nominal, p.stack) ||
+				(!shared &&
+					a.amount !== Math.min(nominal, p.stack) &&
+					!(a.kind === "dead" && a.amount === Math.min(record.sb, p.stack)))
+			)
+				fail(i, "Incorrect forced post amount");
+			pay(p, a.amount, a.kind !== "ante" && a.kind !== "dead");
+			if (
+				a.kind === "dead" ||
+				(a.kind === "ante" && record.anteType === "bb")
+			) {
+				p.contributed -= a.amount;
+				deadMoney += a.amount;
+			}
+			if (a.kind === "bb" || a.kind === "extraBb" || a.kind === "straddle")
+				s.currentBet = Math.max(s.currentBet, nominal);
+			if (a.kind === "straddle") s.minRaise = nominal;
+			postIndex++;
+			if (postIndex === posts.length && bb !== undefined) {
+				const requiredAntes =
+					record.ante > 0
+						? record.anteType === "each"
+							? players
+							: record.anteType === "bb"
+								? players.filter((p) => p.seat === bb)
+								: []
+						: [];
+				postsComplete =
+					requiredAntes.every(
+						(p) =>
+							seenPosts.has(`${p.seat}:ante`) ||
+							(record.anteType === "bb" && p.allIn),
+					) &&
+					(!record.straddle || !!straddlePost);
+				if (record.anteType === "bb") {
+					const starting = record.seats.find((p) => p.seat === bb)?.stack ?? 0;
+					const paidAnte =
+						posts.find((p) => p.seat === bb && p.kind === "ante")?.amount ?? 0;
+					const paidBlind = bbPost?.amount ?? 0;
+					const blindFirst = Math.min(starting, record.bb);
+					const anteFirst = Math.min(starting, record.ante);
+					if (
+						!(
+							paidBlind === blindFirst &&
+							paidAnte === Math.min(record.ante, starting - blindFirst)
+						) &&
+						!(
+							paidAnte === anteFirst &&
+							paidBlind === Math.min(record.bb, starting - anteFirst)
+						)
+					)
+						fail(i, "Incorrect forced post amount");
+				}
+				if (postsComplete) {
+					s.currentBet = Math.max(s.currentBet, record.bb);
+					s.pending = active().map((p) => p.seat);
+					choose(straddlePost?.seat ?? bb);
+				}
+			}
+		} else {
+			if (!postsComplete) fail(i, "Missing forced posts");
+			if (a.seat !== s.toAct) fail(i, "Acting out of turn");
+			const legal = legalActions(s).find((l) => l.type === a.type);
+			if (!legal) fail(i, "Illegal action");
+			if (
+				"amount" in a &&
+				(!legal ||
+					!("min" in legal) ||
+					a.amount < legal.min ||
+					a.amount > legal.max)
+			)
+				fail(i, "Illegal amount");
+			s.pending = s.pending.filter((n) => n !== p.seat);
+			if (a.type === "fold") p.folded = true;
+			if (a.type === "call") pay(p, a.amount, true);
+			if (a.type === "bet" || a.type === "raise") {
+				const increment = a.amount - s.currentBet;
+				pay(p, a.amount - p.bet, true);
+				if (increment >= s.minRaise) {
+					s.minRaise = increment;
+				}
+				s.currentBet = a.amount;
+				s.pending = active()
+					.filter((o) => o.seat !== p.seat && o.bet < s.currentBet)
+					.map((o) => o.seat);
+			}
+			s.actedAt[p.seat] = s.currentBet;
+			choose(p.seat);
+		}
+		snapshot();
+	}
+	for (const street of streets.slice(streets.indexOf(s.street) + 1)) {
+		const exists =
+			street === "flop"
+				? record.board.flop
+				: street === "turn"
+					? record.board.turn
+					: record.board.river;
+		if (!exists) break;
+		advance(street, record.actions.length);
+	}
+	return states;
+}
+class RuleError extends Error {
+	constructor(readonly detail: HandError) {
+		super(detail.reason);
+	}
+}
+export function validate(record: unknown): HandError[] {
+	const errors = validateSchema(record);
+	if (errors.length) return errors;
+	try {
+		run(record as HandRecord);
+		return [];
+	} catch (e) {
+		if (e instanceof RuleError) return [e.detail];
+		throw e;
+	}
+}
+export function replay(record: HandRecord): State[] {
+	const errors = validateSchema(record);
+	if (errors.length) throw new RuleError(errors[0]);
+	return run(record);
+}
+/** Higher rank wins. A second ranker splits each pot into two runs, first run receives the odd chip. */
+export function awardPots(
+	state: State,
+	showdown: {
+		rank: (seat: number) => number;
+		secondRank?: (seat: number) => number;
+		rake?: number;
+	},
+): Record<number, number> {
+	const awards: Record<number, number> = Object.fromEntries(
+		state.players.map((p) => [p.seat, 0]),
+	);
+	let rake = showdown.rake ?? 0;
+	if (
+		!Number.isSafeInteger(rake) ||
+		rake < 0 ||
+		rake > state.pots.reduce((a, p) => a + p.amount, 0)
+	)
+		throw new Error("Invalid rake");
+	for (const pot of state.pots) {
+		const deduction = Math.min(rake, pot.amount);
+		rake -= deduction;
+		const net = pot.amount - deduction;
+		const distribute = (amount: number, rank: (seat: number) => number) => {
+			const eligible = pot.eligible;
+			if (!eligible.length) throw new Error("No eligible players");
+			const ranked = eligible.map((seat) => ({
+				seat,
+				rank: eligible.length === 1 ? 0 : rank(seat),
+			}));
+			const best = Math.max(...ranked.map((p) => p.rank));
+			const winners = clockwise(
+				ranked.filter((p) => p.rank === best).map((p) => p.seat),
+				state.buttonSeat,
+			);
+			for (const [i, seat] of winners.entries())
+				awards[seat] +=
+					Math.floor(amount / winners.length) +
+					(i < amount % winners.length ? 1 : 0);
+		};
+		if (showdown.secondRank) {
+			distribute(Math.ceil(net / 2), showdown.rank);
+			distribute(Math.floor(net / 2), showdown.secondRank);
+		} else distribute(net, showdown.rank);
+	}
+	return awards;
+}
