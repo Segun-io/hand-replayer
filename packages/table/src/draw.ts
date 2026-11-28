@@ -1,0 +1,286 @@
+import type { Card } from "@hand-replayer/engine";
+import type { Point, Rect } from "./layout";
+import type { TableTheme } from "./theme";
+
+/** The 2D context of a canvas or an offscreen canvas. */
+export type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+/** The one family the table is set in. Load it with `loadTableFonts`. */
+export const FONT_FAMILY = "Barlow Semi Condensed";
+export const FONT_WEIGHTS = [500, 600, 700] as const;
+/** Height of capitals and digits in Barlow, as a share of the font size. */
+const CAP_HEIGHT = 0.7;
+
+export interface TextStyle {
+	size: number;
+	weight: (typeof FONT_WEIGHTS)[number];
+	color: string;
+	align?: CanvasTextAlign;
+	/** Letter spacing as a share of the font size. */
+	tracking?: number;
+}
+
+function setFont(ctx: Ctx, style: TextStyle) {
+	ctx.font = `${style.weight} ${style.size}px "${FONT_FAMILY}", sans-serif`;
+	if ("letterSpacing" in ctx)
+		ctx.letterSpacing = `${(style.tracking ?? 0) * style.size}px`;
+}
+
+export function textWidth(ctx: Ctx, text: string, style: TextStyle): number {
+	setFont(ctx, style);
+	return ctx.measureText(text).width;
+}
+
+/** Draws one line of text with its capitals centred on `y`. */
+export function drawText(
+	ctx: Ctx,
+	text: string,
+	x: number,
+	y: number,
+	style: TextStyle,
+	maxWidth?: number,
+) {
+	setFont(ctx, style);
+	ctx.fillStyle = style.color;
+	ctx.textAlign = style.align ?? "left";
+	ctx.textBaseline = "alphabetic";
+	ctx.fillText(text, x, y + (style.size * CAP_HEIGHT) / 2, maxWidth);
+}
+
+/** Cuts `text` with an ellipsis so it is no wider than `maxWidth`. */
+export function fitText(
+	ctx: Ctx,
+	text: string,
+	style: TextStyle,
+	maxWidth: number,
+): string {
+	if (textWidth(ctx, text, style) <= maxWidth) return text;
+	let cut = text.length;
+	while (cut > 0 && textWidth(ctx, `${text.slice(0, cut)}…`, style) > maxWidth)
+		cut--;
+	return `${text.slice(0, cut).trimEnd()}…`;
+}
+
+/** Breaks `text` into at most `maxLines` lines, ending the last with an ellipsis. */
+export function wrapText(
+	ctx: Ctx,
+	text: string,
+	style: TextStyle,
+	maxWidth: number,
+	maxLines: number,
+): string[] {
+	const words = text.split(/\s+/).filter(Boolean);
+	const lines: string[] = [];
+	let line = "";
+	for (let i = 0; i < words.length; i++) {
+		const next = line ? `${line} ${words[i]}` : words[i];
+		if (!line || textWidth(ctx, next, style) <= maxWidth) {
+			line = next;
+			continue;
+		}
+		if (lines.length === maxLines - 1) {
+			line = `${line} ${words.slice(i).join(" ")}`;
+			break;
+		}
+		lines.push(line);
+		line = words[i];
+	}
+	if (line) lines.push(fitText(ctx, line, style, maxWidth));
+	return lines;
+}
+
+export function roundRect(ctx: Ctx, r: Rect, radius: number) {
+	const k = Math.min(radius, r.w / 2, r.h / 2);
+	ctx.beginPath();
+	ctx.moveTo(r.x + k, r.y);
+	ctx.arcTo(r.x + r.w, r.y, r.x + r.w, r.y + r.h, k);
+	ctx.arcTo(r.x + r.w, r.y + r.h, r.x, r.y + r.h, k);
+	ctx.arcTo(r.x, r.y + r.h, r.x, r.y, k);
+	ctx.arcTo(r.x, r.y, r.x + r.w, r.y, k);
+	ctx.closePath();
+}
+
+export function fillRect(ctx: Ctx, r: Rect, radius: number, color: string) {
+	roundRect(ctx, r, radius);
+	ctx.fillStyle = color;
+	ctx.fill();
+}
+
+/** Strokes a border that lies wholly inside `r`. */
+export function strokeRect(
+	ctx: Ctx,
+	r: Rect,
+	radius: number,
+	color: string,
+	width: number,
+) {
+	const inset = {
+		x: r.x + width / 2,
+		y: r.y + width / 2,
+		w: r.w - width,
+		h: r.h - width,
+	};
+	roundRect(ctx, inset, Math.max(0, radius - width / 2));
+	ctx.strokeStyle = color;
+	ctx.lineWidth = width;
+	ctx.stroke();
+}
+
+/** Fills a bar down the left edge of `r`, following its rounded corners. */
+export function fillLeftBar(
+	ctx: Ctx,
+	r: Rect,
+	radius: number,
+	width: number,
+	color: string,
+) {
+	ctx.save();
+	roundRect(ctx, r, radius);
+	ctx.clip();
+	ctx.fillStyle = color;
+	ctx.fillRect(r.x, r.y, width, r.h);
+	ctx.restore();
+}
+
+export const inset = (r: Rect, by: number): Rect => ({
+	x: r.x + by,
+	y: r.y + by,
+	w: r.w - 2 * by,
+	h: r.h - 2 * by,
+});
+
+function suitPath(ctx: Ctx, suit: string, cx: number, cy: number, s: number) {
+	const X = (n: number) => cx + n * s;
+	const Y = (n: number) => cy + n * s;
+	ctx.beginPath();
+	if (suit === "h") {
+		ctx.moveTo(X(0), Y(0.5));
+		ctx.bezierCurveTo(X(-0.15), Y(0.3), X(-0.5), Y(0.1), X(-0.5), Y(-0.2));
+		ctx.arc(X(-0.25), Y(-0.2), 0.25 * s, Math.PI, 0);
+		ctx.arc(X(0.25), Y(-0.2), 0.25 * s, Math.PI, 0);
+		ctx.bezierCurveTo(X(0.5), Y(0.1), X(0.15), Y(0.3), X(0), Y(0.5));
+	} else if (suit === "d") {
+		ctx.moveTo(X(0), Y(-0.5));
+		ctx.lineTo(X(0.4), Y(0));
+		ctx.lineTo(X(0), Y(0.5));
+		ctx.lineTo(X(-0.4), Y(0));
+	} else {
+		if (suit === "s") {
+			ctx.moveTo(X(0), Y(-0.5));
+			ctx.bezierCurveTo(X(0.15), Y(-0.3), X(0.5), Y(-0.15), X(0.5), Y(0.12));
+			ctx.arc(X(0.25), Y(0.12), 0.25 * s, 0, Math.PI);
+			ctx.arc(X(-0.25), Y(0.12), 0.25 * s, 0, Math.PI);
+			ctx.bezierCurveTo(X(-0.5), Y(-0.15), X(-0.15), Y(-0.3), X(0), Y(-0.5));
+		} else
+			for (const [x, y, r] of [
+				[0, -0.26, 0.22],
+				[-0.26, 0.08, 0.22],
+				[0.26, 0.08, 0.22],
+				[0, 0, 0.14],
+			]) {
+				ctx.moveTo(X(x) + r * s, Y(y));
+				ctx.arc(X(x), Y(y), r * s, 0, 2 * Math.PI);
+			}
+		// The stem.
+		ctx.moveTo(X(0), Y(0.05));
+		ctx.lineTo(X(0.18), Y(0.5));
+		ctx.lineTo(X(-0.18), Y(0.5));
+	}
+	ctx.closePath();
+}
+
+/**
+ * Draws a card in `r`. `face` runs from 0 (back) to 1 (face); in between the
+ * card is part way through turning over. A null card can only show its back.
+ *
+ * `visible` is the share of the card's height that will not be covered, from
+ * the top. A hole card stands behind its plate, so its rank and suit are set
+ * in the part that shows.
+ */
+export function drawCard(
+	ctx: Ctx,
+	r: Rect,
+	card: Card | null,
+	face: number,
+	theme: TableTheme,
+	u: number,
+	visible = 1,
+) {
+	const turn = Math.abs(Math.cos(face * Math.PI));
+	const w = Math.max(r.w * turn, 0.5);
+	const box = { x: r.x + (r.w - w) / 2, y: r.y, w, h: r.h };
+	const radius = r.w * 0.11;
+	const line = Math.max(1, 0.1 * u);
+	fillRect(ctx, { ...box, y: box.y + 0.3 * u }, radius, theme.shadow);
+	if (face < 0.5 || !card) {
+		fillRect(ctx, box, radius, theme.cardBack);
+		strokeRect(
+			ctx,
+			inset(box, r.w * 0.12),
+			radius * 0.5,
+			theme.cardBackLine,
+			line,
+		);
+		strokeRect(ctx, box, radius, theme.cardBorder, line);
+		return;
+	}
+	fillRect(ctx, box, radius, theme.cardFace);
+	strokeRect(ctx, box, radius, theme.cardBorder, line);
+	const color = theme.suits[card[1] as keyof TableTheme["suits"]];
+	const cx = r.x + r.w / 2;
+	ctx.save();
+	ctx.translate(cx, 0);
+	ctx.scale(turn, 1);
+	const shown = r.h * visible;
+	drawText(ctx, card[0] === "T" ? "10" : card[0], 0, r.y + shown * 0.3, {
+		size: Math.min(r.w * 0.6, shown * 0.6),
+		weight: 700,
+		color,
+		align: "center",
+	});
+	suitPath(
+		ctx,
+		card[1],
+		0,
+		r.y + shown * 0.73,
+		Math.min(r.w * 0.42, shown * 0.36),
+	);
+	ctx.fillStyle = color;
+	ctx.fill();
+	ctx.restore();
+}
+
+/** Draws a flat chip seen from above, with six marks around its edge. */
+export function drawChip(
+	ctx: Ctx,
+	centre: Point,
+	radius: number,
+	theme: TableTheme,
+	u: number,
+) {
+	const disc = (y: number, color: string) => {
+		ctx.beginPath();
+		ctx.arc(centre.x, y, radius, 0, 2 * Math.PI);
+		ctx.fillStyle = color;
+		ctx.fill();
+	};
+	disc(centre.y + 0.25 * u, theme.shadow);
+	disc(centre.y, theme.chip);
+	ctx.strokeStyle = theme.chipMark;
+	ctx.lineWidth = radius * 0.34;
+	for (let i = 0; i < 6; i++) {
+		const a = (i * Math.PI) / 3;
+		ctx.beginPath();
+		ctx.arc(centre.x, centre.y, radius * 0.8, a - 0.26, a + 0.26);
+		ctx.stroke();
+	}
+	ctx.lineWidth = radius * 0.14;
+	ctx.beginPath();
+	ctx.arc(centre.x, centre.y, radius * 0.36, 0, 2 * Math.PI);
+	ctx.stroke();
+	ctx.strokeStyle = theme.cardBorder;
+	ctx.lineWidth = Math.max(1, 0.1 * u);
+	ctx.beginPath();
+	ctx.arc(centre.x, centre.y, radius - ctx.lineWidth / 2, 0, 2 * Math.PI);
+	ctx.stroke();
+}
