@@ -6,7 +6,7 @@
 		"dev": "vite dev",
 		"build": "vite build",
 		"check-types": "tsc --noEmit",
-		"test:e2e": "playwright test"
+		"test:e2e": "node ../../scripts/e2e.mjs"
 	},
 	"dependencies": {
 		"@convex-dev/react-query": "^0.1.0",

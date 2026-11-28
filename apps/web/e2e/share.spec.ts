@@ -10,7 +10,11 @@ import {
 import { buildTimeline } from "@hand-replayer/table";
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 
-// These tests save hands in the local Convex backend that Playwright starts.
+// These tests save hands in the local Convex backend that scripts/e2e.mjs
+// starts for this run.
+const CONVEX_URL = process.env.E2E_CONVEX_URL;
+if (!CONVEX_URL) throw new Error("scripts/e2e.mjs sets E2E_CONVEX_URL");
+const convexHost = new URL(CONVEX_URL).host;
 
 const read = (path: string) =>
 	readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
@@ -36,22 +40,25 @@ async function routeConvex(
 	} = {},
 ) {
 	const sockets: { page: WebSocketRoute; received: number }[] = [];
-	await page.routeWebSocket(/127\.0\.0\.1:3210/, (ws) => {
-		const socket = { page: ws, received: 0 };
-		sockets.push(socket);
-		const server = ws.connectToServer();
-		ws.onMessage((text) => {
-			const answer = options.answer?.(JSON.parse(String(text)));
-			if (answer) ws.send(JSON.stringify(answer));
-			else server.send(text);
-		});
-		server.onMessage((text) => {
-			const message = JSON.parse(String(text));
-			if (message.type === "Transition") socket.received++;
-			options.change?.(message);
-			ws.send(JSON.stringify(message));
-		});
-	});
+	await page.routeWebSocket(
+		(url) => url.host === convexHost,
+		(ws) => {
+			const socket = { page: ws, received: 0 };
+			sockets.push(socket);
+			const server = ws.connectToServer();
+			ws.onMessage((text) => {
+				const answer = options.answer?.(JSON.parse(String(text)));
+				if (answer) ws.send(JSON.stringify(answer));
+				else server.send(text);
+			});
+			server.onMessage((text) => {
+				const message = JSON.parse(String(text));
+				if (message.type === "Transition") socket.received++;
+				options.change?.(message);
+				ws.send(JSON.stringify(message));
+			});
+		},
+	);
 	return sockets;
 }
 
@@ -198,7 +205,7 @@ test("Delete in the browser that saved the hand makes its link say not found", a
 
 /** Saves a record through the local backend's HTTP API, as any client could. */
 async function saveDirectly(record: unknown) {
-	const response = await fetch("http://127.0.0.1:3210/api/action", {
+	const response = await fetch(`${CONVEX_URL}/api/action`, {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({
