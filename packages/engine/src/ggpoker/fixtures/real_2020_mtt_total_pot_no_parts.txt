@@ -1,0 +1,25 @@
+Poker Hand #TM247771977: Tournament #5259595, Daily Special $250 Hold'em No Limit - Level2 (60/120) - 2020/06/02 19:17:33
+Table '6' 8-max Seat #1 is the button
+Seat 1: Hero (10,000 in chips)
+Seat 2: a9055bd5 (23,639 in chips)
+Hero: posts the ante 18
+a9055bd5: posts the ante 18
+Hero: posts small blind 60
+a9055bd5: posts big blind 120
+*** HOLE CARDS ***
+Dealt to Hero [Qh Jh]
+Dealt to a9055bd5
+Hero: raises 156 to 276
+a9055bd5: calls 156
+*** FLOP *** [4h Ts Qs]
+a9055bd5: checks
+Hero: bets 294
+a9055bd5: folds
+Uncalled bet (294) returned to Hero
+*** SHOWDOWN ***
+Hero collected 588 from pot
+*** SUMMARY ***
+Total pot 588
+Board [4h Ts Qs]
+Seat 1: Hero (small blind) won (588)
+Seat 2: a9055bd5 (big blind) folded on the Flop

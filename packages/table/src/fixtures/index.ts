@@ -48,8 +48,8 @@ const river = on("river");
  * side pot.
  */
 export const sidePotShowdown: HandRecord = {
-	version: 1,
-	schemaVersion: 1,
+	version: 2,
+	schemaVersion: 2,
 	game: "NLHE",
 	tableSize: 6,
 	sb: 500,
@@ -113,8 +113,8 @@ export const sidePotShowdown: HandRecord = {
  * taken from the pot.
  */
 export const headsUpCash: HandRecord = {
-	version: 1,
-	schemaVersion: 1,
+	version: 2,
+	schemaVersion: 2,
 	game: "NLHE",
 	tableSize: 2,
 	sb: 100,
@@ -152,8 +152,8 @@ export const headsUpCash: HandRecord = {
  * three lines.
  */
 export const nineHanded: HandRecord = {
-	version: 1,
-	schemaVersion: 1,
+	version: 2,
+	schemaVersion: 2,
 	game: "NLHE",
 	tableSize: 9,
 	sb: 200,
@@ -223,8 +223,8 @@ export const nineHanded: HandRecord = {
  * together. The hero's flush wins both pots.
  */
 export const finalTable: HandRecord = {
-	version: 1,
-	schemaVersion: 1,
+	version: 2,
+	schemaVersion: 2,
 	game: "NLHE",
 	tableSize: 8,
 	sb: 40000,
@@ -287,8 +287,8 @@ export const finalTable: HandRecord = {
  * is called; the record has no showdown, so it does not say who won.
  */
 export const winnerNotRecorded: HandRecord = {
-	version: 1,
-	schemaVersion: 1,
+	version: 2,
+	schemaVersion: 2,
 	game: "NLHE",
 	tableSize: 3,
 	sb: 500,

@@ -3,6 +3,7 @@ import {
 	type Board,
 	type Card,
 	card,
+	fingerprint,
 	type HandRecord,
 	type Seat,
 } from "../hand";
@@ -420,8 +421,8 @@ function parseHand(
 			.reduce((sum, a) => sum + ("amount" in a ? a.amount : 0), 0) ===
 		seats.find((s) => s.seat === bbSeat)?.stack;
 	const hand: HandRecord = {
-		version: 1,
-		schemaVersion: 1,
+		version: 2,
+		schemaVersion: 2,
 		game: "NLHE",
 		tableSize,
 		sb,
@@ -444,11 +445,13 @@ function parseHand(
 		board: board as Board,
 		...(showdown.length ? { showdown } : {}),
 		rake,
+		tableName: table[1],
 		...(tournament ? { tournament } : {}),
 		source: {
 			site: "PokerStars",
 			originalHandId: handId,
 			playedAt,
+			headerTime: timeText,
 			rawText: rawLines.join("\n"),
 		},
 	};
@@ -468,7 +471,12 @@ function parseHand(
 		summaryWon,
 		cashOut,
 	});
-	return errors.length ? done() : { hand, errors };
+	if (errors.length) return done();
+	const source = hand.source as NonNullable<HandRecord["source"]>;
+	return {
+		hand: { ...hand, source: { ...source, fingerprint: fingerprint(hand) } },
+		errors,
+	};
 }
 
 /**

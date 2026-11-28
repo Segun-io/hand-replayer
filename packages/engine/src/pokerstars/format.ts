@@ -6,6 +6,16 @@ const SYMBOLS: Record<string, string> = { USD: "$", EUR: "€", GBP: "£" };
 export const symbolFor = (currency: string) => SYMBOLS[currency] ?? "";
 
 /**
+ * Whether a tournament's name is buy-in text a PokerStars header can carry,
+ * with or without a currency code (2009 headers have none). The exporter
+ * writes such a name as it is, and the buy-in otherwise.
+ */
+export const namesBuyIn = (name: string) =>
+	/^(?:[$€£]?\d+(?:\.\d{2})?(?:\+[$€£]?\d+(?:\.\d{2})?)*(?: [A-Z]{3})?|Freeroll)$/.test(
+		name,
+	);
+
+/**
  * Reads a PokerStars amount into integer minor units: cents for cash ("$1.26"
  * is 126, "$100" is 10000), chips as written for tournaments ("18010").
  */
