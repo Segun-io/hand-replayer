@@ -260,7 +260,10 @@ export function exportGGPoker(
 							: a.kind === "straddle"
 								? "straddle"
 								: "posts big blind";
-			out.push(`${who}${what} ${fmt(a.amount)}${allIn}`);
+			// A straddle line gives the seat's whole bet so far.
+			const written =
+				a.kind === "straddle" ? (bets.get(a.seat) ?? 0) : a.amount;
+			out.push(`${who}${what} ${fmt(written)}${allIn}`);
 		} else if (a.type === "fold") out.push(`${who}folds`);
 		else if (a.type === "check") out.push(`${who}checks`);
 		else if (a.type === "call")
