@@ -26,7 +26,10 @@ export function formatAmount(n: number, cash: boolean): string {
 
 /**
  * Whether a tournament's name can be a GGPoker header's title: one line with
- * no space at either end. The exporter writes the buy-in otherwise.
+ * no space at either end. The exporter writes the buy-in otherwise. The
+ * fingerprint doesn't follow a change here: `contentKey` keeps its own copy of
+ * this rule as it was when fingerprints were stored (`NAME_FOR_BUY_IN` in
+ * hand.ts, #54).
  */
 export const namesTitle = (name: string) =>
 	name.trim() === name && /^[^\r\n]+$/.test(name);

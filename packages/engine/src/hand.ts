@@ -1,5 +1,4 @@
-import { namesTitle, parseAmount as parseGGAmount } from "./ggpoker/format";
-import { namesBuyIn } from "./pokerstars/format";
+import { parseAmount as parseGGAmount } from "./ggpoker/format";
 
 export type Street = "preflop" | "flop" | "turn" | "river";
 export type Card =
@@ -135,7 +134,8 @@ export interface HandError {
  * - `deductions` only while they add up to `rake` and differ from the parts
  *   written for none ("Rake r | Jackpot 0 | Bingo 0 | Fortune 0 | Tax 0");
  * - a tournament's level as at least 1, and its buy-in only while its name
- *   is not written in its place (`namesBuyIn` and `namesTitle`);
+ *   is not written in its place (`NAME_FOR_BUY_IN`, the exporters' rules
+ *   frozen);
  * - a post's kind and amount, a bet's, raise's or call's amount, and neither
  *   on a fold or check; a big blind after the first as `extraBb`.
  *
@@ -152,8 +152,13 @@ export interface HandError {
  * export and import, through the tournament name), so it must not be used to
  * find duplicate hands.
  *
- * Changing this changes fingerprints, so stored records then need a migration
- * that stores theirs again.
+ * Its rules are frozen: every rule it applies is written here, and none is
+ * shared with the exporters, so a change to an exporter changes no stored
+ * fingerprint. Changing any of them, or what the key covers, changes
+ * fingerprints, which `fingerprint.pins.json` pins. That needs a migration,
+ * and it can't simply store each record's fingerprint again, because an
+ * edited record must stay edited: it must first compare the stored
+ * fingerprint with the old key's, so the old key has to be kept for it.
  */
 export function contentKey(record: HandRecord): string {
 	const entries = record.showdown ?? [];
@@ -254,7 +259,7 @@ export function contentKey(record: HandRecord): string {
 		tournament: t && {
 			id: t.id,
 			name: t.name,
-			buyIn: namesBuyIn(t.name) && namesTitle(t.name) ? undefined : t.buyIn,
+			buyIn: NAME_FOR_BUY_IN(t.name) ? undefined : t.buyIn,
 			level: Math.max(1, t.level),
 		},
 	};
@@ -273,8 +278,23 @@ export function contentKey(record: HandRecord): string {
 }
 
 /**
+ * Whether both exporters write a tournament's name in place of its buy-in, as
+ * they did when stored fingerprints began (#54): the PokerStars exporter's
+ * `namesBuyIn` and the GGPoker exporter's `namesTitle`, copied. Never change
+ * this to follow an exporter without the migration `contentKey` describes.
+ */
+const NAME_FOR_BUY_IN = (name: string) =>
+	/^(?:[$€£]?\d+(?:\.\d{2})?(?:\+[$€£]?\d+(?:\.\d{2})?)*(?: [A-Z]{3})?|Freeroll)$/.test(
+		name,
+	) &&
+	name.trim() === name &&
+	/^[^\r\n]+$/.test(name);
+
+/**
  * Finds the first item with a given `seat`, as `items.find((x) => x.seat ===
- * seat)` does, in constant time after one pass over the items.
+ * seat)` does, in constant time after one pass over the items. `contentKey`
+ * uses it, so stored fingerprints depend on it (#54): never change it without
+ * the migration `contentKey` describes.
  */
 function firstBySeat<T extends { seat?: unknown }>(
 	items: readonly T[],
@@ -290,7 +310,8 @@ const MASK64 = (1n << 64n) - 1n;
 /**
  * A 64-bit hash of the text's UTF-16 code units: FNV-1a, then MurmurHash3's
  * 64-bit finaliser, so that every bit of the result, the low ones included,
- * depends on the whole text.
+ * depends on the whole text. Stored fingerprints depend on it (#54): never
+ * change it without the migration `contentKey` describes.
  */
 export function hash64(text: string): bigint {
 	// FNV-1a 64 in two 32-bit halves. Its prime is 2^40 + 435.
@@ -331,7 +352,8 @@ export function syntheticDigits(
 /**
  * A 64-bit hash of the hand as played (see `contentKey`), as 16 hex digits.
  * Importers store it in `source.fingerprint`; an exporter keeps a hand's
- * original id only while it still matches.
+ * original id only while it still matches. Never change it, how it writes the
+ * hash included, without the migration `contentKey` describes (#54).
  */
 export function fingerprint(record: HandRecord): string {
 	return hash64(contentKey(record)).toString(16).padStart(16, "0");
@@ -573,9 +595,13 @@ export function validateSchema(value: unknown): HandError[] {
 		if (object(h.board) && object(h.secondBoard)) {
 			const first = h.board,
 				second = h.secondBoard;
+			// Compared only once both are three cards, so that a deeply nested
+			// value costs no time here (review of #45, R12).
+			const flop = (x: unknown): x is Card[] =>
+				Array.isArray(x) && x.length === 3 && x.every(card);
 			if (
-				Array.isArray(first.flop) &&
-				Array.isArray(second.flop) &&
+				flop(first.flop) &&
+				flop(second.flop) &&
 				first.flop.join() === second.flop.join()
 			) {
 				for (const c of first.flop) known.delete(c);
@@ -626,9 +652,13 @@ export function validateSchema(value: unknown): HandError[] {
 	if (h.showdown !== undefined) {
 		// Each entry's seat and that seat's cards are looked up, not searched
 		// for, so that many entries or many cards cost time linear in their
-		// number.
+		// number. Only seats with a valid number are indexed (at most nine), so
+		// seat numbers chosen to share a hash bucket can't make the map slow
+		// (review of #45, R13); an entry for any other seat is an unknown seat.
 		const seatFor = firstBySeat(
-			Array.isArray(h.seats) ? h.seats.filter(object) : [],
+			Array.isArray(h.seats)
+				? h.seats.filter((s) => object(s) && seats.has(s.seat as number))
+				: [],
 		);
 		const held = new Map<unknown[], Set<unknown>>();
 		const heldBy = (cards: unknown[]) => {
