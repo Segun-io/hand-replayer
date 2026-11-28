@@ -6,8 +6,8 @@ import {
 	type HandRecord,
 	type Seat,
 } from "../hand";
-import { validate } from "../rules";
-import { fromRoman, parseAmount, parseTime } from "./format";
+import { replay, validate } from "../rules";
+import { formatAmount, fromRoman, parseAmount, parseTime } from "./format";
 
 export interface ParseError {
 	/** 1-based line number in the text given to the parser. */
@@ -20,34 +20,46 @@ export interface ParseResult {
 	errors: ParseError[];
 }
 
-const HAND_START = /^PokerStars (?:Zoom )?Hand #/;
+/** The most errors reported for one text; past it the list says it stopped. */
+export const MAX_ERRORS = 100;
+
+// Lines are trimmed at the end before matching, so no pattern ends in `\s*$`:
+// that and other overlapping repeats made long pasted lines take seconds.
+// Older files start with "PokerStars Game #"; any other "PokerStars … Hand #"
+// starts a hand too, so an unsupported variant gives one error, not one per line.
+const HAND_START = /^PokerStars [^#\n]*(?:Hand|Game) #\d/;
 const CASH_HEADER =
-	/^PokerStars (?:Zoom )?Hand #(\d+): +Hold'em No Limit \(([^/ ]+)\/([^/ )]+)(?: ([A-Z]{3}))?\) - (.+?)\s*$/;
+	/^PokerStars (?:Zoom )?(?:Hand|Game) #(\d+): +Hold'em No Limit \(([^/ ]+)\/([^/ )]+)(?: ([A-Z]{3}))?\) - (.+)$/;
 const TOURNAMENT_HEADER =
-	/^PokerStars (?:Zoom )?Hand #(\d+): +Tournament #(\d+), (.+?) +Hold'em No Limit - Level ([IVXLCDM]+) \((\d+)\/(\d+)\) - (.+?)\s*$/;
-const TABLE = /^Table '(.+)' (\d+)-max Seat #(\d+) is the button/;
+	/^PokerStars (?:Zoom )?(?:Hand|Game) #(\d+): +Tournament #(\d+), (.+?) Hold'em No Limit - Level ([IVXLCDM]+) \((\d+)\/(\d+)\) - (.+)$/;
+const TABLE =
+	/^Table '(.+)' (\d+)-max (?:\(Play Money\) )?Seat #(\d+) is the button/;
 const SEAT =
-	/^Seat (\d+): (.+) \((\S+) in chips(?:, \S+ bounty)?\)( is sitting out| out of hand.*)?\s*$/;
+	/^Seat (\d+): (.+) \((\S+) in chips(?:, \S+ bounty)?\)( is sitting out| out of hand.*)?$/;
+const COLLECTED = /^(.+) collected (\S+) from ((?:main |side )?pot(?:-\d+)?)$/;
+
+const CASH_OUT = / cashed out the hand for .*$/;
 
 /** Lines PokerStars writes that the hand record has no place for. */
 const IGNORED = [
 	/ said, "/,
-	/ joins the table at seat #\d+\s*$/,
-	/ leaves the table\s*$/,
-	/ is connected\s*$/,
-	/ is disconnected\s*$/,
-	/ has timed out(?: while (?:being )?disconnected)?\s*$/,
-	/ has returned\s*$/,
-	/ is sitting out\s*$/,
-	/ sits out\s*$/,
-	/ finished the tournament(?: in \d+\w* place)?(?: and received .*)?\s*$/,
-	/ wins the tournament and received .*$/,
+	/ joins the table at seat #\d+$/,
+	/ leaves the table$/,
+	/ is connected$/,
+	/ is disconnected$/,
+	/ has timed out(?: while (?:being )?disconnected)?$/,
+	/ has returned$/,
+	/ is sitting out$/,
+	/ sits out$/,
+	/ finished the tournament(?: in \d+(?:st|nd|rd|th) place)?(?: and received .*)?$/,
+	// "receives" is what PokerStars is believed to write; no real file confirms it.
+	/ wins the tournament and receive[sd] .*$/,
 	/ wins \S+ for eliminating .*$/,
 	/ wins the \S+ bounty for eliminating .*$/,
 	/ re-buys and receives .*$/,
-	/ was removed from the table for failing to post\s*$/,
-	/ will be allowed to play after the button\s*$/,
-	/ cashed out the hand for .*$/,
+	/ was removed from the table for failing to post$/,
+	/ will be allowed to play after the button$/,
+	CASH_OUT,
 ];
 
 /** Parses one or more PokerStars No Limit Hold'em hand histories, cash or tournament. */
@@ -55,38 +67,61 @@ export function parsePokerStars(text: string): ParseResult {
 	const lines = text.replace(/^﻿/, "").split(/\r?\n/);
 	const hands: HandRecord[] = [];
 	const errors: ParseError[] = [];
+	let dropped = false;
+	const report = (e: ParseError) => {
+		if (errors.length < MAX_ERRORS) errors.push(e);
+		else dropped = true;
+	};
 	let start = -1;
+	let inSummary = false;
+	// Text outside a hand gives one error per stretch, not one per line.
+	let inJunk = false;
 	const flush = (end: number) => {
 		if (start < 0) return;
 		let last = end;
 		while (last > start && lines[last - 1].trim() === "") last--;
 		const result = parseHand(lines.slice(start, last), start + 1);
 		if (result.hand) hands.push(result.hand);
-		errors.push(...result.errors);
+		for (const e of result.errors) report(e);
+		start = -1;
 	};
 	for (const [i, line] of lines.entries()) {
 		if (HAND_START.test(line)) {
 			flush(i);
 			start = i;
-		} else if (start < 0 && line.trim() !== "")
-			errors.push({
-				line: i + 1,
-				message: "Expected a PokerStars hand header",
-			});
+			inSummary = false;
+			inJunk = false;
+		} else if (start >= 0) {
+			// A hand ends at the first blank line after its summary starts.
+			if (line.trim() === "*** SUMMARY ***") inSummary = true;
+			else if (inSummary && line.trim() === "") flush(i);
+		} else if (line.trim() !== "" && !inJunk) {
+			inJunk = true;
+			report({ line: i + 1, message: "Expected a PokerStars hand header" });
+		}
 	}
 	flush(lines.length);
-	if (start < 0 && errors.length === 0 && text.trim() !== "")
-		errors.push({ line: 1, message: "No PokerStars hand found" });
+	if (dropped)
+		errors.push({
+			line: errors[errors.length - 1].line,
+			message: `Too many errors: only the first ${MAX_ERRORS} are listed`,
+		});
 	return { hands, errors };
 }
 
 function parseHand(
-	lines: string[],
+	rawLines: string[],
 	firstLine: number,
 ): { hand?: HandRecord; errors: ParseError[] } {
+	const lines = rawLines.map((l) => l.trimEnd());
 	const errors: ParseError[] = [];
-	const fail = (i: number, message: string) =>
-		errors.push({ line: firstLine + i, message });
+	const fail = (i: number, message: string) => {
+		if (errors.length <= MAX_ERRORS)
+			errors.push({
+				line: firstLine + Math.min(i, lines.length - 1),
+				message,
+			});
+	};
 	const done = () => ({ errors });
 
 	const cash = CASH_HEADER.exec(lines[0]);
@@ -96,6 +131,10 @@ function parseHand(
 			0,
 			"Unsupported header: expected a No Limit Hold'em cash or tournament hand",
 		);
+		return done();
+	}
+	if (cash && !cash[4] && /[$€£]/.test(cash[2] + cash[3])) {
+		fail(0, "Unsupported header: cash stakes with no currency code");
 		return done();
 	}
 	const money = !!cash?.[4];
@@ -112,7 +151,7 @@ function parseHand(
 	if (tour) {
 		const level = fromRoman(tour[4]);
 		if (level === null) fail(0, `Unrecognised level "${tour[4]}"`);
-		const name = tour[3];
+		const name = tour[3].trim();
 		let buyIn = 0;
 		for (const part of name.matchAll(/[$€£](\d+(?:\.\d{1,2})?)/g))
 			buyIn += parseAmount(part[1], true) ?? 0;
@@ -145,7 +184,9 @@ function parseHand(
 			fail(i, "Unrecognised seat line");
 			continue;
 		}
-		if (m[4]) absent.add(m[2]);
+		// In a tournament a seat that is sitting out is still dealt in: it posts
+		// and is folded. In a cash game it is not dealt in.
+		if (m[4] && !(tour && m[4] === " is sitting out")) absent.add(m[2]);
 		else seats.push({ seat: Number(m[1]), name: m[2], stack });
 	}
 	if (seats.length < 2) fail(i, "Expected at least two seated players");
@@ -165,6 +206,15 @@ function parseHand(
 	let rake = 0;
 	let sawSummary = false;
 	let summaryLine = lines.length - 1;
+	let totalPot: { line: number; amount: number } | undefined;
+	let cashOut = false;
+	const collected: {
+		line: number;
+		name: string;
+		amount: number;
+		label: string;
+	}[] = [];
+	const summaryWon = new Map<number, { line: number; amount: number }>();
 
 	const holeCards = (a: string, b: string, at: number) => {
 		if (!card(a) || !card(b)) {
@@ -184,9 +234,12 @@ function parseHand(
 		const line = lines[i];
 		if (line.trim() === "") continue;
 		if (section === "summary") {
-			const pot = /^Total pot (\S+) (?:Main pot .*)?\| Rake (\S+)/.exec(line);
+			const pot = /^Total pot (\S+) (?:Main pot .*?)?\| Rake (\S+)/.exec(line);
 			if (pot) {
+				const total = amount(pot[1]);
 				const r = amount(pot[2]);
+				if (total === null) fail(i, "Unrecognised total pot");
+				else totalPot = { line: i, amount: total };
 				if (r === null) fail(i, "Unrecognised rake");
 				else rake = r;
 				continue;
@@ -198,7 +251,13 @@ function parseHand(
 				const seat = Number(seatLine[1]);
 				const hole = holeCards(seatLine[2], seatLine[3], i);
 				if (hole && seats.some((s) => s.seat === seat)) remember(seat, hole);
-				continue;
+			}
+			const won =
+				/^Seat (\d+): .* (?:won|collected) \((\S+)\)(?: with .*)?$/.exec(line);
+			if (won) {
+				const n = amount(won[2]);
+				if (n === null) fail(i, "Unrecognised amount");
+				else summaryWon.set(Number(won[1]), { line: i, amount: n });
 			}
 			if (/^Seat \d+: /.test(line)) continue;
 			fail(i, "Unrecognised summary line");
@@ -239,11 +298,18 @@ function parseHand(
 			}
 			continue;
 		}
-		// Uncalled bets and pot awards follow from the actions, so they are not stored.
+		// Uncalled bets and pot awards follow from the actions, so they are not
+		// stored; the awards are checked against the replay below.
 		if (/^Uncalled bet \(\S+\) returned to .+$/.test(line)) continue;
-		if (/^.+ collected \S+ from (?:main |side )?pot(?:-\d+)?\s*$/.test(line))
+		const won = COLLECTED.exec(line);
+		if (won) {
+			const n = amount(won[2]);
+			if (n === null) fail(i, "Unrecognised amount");
+			else collected.push({ line: i, name: won[1], amount: n, label: won[3] });
 			continue;
+		}
 		const name = names.find((n) => line.startsWith(`${n}: `));
+		if (CASH_OUT.test(line)) cashOut = true;
 		if (IGNORED.some((re) => re.test(line))) continue;
 		if (name === undefined) {
 			fail(i, "Unrecognised line");
@@ -383,7 +449,7 @@ function parseHand(
 			site: "PokerStars",
 			originalHandId: handId,
 			playedAt,
-			rawText: lines.join("\n"),
+			rawText: rawLines.join("\n"),
 		},
 	};
 	for (const e of validate(hand)) {
@@ -391,5 +457,124 @@ function parseHand(
 		const at = index ? (actionLines[Number(index[1])] ?? summaryLine) : 0;
 		fail(at, `${e.reason} (${e.path})`);
 	}
+	if (errors.length) return done();
+	checkAgainstReplay(hand, {
+		fail,
+		fmt: (n) => formatAmount(n, currency, money),
+		seatOf,
+		summaryLine,
+		totalPot,
+		collected,
+		summaryWon,
+		cashOut,
+	});
 	return errors.length ? done() : { hand, errors };
+}
+
+/**
+ * Compares what the text states (the total pot, the rake, each `collected`
+ * line and the summary's won amounts) with what replaying the parsed actions
+ * gives, so a truncated or self-contradicting hand is rejected.
+ */
+function checkAgainstReplay(
+	hand: HandRecord,
+	text: {
+		fail: (line: number, message: string) => void;
+		fmt: (n: number) => string;
+		seatOf: Map<string, number>;
+		summaryLine: number;
+		totalPot?: { line: number; amount: number };
+		collected: { line: number; name: string; amount: number; label: string }[];
+		summaryWon: Map<number, { line: number; amount: number }>;
+		cashOut: boolean;
+	},
+) {
+	const { fail, fmt } = text;
+	const final = replay(hand).at(-1);
+	if (!final) return;
+	const contenders = final.players.filter((p) => !p.folded);
+	const boardCards =
+		(hand.board.flop ? 3 : 0) +
+		(hand.board.turn ? 1 : 0) +
+		(hand.board.river ? 1 : 0);
+	if (final.toAct !== null)
+		fail(
+			text.summaryLine,
+			`The hand has not finished: seat ${final.toAct} is still to act`,
+		);
+	else if (contenders.length > 1 && boardCards < 5)
+		fail(
+			text.summaryLine,
+			"The hand has not finished: the board is incomplete",
+		);
+
+	const pots = final.pots;
+	const potTotal = pots.reduce((sum, p) => sum + p.amount, 0);
+	if (!text.totalPot) {
+		fail(text.summaryLine, "Missing the Total pot line");
+		return;
+	}
+	if (text.totalPot.amount !== potTotal)
+		fail(
+			text.totalPot.line,
+			`Total pot ${fmt(text.totalPot.amount)} does not match the actions, which give ${fmt(potTotal)}`,
+		);
+	if (hand.rake > potTotal) {
+		fail(
+			text.totalPot.line,
+			`Rake ${fmt(hand.rake)} is more than the pot, ${fmt(potTotal)}`,
+		);
+		return;
+	}
+	// A player who cashes out is paid outside the pot, so the awards can't be checked.
+	if (text.cashOut) return;
+
+	const potIndex = (label: string) =>
+		label === "pot" || label === "main pot"
+			? 0
+			: label === "side pot"
+				? 1
+				: Number(label.slice("side pot-".length));
+	const bySeat = new Map<number, number>();
+	const byPot = new Map<number, { line: number; amount: number }>();
+	let sum = 0;
+	for (const c of text.collected) {
+		const seat = text.seatOf.get(c.name);
+		const k = potIndex(c.label);
+		if (seat === undefined || !pots[k]?.eligible.includes(seat)) {
+			fail(c.line, `"${c.name}" collects a pot but is not in it`);
+			continue;
+		}
+		sum += c.amount;
+		bySeat.set(seat, (bySeat.get(seat) ?? 0) + c.amount);
+		const pot = byPot.get(k);
+		byPot.set(k, {
+			line: pot?.line ?? c.line,
+			amount: (pot?.amount ?? 0) + c.amount,
+		});
+	}
+	const net = potTotal - hand.rake;
+	if (sum !== net)
+		fail(
+			text.collected[0]?.line ?? text.summaryLine,
+			`Collected amounts add up to ${fmt(sum)}, but the pot less rake is ${fmt(net)}`,
+		);
+	// How PokerStars takes rake from side pots is not known, so each pot is
+	// checked only when there is no rake.
+	else if (hand.rake === 0)
+		for (const [k, pot] of byPot)
+			if (pot.amount !== pots[k].amount)
+				fail(
+					pot.line,
+					`Collected ${fmt(pot.amount)} from ${text.collected.find((c) => c.line === pot.line)?.label}, but that pot is ${fmt(pots[k].amount)}`,
+				);
+	for (const s of hand.seats) {
+		const stated = text.summaryWon.get(s.seat);
+		const got = bySeat.get(s.seat) ?? 0;
+		if (stated && stated.amount !== got)
+			fail(
+				stated.line,
+				`The summary says ${s.name} won ${fmt(stated.amount)}, but the collected lines give ${fmt(got)}`,
+			);
+	}
 }

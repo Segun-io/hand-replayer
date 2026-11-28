@@ -21,10 +21,10 @@ Uncalled bet (500) returned to HRfix_Dot
 *** TURN *** [Kc 9s 4d] [7h]
 *** RIVER *** [Kc 9s 4d 7h] [2c]
 *** SHOW DOWN ***
-HRfix_Bo: shows [Kh Kd] (three of a kind, Kings)
 HRfix_Cal: shows [9h 9d] (three of a kind, Nines)
 HRfix_Dot: shows [Ah Ad] (a pair of Aces)
 HRfix_Cal collected 2600 from side pot
+HRfix_Bo: shows [Kh Kd] (three of a kind, Kings)
 HRfix_Bo collected 3610 from main pot
 *** SUMMARY ***
 Total pot 6210 Main pot 3610. Side pot 2600. | Rake 0

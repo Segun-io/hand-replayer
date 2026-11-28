@@ -3,15 +3,22 @@ import gtowCash from "../../../../docs/research/gtow/pokerstars_cash_6max_3bet.t
 import gtowMtt from "../../../../docs/research/gtow/pokerstars_mtt_8max_bbante_allin.txt?raw";
 import sampleCash from "../../../../docs/research/samples/pokerstars_cash.txt?raw";
 import sampleMtt from "../../../../docs/research/samples/pokerstars_mtt.txt?raw";
-import type { Action, HandRecord } from "../hand";
+import { evaluate } from "../evaluator";
+import type { Action, Card, HandRecord } from "../hand";
+
+type Tournament = NonNullable<HandRecord["tournament"]>;
+
 import { validate } from "../rules";
 import deadBlind from "./fixtures/dead_blind_sitting_out.txt?raw";
 import endsPreflop from "./fixtures/ends_preflop.txt?raw";
 import headsUp from "./fixtures/heads_up.txt?raw";
 import real2009 from "./fixtures/real_2009_mtt_three_allins.txt?raw";
+import realCash9max from "./fixtures/real_2016_cash_9max.txt?raw";
+import realHeadsUp from "./fixtures/real_2016_cash_heads_up.txt?raw";
 import sidePots from "./fixtures/side_pots_3way_allin.txt?raw";
 import splitPot from "./fixtures/split_pot.txt?raw";
 import uncalledBet from "./fixtures/uncalled_bet.txt?raw";
+import { describeHand, formatTime, parseTime } from "./format";
 import { exportPokerStars, parsePokerStars } from "./index";
 
 const fixtures = {
@@ -25,6 +32,9 @@ const fixtures = {
 	"heads_up.txt": headsUp,
 	"ends_preflop.txt": endsPreflop,
 	"dead_blind_sitting_out.txt": deadBlind,
+	"real_2009_mtt_three_allins.txt": real2009,
+	"real_2016_cash_heads_up.txt": realHeadsUp,
+	"real_2016_cash_9max.txt": realCash9max,
 };
 
 const parseOne = (text: string) => {
@@ -177,6 +187,7 @@ describe("exportPokerStars", () => {
 		["split_pot.txt", splitPot],
 		["heads_up.txt", headsUp],
 		["ends_preflop.txt", endsPreflop],
+		["the real heads-up cash hand", realHeadsUp],
 	])("reproduces %s byte for byte", (_, text) => {
 		expect(exportPokerStars(parseOne(text))).toBe(text);
 	});
@@ -295,9 +306,10 @@ const codedTournament: HandRecord = {
 	],
 	board: { flop: ["2c", "7s", "Jd"], turn: "5h", river: "Kd" },
 	showdown: [
+		// The order PokerStars writes: the side pot's players, then the main pot's.
 		{ seat: 7, type: "show", cards: ["Th", "Td"] },
-		{ seat: 2, type: "show", cards: ["5c", "5d"] },
 		{ seat: 5, type: "show", cards: ["Ac", "Kc"] },
+		{ seat: 2, type: "show", cards: ["5c", "5d"] },
 	],
 	rake: 0,
 	tournament: {
@@ -519,5 +531,172 @@ describe("what the text states is checked against the replay (R4)", () => {
 			line: lineOf(text, "ElT007 collected 11000"),
 			message: "Collected 11000 from side pot-2, but that pot is 11018",
 		});
+	});
+});
+
+describe("smaller review findings", () => {
+	it("ends a hand at the first blank line after its summary (R5)", () => {
+		const result = parsePokerStars(`${sampleCash}\n\nThanks!\n`);
+		expect(result.hands).toHaveLength(1);
+		expect(result.errors).toEqual([
+			{ line: 49, message: "Expected a PokerStars hand header" },
+		]);
+		const two = parsePokerStars(
+			`${gtowCash}\nsome note between hands\n\n${gtowMtt}`,
+		);
+		expect(two.hands).toHaveLength(2);
+		expect(two.errors).toEqual([
+			{ line: 46, message: "Expected a PokerStars hand header" },
+		]);
+	});
+
+	it("reports one error for a stretch of text that is not a hand (R6)", () => {
+		const junk = Array.from({ length: 100000 }, () => "junk").join("\n");
+		expect(parsePokerStars(junk).errors).toEqual([
+			{ line: 1, message: "Expected a PokerStars hand header" },
+		]);
+	});
+
+	it("caps the errors from one hand instead of throwing (R6)", () => {
+		const lines = sampleCash.trimEnd().split("\n");
+		const junk = Array.from({ length: 130000 }, () => "Rihan2: dances");
+		const text = [...lines.slice(0, 20), ...junk, ...lines.slice(20)];
+		const result = parsePokerStars(text.join("\n"));
+		expect(result.hands).toEqual([]);
+		expect(result.errors).toHaveLength(101);
+		expect(result.errors.at(-1)?.message).toBe(
+			"Too many errors: only the first 100 are listed",
+		);
+	});
+
+	it.each([
+		[
+			"a cash header",
+			`PokerStars Hand #1:  Hold'em No Limit ($0.01/$0.02 USD) - ${" ".repeat(100000)}x`,
+		],
+		[
+			"a tournament header",
+			`PokerStars Hand #1: Tournament #2, ${" ".repeat(100000)}x`,
+		],
+		[
+			"a finished-the-tournament line",
+			sampleMtt.replace("5028th", `${"1".repeat(100000)}x`),
+		],
+	])("reads a 100 KB line in %s quickly (R6)", (_, text) => {
+		const start = performance.now();
+		parsePokerStars(text);
+		expect(performance.now() - start).toBeLessThan(500);
+	});
+
+	it("refuses a cash currency it can't write instead of writing chips (R7)", () => {
+		const hand = parseOne(sampleCash.replace("USD)", "CAD)"));
+		expect(hand.currency).toBe("CAD");
+		expect(() => exportPokerStars(hand)).toThrow(
+			"does not support the currency CAD",
+		);
+	});
+
+	it("refuses a show with no cards (R8)", () => {
+		const hand = parseOne(gtowCash);
+		const broken: HandRecord = {
+			...hand,
+			seats: hand.seats.map(({ cards: _, ...s }) => s),
+			showdown: hand.showdown?.map(({ cards: _, ...e }) => e),
+		};
+		expect(validate(broken)).toEqual([]);
+		expect(() => exportPokerStars(broken)).toThrow("shows but has no cards");
+	});
+
+	it("keeps a buy-in with no currency code (R10)", () => {
+		const hand = parseOne(real2009);
+		expect(hand.tournament?.name).toBe("$0.25+$0.00");
+		expect(exportPokerStars(hand).split("\n")[0]).toBe(
+			"PokerStars Hand #27738502010: Tournament #160417133, $0.25+$0.00 Hold'em No Limit - Level XV (250/500) - 2009/05/02 13:32:38 ET",
+		);
+		const plain = {
+			...hand,
+			tournament: {
+				...(hand.tournament as Tournament),
+				name: "1000+100",
+				buyIn: 0,
+			},
+		};
+		expect(parseOne(exportPokerStars(plain)).tournament?.name).toBe("1000+100");
+	});
+
+	it("reads older and variant headers, or gives one error (R11)", () => {
+		// The real 2009 hand starts with "PokerStars Game #".
+		expect(parseOne(real2009).source?.originalHandId).toBe("27738502010");
+		expect(
+			rejected(sampleCash.replace("($0.01/$0.02 USD)", "($0.01/$0.02)")),
+		).toEqual([
+			{
+				line: 1,
+				message: "Unsupported header: cash stakes with no currency code",
+			},
+		]);
+		expect(
+			rejected(sampleCash.replace("Hold'em No Limit", "Omaha Pot Limit")),
+		).toHaveLength(1);
+		parseOne(gtowMtt.replace("8-max Seat", "8-max (Play Money) Seat"));
+	});
+
+	it("keeps the repeated hour when the clocks go back (R15)", () => {
+		const text = formatTime("2026-11-01T06:30:00.000Z");
+		expect(text).toBe("2026/11/01 06:30:00 UTC [2026/11/01 01:30:00 ET]");
+		expect(parseTime(text)).toBe("2026-11-01T06:30:00.000Z");
+	});
+
+	it("gives a clear error for an invalid playedAt (R15)", () => {
+		expect(() => exportPokerStars(editorCash, { playedAt: "garbage" })).toThrow(
+			'Invalid playedAt "garbage"',
+		);
+	});
+
+	it("never reports a line past the end of the text (R15)", () => {
+		const header = sampleCash.split("\n")[0];
+		expect(parsePokerStars(header).errors).toEqual([
+			{ line: 1, message: "Expected the table line" },
+		]);
+		const twoLines = sampleCash.split("\n").slice(0, 2).join("\n");
+		expect(parsePokerStars(twoLines).errors.every((e) => e.line <= 2)).toBe(
+			true,
+		);
+	});
+
+	it("refuses what PokerStars can't write (R14)", () => {
+		expect(() => exportPokerStars({ ...editorCash, sb: -1 })).toThrow(
+			"Invalid hand",
+		);
+		expect(() =>
+			exportPokerStars({
+				...editorCash,
+				secondBoard: { river: "9c" },
+			} as HandRecord),
+		).toThrow();
+		expect(() =>
+			exportPokerStars({
+				...codedTournament,
+				board: { flop: ["2c", "7s", "Jd"] },
+			}),
+		).toThrow("has not finished");
+	});
+
+	it.each([
+		[["Ah", "Kd", "9c", "7s", "4h", "3d", "2c"], "high card Ace"],
+		[["Ah", "Kh", "9h", "7h", "4h", "3d", "2c"], "a flush, Ace high"],
+		[
+			["Ah", "Ad", "Ac", "7s", "7h", "3d", "2c"],
+			"a full house, Aces full of Sevens",
+		],
+		[["Ah", "Ad", "Ac", "As", "7h", "3d", "2c"], "four of a kind, Aces"],
+		[["Ah", "2d", "3c", "4s", "5h", "9d", "Tc"], "a straight, Ace to Five"],
+		[
+			["9h", "Th", "Jh", "Qh", "Kh", "3d", "2c"],
+			"a straight flush, Nine to King",
+		],
+		[["Th", "Jh", "Qh", "Kh", "Ah", "3d", "2c"], "a Royal Flush"],
+	])("describes %j as %s (R14)", (cards, words) => {
+		expect(describeHand(evaluate(cards as Card[]).value)).toBe(words);
 	});
 });

@@ -87,6 +87,17 @@ export function exportPokerStars(
 		throw new Error("The hand has not finished: the board is incomplete");
 
 	const cash = !record.tournament;
+	if (cash && record.currency !== "chips" && symbolFor(record.currency) === "")
+		throw new Error(
+			`PokerStars export does not support the currency ${record.currency}`,
+		);
+	for (const e of record.showdown ?? [])
+		if (
+			e.type === "show" &&
+			!e.cards &&
+			!record.seats.find((s) => s.seat === e.seat)?.cards
+		)
+			throw new Error(`Seat ${e.seat} shows but has no cards`);
 	const money = cash && symbolFor(record.currency) !== "";
 	const sp = cash ? " " : "";
 	const fmt = (n: number) => formatAmount(n, record.currency, money);
@@ -98,6 +109,8 @@ export function exportPokerStars(
 	const raw = fromStars ? (record.source?.rawText ?? "").split(/\r?\n/) : [];
 	const playedAt =
 		record.source?.playedAt ?? options.playedAt ?? new Date().toISOString();
+	if (Number.isNaN(Date.parse(playedAt)))
+		throw new Error(`Invalid playedAt "${playedAt}"`);
 	const rawTime = / - (\d{4}\/.+?)\s*$/.exec(raw[0] ?? "")?.[1];
 	const time =
 		rawTime && parseTime(rawTime) === new Date(playedAt).toISOString()
@@ -116,8 +129,10 @@ export function exportPokerStars(
 
 	const out: string[] = [];
 	if (t) {
+		// Any buy-in text the header can carry is written as it is, with or
+		// without a currency code (2009 headers have none).
 		const buyIn =
-			/^(?:[$€£]\d+(?:\.\d{2})?(?:\+[$€£]\d+(?:\.\d{2})?)* [A-Z]{3}|Freeroll)$/.test(
+			/^(?:[$€£]?\d+(?:\.\d{2})?(?:\+[$€£]?\d+(?:\.\d{2})?)*(?: [A-Z]{3})?|Freeroll)$/.test(
 				t.name,
 			)
 				? t.name
@@ -273,7 +288,7 @@ export function exportPokerStars(
 		entries.find((e) => e.seat === seat)?.type === "show" ? value(seat) : -1;
 	let rake = record.rake;
 	const won = new Map<number, number>();
-	const collected: string[] = [];
+	const potLines: string[][] = [];
 	const pots = final.pots;
 	pots.forEach((pot, k) => {
 		const potRake = Math.min(rake, pot.amount);
@@ -301,29 +316,38 @@ export function exportPokerStars(
 					`${name(seat)} collected ${fmt(awards[seat])} from ${label}`,
 				);
 			}
-		collected.unshift(...lines);
+		potLines.push(lines);
 	});
+	// The top side pot is collected first.
+	const collected = [...potLines].reverse().flat();
 
+	const showLine = (e: (typeof entries)[number]) => {
+		if (e.type === "muck") return `${name(e.seat)}: mucks hand${sp}`;
+		const words = describe(e.seat);
+		const kicker = entries.some(
+			(o) =>
+				o.type === "show" &&
+				o.seat !== e.seat &&
+				value(o.seat) > value(e.seat) &&
+				describe(o.seat) === words,
+		);
+		return `${name(e.seat)}: shows [${holeOf(e.seat)?.join(" ")}] (${words}${kicker ? " - lower kicker" : ""})`;
+	};
 	if (showdown) {
 		out.push("*** SHOW DOWN ***");
-		for (const e of entries) {
-			if (e.type === "muck") {
-				out.push(`${name(e.seat)}: mucks hand${sp}`);
-				continue;
-			}
-			const words = describe(e.seat);
-			const kicker = entries.some(
-				(o) =>
-					o.type === "show" &&
-					o.seat !== e.seat &&
-					value(o.seat) > value(e.seat) &&
-					describe(o.seat) === words,
-			);
-			out.push(
-				`${name(e.seat)}: shows [${holeOf(e.seat)?.join(" ")}] (${words}${kicker ? " - lower kicker" : ""})`,
-			);
+		// PokerStars settles the top side pot first: its players show, it is
+		// collected, then the players who are only in the next pot show, and so on
+		// down to the main pot.
+		const written = new Set<number>();
+		for (let k = pots.length - 1; k >= 0; k--) {
+			for (const e of entries)
+				if (!written.has(e.seat) && pots[k].eligible.includes(e.seat)) {
+					written.add(e.seat);
+					out.push(showLine(e));
+				}
+			out.push(...potLines[k]);
 		}
-		out.push(...collected);
+		for (const e of entries) if (!written.has(e.seat)) out.push(showLine(e));
 	} else {
 		out.push(...collected);
 		if (!entries.some((e) => e.seat === contenders[0]))

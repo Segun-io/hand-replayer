@@ -127,7 +127,7 @@ function zonedToUtc(local: string, zone: string): number | null {
 /**
  * Reads the time part of a header, for example
  * "2026/11/27 19:42:07 UTC [2026/11/27 14:42:07 ET]" or "2026/11/27 14:05:12 ET",
- * into an ISO 8601 UTC string. The bracketed ET time wins when there is one.
+ * into an ISO 8601 UTC string.
  */
 export function parseTime(text: string): string | null {
 	const m =
@@ -135,7 +135,11 @@ export function parseTime(text: string): string | null {
 			text,
 		);
 	if (!m) return null;
-	const [local, zone] = m[3] ? [m[3], "ET"] : [m[1], m[2]];
+	// UTC has no repeated hour when the clocks go back, so it wins over the
+	// bracketed ET time; any other zone (PokerStars' "CET" may mean either
+	// offset) gives way to ET.
+	const [local, zone] =
+		m[3] && m[2] !== "UTC" && m[2] !== "GMT" ? [m[3], "ET"] : [m[1], m[2]];
 	if (!ZONES[zone]) return null;
 	const utc = zonedToUtc(local, ZONES[zone]);
 	return utc === null ? null : new Date(utc).toISOString();
