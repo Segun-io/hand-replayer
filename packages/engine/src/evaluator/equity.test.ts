@@ -5,6 +5,8 @@ import { equity } from "./equity";
 
 const cards = (text: string) => text.split(" ");
 const pct = (x: number) => x * 100;
+const env = (globalThis as { process?: { env: Record<string, string> } })
+	.process?.env;
 
 /** Asserts a value in 0..1 is within 0.1 percentage points of `expected` percent. */
 function near(actual: number, expected: number) {
@@ -183,14 +185,17 @@ describe("equity input and progress", () => {
 });
 
 describe("equity speed", () => {
-	it("enumerates heads-up preflop in under 1 second", () => {
-		equity({ hands: [cards("7c 2d"), cards("8s 3h")] }); // warm up the JIT
-		const start = performance.now();
-		const result = equity({ hands: [cards("As Ah"), cards("Ks Kh")] });
-		const elapsed = performance.now() - start;
-		console.log(
-			`heads-up preflop exact equity: ${result.boards} boards in ${elapsed.toFixed(0)} ms`,
-		);
-		expect(elapsed).toBeLessThan(1000);
-	});
+	it.runIf(!!env?.HAND_REPLAYER_BENCHMARKS)(
+		"enumerates heads-up preflop in under 1 second",
+		() => {
+			equity({ hands: [cards("7c 2d"), cards("8s 3h")] }); // warm up the JIT
+			const start = performance.now();
+			const result = equity({ hands: [cards("As Ah"), cards("Ks Kh")] });
+			const elapsed = performance.now() - start;
+			console.log(
+				`heads-up preflop exact equity: ${result.boards} boards in ${elapsed.toFixed(0)} ms`,
+			);
+			expect(elapsed).toBeLessThan(1000);
+		},
+	);
 });

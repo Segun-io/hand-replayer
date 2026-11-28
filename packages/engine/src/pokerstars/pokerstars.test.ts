@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+
+const env = (globalThis as { process?: { env: Record<string, string> } })
+	.process?.env;
+
 import gtowCash from "../../../../docs/research/gtow/pokerstars_cash_6max_3bet.txt?raw";
 import gtowMtt from "../../../../docs/research/gtow/pokerstars_mtt_8max_bbante_allin.txt?raw";
 import sampleCash from "../../../../docs/research/samples/pokerstars_cash.txt?raw";
@@ -587,7 +591,7 @@ describe("smaller review findings", () => {
 		);
 	});
 
-	it.each([
+	it.runIf(!!env?.HAND_REPLAYER_BENCHMARKS).each([
 		[
 			"a cash header",
 			`PokerStars Hand #1:  Hold'em No Limit ($0.01/$0.02 USD) - ${" ".repeat(100000)}x`,

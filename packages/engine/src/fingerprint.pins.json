@@ -6543,5 +6543,746 @@
 				"fingerprint": "1f81354d2826b5da"
 			}
 		}
+	},
+	{
+		"label": "show without cards while null",
+		"fingerprint": "6aece617b2fd7356",
+		"record": {
+			"version": 2,
+			"schemaVersion": 2,
+			"game": "NLHE",
+			"tableSize": 6,
+			"sb": 5,
+			"bb": 10,
+			"ante": 0,
+			"anteType": "none",
+			"currency": "USD",
+			"seats": [
+				{
+					"seat": 1,
+					"name": "HRfix_Wes",
+					"stack": 1000,
+					"cards": null
+				},
+				{
+					"seat": 2,
+					"name": "HRfix_Xan",
+					"stack": 875
+				},
+				{
+					"seat": 3,
+					"name": "HRfix_Hero",
+					"stack": 1040,
+					"cards": ["Kc", "Js"]
+				},
+				{
+					"seat": 4,
+					"name": "HRfix_Yul",
+					"stack": 1110
+				},
+				{
+					"seat": 6,
+					"name": "HRfix_Abe",
+					"stack": 1000
+				}
+			],
+			"buttonSeat": 4,
+			"heroSeat": 3,
+			"actions": [
+				{
+					"seat": 6,
+					"street": "preflop",
+					"type": "post",
+					"kind": "sb",
+					"amount": 5
+				},
+				{
+					"seat": 1,
+					"street": "preflop",
+					"type": "post",
+					"kind": "bb",
+					"amount": 10
+				},
+				{
+					"seat": 3,
+					"street": "preflop",
+					"type": "post",
+					"kind": "extraBb",
+					"amount": 10
+				},
+				{
+					"seat": 3,
+					"street": "preflop",
+					"type": "post",
+					"kind": "dead",
+					"amount": 5
+				},
+				{
+					"seat": 2,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 3,
+					"street": "preflop",
+					"type": "check"
+				},
+				{
+					"seat": 4,
+					"street": "preflop",
+					"type": "call",
+					"amount": 10
+				},
+				{
+					"seat": 6,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 1,
+					"street": "preflop",
+					"type": "check"
+				},
+				{
+					"seat": 1,
+					"street": "flop",
+					"type": "check"
+				},
+				{
+					"seat": 3,
+					"street": "flop",
+					"type": "bet",
+					"amount": 30
+				},
+				{
+					"seat": 4,
+					"street": "flop",
+					"type": "fold"
+				},
+				{
+					"seat": 1,
+					"street": "flop",
+					"type": "call",
+					"amount": 30
+				},
+				{
+					"seat": 1,
+					"street": "turn",
+					"type": "check"
+				},
+				{
+					"seat": 3,
+					"street": "turn",
+					"type": "bet",
+					"amount": 75
+				},
+				{
+					"seat": 1,
+					"street": "turn",
+					"type": "fold"
+				}
+			],
+			"board": {
+				"flop": ["Jd", "6c", "2s"],
+				"turn": "3h"
+			},
+			"rake": 5,
+			"tableName": "Replayer VI",
+			"source": {
+				"site": "PokerStars",
+				"originalHandId": "999000000106",
+				"playedAt": "2026-11-25T03:31:02.000Z",
+				"headerTime": "2026/11/24 22:31:02 ET",
+				"fingerprint": "56f654a0a438bec0"
+			},
+			"showdown": [
+				{
+					"seat": 1,
+					"type": "show"
+				}
+			]
+		}
+	},
+	{
+		"label": "stray amount on an all-in sitting-out fold",
+		"fingerprint": "fdf517dbbec5ac6c",
+		"record": {
+			"version": 2,
+			"schemaVersion": 2,
+			"game": "NLHE",
+			"tableSize": 9,
+			"sb": 75,
+			"bb": 150,
+			"ante": 20,
+			"anteType": "each",
+			"currency": "chips",
+			"seats": [
+				{
+					"seat": 1,
+					"name": "Hero",
+					"stack": 7871,
+					"cards": ["9s", "7s"]
+				},
+				{
+					"seat": 2,
+					"name": "MexicanGamb",
+					"stack": 5225
+				},
+				{
+					"seat": 3,
+					"name": "titasands",
+					"stack": 10
+				},
+				{
+					"seat": 4,
+					"name": "seric1975",
+					"stack": 8195,
+					"cards": ["Ts", "8s"]
+				},
+				{
+					"seat": 5,
+					"name": "Georgy80",
+					"stack": 9972
+				},
+				{
+					"seat": 6,
+					"name": "Asdelpoker01",
+					"stack": 4565
+				},
+				{
+					"seat": 7,
+					"name": "Poker Elfe 1",
+					"stack": 6802
+				},
+				{
+					"seat": 8,
+					"name": "Djkujuhfl",
+					"stack": 5858
+				},
+				{
+					"seat": 9,
+					"name": "stefan_bg_46",
+					"stack": 6170,
+					"cards": ["Qd", "Ac"]
+				}
+			],
+			"buttonSeat": 4,
+			"heroSeat": 1,
+			"actions": [
+				{
+					"seat": 1,
+					"street": "preflop",
+					"type": "post",
+					"kind": "ante",
+					"amount": 20
+				},
+				{
+					"seat": 2,
+					"street": "preflop",
+					"type": "post",
+					"kind": "ante",
+					"amount": 20
+				},
+				{
+					"seat": 3,
+					"street": "preflop",
+					"type": "post",
+					"kind": "ante",
+					"amount": 10
+				},
+				{
+					"seat": 4,
+					"street": "preflop",
+					"type": "post",
+					"kind": "ante",
+					"amount": 20
+				},
+				{
+					"seat": 5,
+					"street": "preflop",
+					"type": "post",
+					"kind": "ante",
+					"amount": 20
+				},
+				{
+					"seat": 6,
+					"street": "preflop",
+					"type": "post",
+					"kind": "ante",
+					"amount": 20
+				},
+				{
+					"seat": 7,
+					"street": "preflop",
+					"type": "post",
+					"kind": "ante",
+					"amount": 20
+				},
+				{
+					"seat": 8,
+					"street": "preflop",
+					"type": "post",
+					"kind": "ante",
+					"amount": 20
+				},
+				{
+					"seat": 9,
+					"street": "preflop",
+					"type": "post",
+					"kind": "ante",
+					"amount": 20
+				},
+				{
+					"seat": 5,
+					"street": "preflop",
+					"type": "post",
+					"kind": "sb",
+					"amount": 75
+				},
+				{
+					"seat": 6,
+					"street": "preflop",
+					"type": "post",
+					"kind": "bb",
+					"amount": 150
+				},
+				{
+					"seat": 7,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 8,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 9,
+					"street": "preflop",
+					"type": "call",
+					"amount": 150
+				},
+				{
+					"seat": 1,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 2,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 3,
+					"street": "preflop",
+					"type": "fold",
+					"amount": 5
+				},
+				{
+					"seat": 4,
+					"street": "preflop",
+					"type": "raise",
+					"amount": 300
+				},
+				{
+					"seat": 5,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 6,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 9,
+					"street": "preflop",
+					"type": "call",
+					"amount": 150
+				},
+				{
+					"seat": 9,
+					"street": "flop",
+					"type": "check"
+				},
+				{
+					"seat": 4,
+					"street": "flop",
+					"type": "check"
+				},
+				{
+					"seat": 9,
+					"street": "turn",
+					"type": "check"
+				},
+				{
+					"seat": 4,
+					"street": "turn",
+					"type": "check"
+				},
+				{
+					"seat": 9,
+					"street": "river",
+					"type": "check"
+				},
+				{
+					"seat": 4,
+					"street": "river",
+					"type": "check"
+				}
+			],
+			"board": {
+				"flop": ["9c", "Jd", "2c"],
+				"turn": "Td",
+				"river": "6d"
+			},
+			"showdown": [
+				{
+					"seat": 9,
+					"type": "show",
+					"cards": ["Qd", "Ac"]
+				},
+				{
+					"seat": 4,
+					"type": "show",
+					"cards": ["Ts", "8s"]
+				}
+			],
+			"rake": 0,
+			"tableName": "297808375 8",
+			"tournament": {
+				"id": "297808375",
+				"name": "$1.00+$0.25+$0.15 USD",
+				"buyIn": 140,
+				"level": 9,
+				"playersLeft": 0,
+				"payouts": []
+			},
+			"source": {
+				"site": "PokerStars",
+				"originalHandId": "47656382023",
+				"playedAt": "2010-08-03T16:31:05.000Z",
+				"headerTime": "2010/08/03 12:31:05 ET",
+				"fingerprint": "fdf517dbbec5ac6c"
+			}
+		}
+	},
+	{
+		"label": "table name affects hash carry",
+		"fingerprint": "332ca052c07a500a",
+		"record": {
+			"version": 2,
+			"schemaVersion": 2,
+			"game": "NLHE",
+			"tableSize": 6,
+			"sb": 5,
+			"bb": 10,
+			"ante": 0,
+			"anteType": "none",
+			"currency": "USD",
+			"seats": [
+				{
+					"seat": 1,
+					"name": "HRfix_Wes",
+					"stack": 1000
+				},
+				{
+					"seat": 2,
+					"name": "HRfix_Xan",
+					"stack": 875
+				},
+				{
+					"seat": 3,
+					"name": "HRfix_Hero",
+					"stack": 1040,
+					"cards": ["Kc", "Js"]
+				},
+				{
+					"seat": 4,
+					"name": "HRfix_Yul",
+					"stack": 1110
+				},
+				{
+					"seat": 6,
+					"name": "HRfix_Abe",
+					"stack": 1000
+				}
+			],
+			"buttonSeat": 4,
+			"heroSeat": 3,
+			"actions": [
+				{
+					"seat": 6,
+					"street": "preflop",
+					"type": "post",
+					"kind": "sb",
+					"amount": 5
+				},
+				{
+					"seat": 1,
+					"street": "preflop",
+					"type": "post",
+					"kind": "bb",
+					"amount": 10
+				},
+				{
+					"seat": 3,
+					"street": "preflop",
+					"type": "post",
+					"kind": "extraBb",
+					"amount": 10
+				},
+				{
+					"seat": 3,
+					"street": "preflop",
+					"type": "post",
+					"kind": "dead",
+					"amount": 5
+				},
+				{
+					"seat": 2,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 3,
+					"street": "preflop",
+					"type": "check"
+				},
+				{
+					"seat": 4,
+					"street": "preflop",
+					"type": "call",
+					"amount": 10
+				},
+				{
+					"seat": 6,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 1,
+					"street": "preflop",
+					"type": "check"
+				},
+				{
+					"seat": 1,
+					"street": "flop",
+					"type": "check"
+				},
+				{
+					"seat": 3,
+					"street": "flop",
+					"type": "bet",
+					"amount": 30
+				},
+				{
+					"seat": 4,
+					"street": "flop",
+					"type": "fold"
+				},
+				{
+					"seat": 1,
+					"street": "flop",
+					"type": "call",
+					"amount": 30
+				},
+				{
+					"seat": 1,
+					"street": "turn",
+					"type": "check"
+				},
+				{
+					"seat": 3,
+					"street": "turn",
+					"type": "bet",
+					"amount": 75
+				},
+				{
+					"seat": 1,
+					"street": "turn",
+					"type": "fold"
+				}
+			],
+			"board": {
+				"flop": ["Jd", "6c", "2s"],
+				"turn": "3h"
+			},
+			"rake": 5,
+			"tableName": "Table 265695",
+			"source": {
+				"site": "PokerStars",
+				"originalHandId": "999000000106",
+				"playedAt": "2026-11-25T03:31:02.000Z",
+				"headerTime": "2026/11/24 22:31:02 ET",
+				"fingerprint": "56f654a0a438bec0"
+			}
+		}
+	},
+	{
+		"label": "whitespace and combining marks in tournament id and names",
+		"fingerprint": "477cc96faa4406b5",
+		"record": {
+			"version": 2,
+			"schemaVersion": 2,
+			"game": "NLHE",
+			"tableSize": 8,
+			"sb": 600,
+			"bb": 1200,
+			"ante": 1200,
+			"anteType": "bb",
+			"currency": "chips",
+			"seats": [
+				{
+					"seat": 1,
+					"name": "HRspike_Fay",
+					"stack": 31250
+				},
+				{
+					"seat": 2,
+					"name": "HRspike_Gus",
+					"stack": 18700
+				},
+				{
+					"seat": 3,
+					"name": "HRspike_Hal",
+					"stack": 44100,
+					"cards": ["Qs", "Qd"]
+				},
+				{
+					"seat": 4,
+					"name": "Hero",
+					"stack": 21600,
+					"cards": ["Ah", "Kc"]
+				},
+				{
+					"seat": 5,
+					"name": "HRspike_Ida",
+					"stack": 27350
+				},
+				{
+					"seat": 6,
+					"name": "HRspike_Jon",
+					"stack": 15900
+				},
+				{
+					"seat": 7,
+					"name": "HRspike_Kit",
+					"stack": 36800
+				},
+				{
+					"seat": 8,
+					"name": "HRspike_Lou",
+					"stack": 52400
+				}
+			],
+			"buttonSeat": 5,
+			"heroSeat": 4,
+			"actions": [
+				{
+					"seat": 7,
+					"street": "preflop",
+					"type": "post",
+					"kind": "ante",
+					"amount": 1200
+				},
+				{
+					"seat": 6,
+					"street": "preflop",
+					"type": "post",
+					"kind": "sb",
+					"amount": 600
+				},
+				{
+					"seat": 7,
+					"street": "preflop",
+					"type": "post",
+					"kind": "bb",
+					"amount": 1200
+				},
+				{
+					"seat": 8,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 1,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 2,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 3,
+					"street": "preflop",
+					"type": "raise",
+					"amount": 2640
+				},
+				{
+					"seat": 4,
+					"street": "preflop",
+					"type": "raise",
+					"amount": 21600
+				},
+				{
+					"seat": 5,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 6,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 7,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 3,
+					"street": "preflop",
+					"type": "call",
+					"amount": 18960
+				}
+			],
+			"board": {
+				"flop": ["Kd", "8h", "3s"],
+				"turn": "6c",
+				"river": "2d"
+			},
+			"showdown": [
+				{
+					"seat": 3,
+					"type": "show",
+					"cards": ["Qs", "Qd"]
+				},
+				{
+					"seat": 4,
+					"type": "show",
+					"cards": ["Ah", "Kc"]
+				}
+			],
+			"rake": 0,
+			"tableName": "José 7",
+			"tournament": {
+				"id": " 9990000002 ",
+				"name": "José Open",
+				"buyIn": 1100,
+				"level": 12,
+				"playersLeft": 0,
+				"payouts": []
+			},
+			"source": {
+				"site": "PokerStars",
+				"originalHandId": "999000000002",
+				"playedAt": "2026-11-27T19:42:07.000Z",
+				"headerTime": "2026/11/27 19:42:07 UTC [2026/11/27 14:42:07 ET]",
+				"fingerprint": "522eb5d1a50d9393"
+			}
+		}
 	}
 ]

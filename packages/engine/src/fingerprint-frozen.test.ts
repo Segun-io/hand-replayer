@@ -39,6 +39,7 @@ describe("the fingerprint", () => {
 	it("doesn't change when the PokerStars exporter's rule for names does", () => {
 		const rupees = named("₹136.50+₹13.50 INR");
 		const before = exportPokerStars(rupees);
+		expect(fingerprint(rupees)).toBe("92bad592ca970c01");
 		flipped.buyIn = true;
 		try {
 			expect(exportPokerStars(rupees)).not.toBe(before);
@@ -50,6 +51,7 @@ describe("the fingerprint", () => {
 
 	it("doesn't change when the GGPoker exporter's rule for names does", () => {
 		const before = exportGGPoker(mtt);
+		expect(fingerprint(mtt)).toBe("522eb5d1a50d9393");
 		flipped.title = true;
 		try {
 			expect(exportGGPoker(mtt)).not.toBe(before);

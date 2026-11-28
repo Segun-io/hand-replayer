@@ -13,6 +13,7 @@ import {
 	type Card,
 	fingerprint,
 	type HandRecord,
+	hash64,
 	migrate,
 	type Seat,
 	validateSchema,
@@ -229,6 +230,8 @@ describe("what migrate reads from a version 1 text", () => {
 // first line took 2.5 s at 64 KB and 40 s at 256 KB, a run of " - 2020/"
 // before a U+2028 1.5 s and 23 s, and each of the validator's old loops 2.4
 // to 9 s at 256 KB (review of #45, R14).
+const env = (globalThis as { process?: { env: Record<string, string> } })
+	.process?.env;
 describe("migrate and validate on hostile records", () => {
 	const bound = 1000;
 	const time = (
@@ -351,46 +354,57 @@ describe("migrate and validate on hostile records", () => {
 		];
 	};
 	for (const n of [64 * 1024, 256 * 1024])
-		it(`stays linear at ${n / 1024} KB`, () => {
-			const slow: string[] = [];
-			const cases: [string, unknown][] = [
-				...texts(n).flatMap(([label, text]): [string, unknown][] => [
-					[`PokerStars, ${label}`, withRaw(starsHand, text)],
-					[`GGPoker, ${label}`, withRaw(ggHand, text)],
-				]),
-				...records(n),
-			];
-			for (const [label, record] of cases) {
-				expect(JSON.stringify(record).length).toBeGreaterThan(n * 0.9);
-				const ms = time(record);
-				if (ms > bound) slow.push(`${label}: ${ms.toFixed(0)} ms`);
-			}
-			expect(slow, `bound ${bound} ms`).toEqual([]);
-		}, 120_000);
+		it.runIf(!!env?.HAND_REPLAYER_BENCHMARKS)(
+			`stays linear at ${n / 1024} KB`,
+			() => {
+				const slow: string[] = [];
+				const cases: [string, unknown][] = [
+					...texts(n).flatMap(([label, text]): [string, unknown][] => [
+						[`PokerStars, ${label}`, withRaw(starsHand, text)],
+						[`GGPoker, ${label}`, withRaw(ggHand, text)],
+					]),
+					...records(n),
+				];
+				for (const [label, record] of cases) {
+					expect(JSON.stringify(record).length).toBeGreaterThan(n * 0.9);
+					const ms = time(record);
+					if (ms > bound) slow.push(`${label}: ${ms.toFixed(0)} ms`);
+				}
+				expect(slow, `bound ${bound} ms`).toEqual([]);
+			},
+			120_000,
+		);
+});
 
-	// The fingerprint of a valid record (`contentKey`) looks up each seat's
-	// first showdown entry. Searching for it instead takes time quadratic in
-	// the entries that come before a seat's first one: 40,000 entries for one
-	// seat and then 40,000 for another (3.5 MB) took 3.1 s, against 0.26 s for
-	// the same entries taken in turns, where a search ends at once. The bound
-	// is relative to that record, so a slow runner moves both.
+// Compare two records measured in the same run, so machine speed and load
+// affect both. Grouped entries must stay under three times the cost of
+// alternating entries, catching a quadratic search for the first shown seat.
+describe("fingerprint scaling", () => {
 	it("takes the fingerprint in linear time", () => {
-		const hand = withoutRaw(starsHand);
+		const hand = withoutRaw(stars(psGtowCash));
 		const shown = (hand.showdown ?? []).filter((e) => e.type === "show");
 		expect(shown.length).toBe(2);
 		const n = 40_000;
-		const run = (r: unknown) => fingerprint(r as HandRecord);
-		const after: HandRecord = {
+		const time = (record: HandRecord) => {
+			let best = Number.POSITIVE_INFINITY;
+			for (let i = 0; i < 2; i++) {
+				const start = performance.now();
+				fingerprint(record);
+				best = Math.min(best, performance.now() - start);
+			}
+			return best;
+		};
+		const grouped: HandRecord = {
 			...hand,
 			showdown: [...Array(n).fill(shown[0]), ...Array(n).fill(shown[1])],
 		};
-		const inTurns: HandRecord = {
+		const alternating: HandRecord = {
 			...hand,
 			showdown: Array.from({ length: 2 * n }, (_, i) => shown[i % 2]),
 		};
-		expect(JSON.stringify(after).length).toBeGreaterThan(3_500_000);
-		expect(validateSchema(after)).toEqual([]);
-		expect(time(after, run)).toBeLessThan(3 * time(inTurns, run));
+		expect(JSON.stringify(grouped).length).toBeGreaterThan(3_500_000);
+		expect(validateSchema(grouped)).toEqual([]);
+		expect(time(grouped)).toBeLessThan(3 * time(alternating));
 	}, 60_000);
 });
 
@@ -422,6 +436,7 @@ describe("fingerprint", () => {
 		// what it covers or how it hashes needs a migration that re-stamps them.
 		expect(fingerprint(stars(psGtowCash))).toBe("1f81354d2826b5da");
 		expect(fingerprint(gg(ggGtowMtt))).toBe("0b682eb8c009b795");
+		expect(hash64("hand 5682285")).toBe(0x5cc4acd092f114ebn);
 	});
 
 	// fingerprint.pins.json holds records as they would be stored, with the

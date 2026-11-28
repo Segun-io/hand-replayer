@@ -8,6 +8,8 @@ import {
 	replay,
 	validate,
 } from "./index";
+import { parsePokerStars } from "./pokerstars";
+import allInSittingOut from "./pokerstars/fixtures/real_2010_mtt_allin_ante_folds.txt?raw";
 
 const post = (
 	seat: number,
@@ -47,6 +49,21 @@ const last = (h: HandRecord) => {
 	return states[states.length - 1];
 };
 describe("rules", () => {
+	it("refuses an amount on an all-in sitting-out player's fold", () => {
+		const record = parsePokerStars(allInSittingOut).hands[0];
+		expect(validate(record)).toEqual([]);
+		const strayAmount = {
+			...record,
+			actions: record.actions.map((action, i) =>
+				i === 16 ? { ...action, amount: 5 } : action,
+			),
+		};
+		expect(validate(strayAmount)).toContainEqual({
+			path: "actions.16",
+			reason: "A fold cannot have an amount",
+		});
+	});
+
 	it.each(["none", "each", "bb"] as const)(
 		"posts blinds and %s antes",
 		(anteType) => {

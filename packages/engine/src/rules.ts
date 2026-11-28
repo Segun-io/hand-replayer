@@ -332,6 +332,8 @@ function run(record: HandRecord): State[] {
 				path: `actions.${i}.seat`,
 				reason: "Unknown seat",
 			});
+		if (a.type === "fold" && "amount" in a)
+			fail(i, "A fold cannot have an amount");
 		if (a.type === "post") {
 			if (postsComplete || s.street !== "preflop") fail(i, "Unexpected post");
 			const key = `${a.seat}:${a.kind}`;

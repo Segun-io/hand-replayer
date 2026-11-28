@@ -55,7 +55,8 @@ const problems = (record: HandRecord, states: State[]) => {
 			})[best.seat];
 			const limit =
 				dead + s.players.reduce((n, p) => n + Math.min(p.contributed, most), 0);
-			if (won > limit) found.push(`seat ${best.seat} wins more than it covers`);
+			if (won !== limit)
+				found.push(`seat ${best.seat} wins ${won}, not its limit ${limit}`);
 		}
 	} catch (e) {
 		found.push(String(e));

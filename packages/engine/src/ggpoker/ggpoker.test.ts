@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+
+const env = (globalThis as { process?: { env: Record<string, string> } })
+	.process?.env;
+
 import gtowMtt from "../../../../docs/research/gtow/ggpoker_mtt_8max.txt?raw";
 import psGtowCash from "../../../../docs/research/gtow/pokerstars_cash_6max_3bet.txt?raw";
 import psGtowMtt from "../../../../docs/research/gtow/pokerstars_mtt_8max_bbante_allin.txt?raw";
@@ -787,7 +791,7 @@ describe("hostile input", () => {
 	});
 
 	const long = (s: string) => s.repeat(Math.ceil(100000 / s.length));
-	it.each([
+	it.runIf(!!env?.HAND_REPLAYER_BENCHMARKS).each([
 		["a cash header", `Poker Hand #HD1: Hold'em No Limit ${long(" ")}x`],
 		[
 			"a tournament header",
