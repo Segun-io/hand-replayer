@@ -1,0 +1,35 @@
+PokerStars Hand #999000000102:  Hold'em No Limit ($0.05/$0.10 USD) - 2026/11/20 21:10:44 ET
+Table 'Replayer III' 6-max Seat #2 is the button
+Seat 1: HRfix_Eve ($10 in chips) 
+Seat 2: HRfix_Fin ($9.45 in chips) 
+Seat 3: HRfix_Gil ($10.20 in chips) 
+Seat 4: HRfix_Hero ($10 in chips) 
+Seat 5: HRfix_Ivy ($4.80 in chips) 
+Seat 6: HRfix_Jay ($12.15 in chips) 
+HRfix_Gil: posts small blind $0.05
+HRfix_Hero: posts big blind $0.10
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [Jc Td]
+HRfix_Ivy: folds 
+HRfix_Jay: raises $0.20 to $0.30
+HRfix_Eve: folds 
+HRfix_Fin: folds 
+HRfix_Gil: folds 
+HRfix_Hero: calls $0.20
+*** FLOP *** [Qs 9h 3c]
+HRfix_Hero: checks 
+HRfix_Jay: bets $0.40
+HRfix_Hero: raises $1.10 to $1.50
+HRfix_Jay: folds 
+Uncalled bet ($1.10) returned to HRfix_Hero
+HRfix_Hero collected $1.37 from pot
+HRfix_Hero: doesn't show hand 
+*** SUMMARY ***
+Total pot $1.45 | Rake $0.08 
+Board [Qs 9h 3c]
+Seat 1: HRfix_Eve folded before Flop (didn't bet)
+Seat 2: HRfix_Fin (button) folded before Flop (didn't bet)
+Seat 3: HRfix_Gil (small blind) folded before Flop
+Seat 4: HRfix_Hero (big blind) collected ($1.37)
+Seat 5: HRfix_Ivy folded before Flop (didn't bet)
+Seat 6: HRfix_Jay folded on the Flop
