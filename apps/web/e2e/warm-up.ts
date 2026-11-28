@@ -7,9 +7,17 @@ import { setLocalTurnstileSecret } from "../../../scripts/local-turnstile-secret
 // to come alive while that happens. So each route the tests open is loaded,
 // and left to come alive, before any test starts.
 const MISSING = "/h/0000000000000000";
-const ROUTES: [string, (page: Page) => Promise<void>][] = [
+type Route = [path: string, alive: (page: Page) => Promise<void>];
+// These come alive with no backend. The table screenshots run this way
+// (E2E_NO_BACKEND), and open only /dev/table.
+const ROUTES: Route[] = [
 	["/", (page) => page.locator('[data-ready="true"]').waitFor()],
 	["/new", (page) => page.locator('[data-editor-ready="true"]').waitFor()],
+	["/dev/table", (page) => page.locator('canvas[data-ready="true"]').waitFor()],
+];
+// A saved hand's page waits on the backend: with none it stays on "Loading
+// the hand…" and never shows this text, so these are skipped without one.
+const BACKEND_ROUTES: Route[] = [
 	[MISSING, (page) => page.getByText("Hand not found").waitFor()],
 	[`${MISSING}/edit`, (page) => page.getByText("Hand not found").waitFor()],
 	[
@@ -49,8 +57,11 @@ export default async function warmUp() {
 			baseURL: process.env.E2E_WEB_URL,
 		});
 		context.setDefaultTimeout(120_000);
+		const routes = process.env.E2E_NO_BACKEND
+			? ROUTES
+			: [...ROUTES, ...BACKEND_ROUTES];
 		await Promise.all(
-			ROUTES.map(async ([path, alive]) => {
+			routes.map(async ([path, alive]) => {
 				const page = await context.newPage();
 				await page.goto(path);
 				await alive(page);
