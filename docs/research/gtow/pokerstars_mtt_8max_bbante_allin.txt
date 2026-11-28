@@ -1,0 +1,42 @@
+PokerStars Hand #999000000002: Tournament #9990000002, $10.00+$1.00 USD Hold'em No Limit - Level XII (600/1200) - 2026/11/27 19:42:07 UTC [2026/11/27 14:42:07 ET]
+Table '9990000002 14' 8-max Seat #5 is the button
+Seat 1: HRspike_Fay (31250 in chips)
+Seat 2: HRspike_Gus (18700 in chips)
+Seat 3: HRspike_Hal (44100 in chips)
+Seat 4: Hero (21600 in chips)
+Seat 5: HRspike_Ida (27350 in chips)
+Seat 6: HRspike_Jon (15900 in chips)
+Seat 7: HRspike_Kit (36800 in chips)
+Seat 8: HRspike_Lou (52400 in chips)
+HRspike_Kit: posts the ante 1200
+HRspike_Jon: posts small blind 600
+HRspike_Kit: posts big blind 1200
+*** HOLE CARDS ***
+Dealt to Hero [Ah Kc]
+HRspike_Lou: folds
+HRspike_Fay: folds
+HRspike_Gus: folds
+HRspike_Hal: raises 1440 to 2640
+Hero: raises 18960 to 21600 and is all-in
+HRspike_Ida: folds
+HRspike_Jon: folds
+HRspike_Kit: folds
+HRspike_Hal: calls 18960
+*** FLOP *** [Kd 8h 3s]
+*** TURN *** [Kd 8h 3s] [6c]
+*** RIVER *** [Kd 8h 3s 6c] [2d]
+*** SHOW DOWN ***
+HRspike_Hal: shows [Qs Qd] (a pair of Queens)
+Hero: shows [Ah Kc] (a pair of Kings)
+Hero collected 46200 from pot
+*** SUMMARY ***
+Total pot 46200 | Rake 0
+Board [Kd 8h 3s 6c 2d]
+Seat 1: HRspike_Fay folded before Flop (didn't bet)
+Seat 2: HRspike_Gus folded before Flop (didn't bet)
+Seat 3: HRspike_Hal showed [Qs Qd] and lost with a pair of Queens
+Seat 4: Hero showed [Ah Kc] and won (46200) with a pair of Kings
+Seat 5: HRspike_Ida (button) folded before Flop (didn't bet)
+Seat 6: HRspike_Jon (small blind) folded before Flop
+Seat 7: HRspike_Kit (big blind) folded before Flop
+Seat 8: HRspike_Lou folded before Flop (didn't bet)

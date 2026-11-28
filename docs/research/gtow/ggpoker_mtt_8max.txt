@@ -1,0 +1,62 @@
+Poker Hand #TM9990000003: Tournament #99900003, Replayer Spike $5.50 Hold'em No Limit - Level12(600/1,200) - 2026/11/27 20:14:36
+Table '7' 8-max Seat #3 is the button
+Seat 1: c0ffee01 (41,250 in chips)
+Seat 2: Hero (38,400 in chips)
+Seat 3: 5ca1ab1e (27,900 in chips)
+Seat 4: facade02 (19,350 in chips)
+Seat 5: deadbeef (45,600 in chips)
+Seat 6: decaf003 (30,000 in chips)
+Seat 7: b01dface (52,750 in chips)
+Seat 8: f005ba11 (24,100 in chips)
+c0ffee01: posts the ante 150
+Hero: posts the ante 150
+5ca1ab1e: posts the ante 150
+facade02: posts the ante 150
+deadbeef: posts the ante 150
+decaf003: posts the ante 150
+b01dface: posts the ante 150
+f005ba11: posts the ante 150
+facade02: posts small blind 600
+deadbeef: posts big blind 1,200
+*** HOLE CARDS ***
+Dealt to c0ffee01 
+Dealt to Hero [Ad Jd]
+Dealt to 5ca1ab1e 
+Dealt to facade02 
+Dealt to deadbeef 
+Dealt to decaf003 
+Dealt to b01dface 
+Dealt to f005ba11 
+decaf003: folds
+b01dface: folds
+f005ba11: folds
+c0ffee01: folds
+Hero: raises 1,440 to 2,640
+5ca1ab1e: folds
+facade02: folds
+deadbeef: calls 1,440
+*** FLOP *** [Ac 8s 3h]
+deadbeef: checks
+Hero: bets 2,300
+deadbeef: calls 2,300
+*** TURN *** [Ac 8s 3h] [Qd]
+deadbeef: checks
+Hero: checks
+*** RIVER *** [Ac 8s 3h Qd] [6c]
+deadbeef: bets 5,000
+Hero: calls 5,000
+deadbeef: shows [Qs Th] (Pair of Queens)
+Hero: shows [Ad Jd] (Pair of Aces)
+*** SHOWDOWN ***
+Hero collected 21,680 from pot
+*** SUMMARY ***
+Total pot 21,680 | Rake 0 | Jackpot 0 | Bingo 0 | Fortune 0 | Tax 0
+Board [Ac 8s 3h Qd 6c]
+Seat 1: c0ffee01 folded before Flop
+Seat 2: Hero showed [Ad Jd] and won (21,680) with Pair of Aces
+Seat 3: 5ca1ab1e (button) folded before Flop
+Seat 4: facade02 (small blind) folded before Flop
+Seat 5: deadbeef (big blind) showed [Qs Th] and lost with Pair of Queens
+Seat 6: decaf003 folded before Flop
+Seat 7: b01dface folded before Flop
+Seat 8: f005ba11 folded before Flop
