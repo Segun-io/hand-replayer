@@ -50,8 +50,13 @@ if (!dryRun) {
 }
 
 // Vite inlines VITE_CONVEX_URL at build time. Set it here, so a dev value
-// left in the shell can never end up in the production build.
-const env = { ...process.env, VITE_CONVEX_URL: PRODUCTION_CONVEX_URL };
+// left in the shell can never end up in the production build. The Turnstile
+// site key needs nothing: a production build always has the real one
+// (apps/web/src/replayer/person-check.tsx).
+const env = {
+	...process.env,
+	VITE_CONVEX_URL: PRODUCTION_CONVEX_URL,
+};
 for (const pnpmArgs of [
 	["--filter", "web", "build"],
 	["--filter", "web", "exec", "wrangler", "deploy", ...args],
