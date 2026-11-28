@@ -18,4 +18,8 @@ Work is tracked in GitHub issues. Every open issue has one `type:` label and one
 - Run the web app with `VITE_CONVEX_URL=http://127.0.0.1:3210 pnpm --filter web dev`, with the local Convex backend running. Without `VITE_CONVEX_URL` the app has no backend and pages that load data stay on their loading state.
 - Start a local Convex backend with `sh scripts/start-local-convex.sh`. It runs on this machine at `http://127.0.0.1:3210` and needs no Convex account. Playwright starts it the same way, so don't create Convex cloud projects for development or tests.
 - The pure TypeScript poker engine lives in `packages/engine`; it has no runtime dependencies.
+- Production Convex is `accurate-gerbil-318` in the `angel-santos/hand-replayer` project. GitHub Actions deploys it on every push to `main` using `CONVEX_DEPLOY_KEY`.
+- Deploy the web app to Cloudflare manually with `VITE_CONVEX_URL=<production Convex URL> pnpm deploy:web`. Wrangler uses its local login; CI does not deploy the web app. Use `pnpm deploy:web --dry-run` to check the build and Wrangler bundle without deploying.
+- Production web URL: **not deployed yet** (fill this in after the owner deploys the web app).
+- Run a browser smoke check against a built app with `SMOKE_URL=<url> pnpm smoke`.
 - Run the full check suite with `pnpm verify`.
