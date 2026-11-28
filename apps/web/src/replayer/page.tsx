@@ -1,4 +1,5 @@
 import type { HandRecord } from "@hand-replayer/engine";
+import { Button } from "@hand-replayer/ui/components/button";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -8,6 +9,7 @@ import {
 } from "./import-hands";
 import { PasteView } from "./paste-view";
 import { ReplayView } from "./replay-view";
+import { SaveShareButton } from "./share";
 
 declare module "@tanstack/react-router" {
 	interface HistoryState {
@@ -139,7 +141,18 @@ export default function ReplayerPage() {
 				onPick={setIndex}
 				problems={loaded.problems}
 				onReview={openPaste}
-				onNew={openPaste}
+				actions={
+					<>
+						<Button variant="outline" size="touch" onClick={openPaste}>
+							New hand
+						</Button>
+						{/* A new hand picked from the list is a new hand to save. */}
+						<SaveShareButton
+							key={`${loaded.id}:${index}`}
+							record={loaded.hands[index]}
+						/>
+					</>
+				}
 			/>
 		);
 	return (

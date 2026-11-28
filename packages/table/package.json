@@ -5,6 +5,7 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
+		"./positions": "./src/positions.ts",
 		"./fixtures": "./src/fixtures/index.ts",
 		"./fonts.css": "./src/fonts.css"
 	},

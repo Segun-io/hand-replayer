@@ -12,6 +12,8 @@
 		"test": "vitest run"
 	},
 	"dependencies": {
+		"@hand-replayer/engine": "workspace:*",
+		"@hand-replayer/table": "workspace:*",
 		"convex": "^1.33.1"
 	},
 	"devDependencies": {

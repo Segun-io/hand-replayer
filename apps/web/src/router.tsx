@@ -23,7 +23,7 @@ export const getRouter = () => {
 	convexQueryClient?.connect(queryClient);
 	return createRouter({
 		routeTree,
-		context: { queryClient },
+		context: { queryClient, convexClient: convexQueryClient?.convexClient },
 	});
 };
 

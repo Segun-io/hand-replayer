@@ -1,4 +1,5 @@
 import type { Card } from "@hand-replayer/engine";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { SUIT_NAMES, SUIT_SIGNS, type Suit } from "./hand-text";
 
@@ -40,12 +41,28 @@ export function CardFace({ card }: { card: Card }) {
 	);
 }
 
-export function TopBar({ children }: { children?: ReactNode }) {
+const wordmark = "text-[13px] font-bold uppercase tracking-[0.14em]";
+
+/** The top bar. Off the home page the wordmark links to it. */
+export function TopBar({
+	children,
+	home,
+}: {
+	children?: ReactNode;
+	home?: boolean;
+}) {
 	return (
 		<header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-border px-4 sm:px-6 lg:h-14">
-			<span className="text-[13px] font-bold uppercase tracking-[0.14em]">
-				Hand Replayer
-			</span>
+			{home ? (
+				<Link
+					to="/"
+					className={`${wordmark} shrink-0 outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}
+				>
+					Hand Replayer
+				</Link>
+			) : (
+				<span className={wordmark}>Hand Replayer</span>
+			)}
 			{children}
 		</header>
 	);
