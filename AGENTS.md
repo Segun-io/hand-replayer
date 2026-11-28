@@ -15,7 +15,7 @@ Work is tracked in GitHub issues. Every open issue has one `type:` label and one
 
 ## Local development
 
-- Run the web app with `pnpm --filter web dev`.
+- Run the web app with `VITE_CONVEX_URL=http://127.0.0.1:3210 pnpm --filter web dev`, with the local Convex backend running. Without `VITE_CONVEX_URL` the app has no backend and pages that load data stay on their loading state.
 - Start a local Convex backend with `sh scripts/start-local-convex.sh`. It runs on this machine at `http://127.0.0.1:3210` and needs no Convex account. Playwright starts it the same way, so don't create Convex cloud projects for development or tests.
 - The pure TypeScript poker engine lives in `packages/engine`; it has no runtime dependencies.
 - Run the full check suite with `pnpm verify`.
