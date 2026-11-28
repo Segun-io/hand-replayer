@@ -1,0 +1,44 @@
+PokerStars Hand #999000000001:  Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/27 14:05:12 ET
+Table 'Replayer II' 6-max Seat #3 is the button
+Seat 1: HRspike_Ana ($100 in chips) 
+Seat 2: HRspike_Hero ($104.50 in chips) 
+Seat 3: HRspike_Ben ($121.35 in chips) 
+Seat 4: HRspike_Cyd ($87.20 in chips) 
+Seat 5: HRspike_Dee ($100 in chips) 
+Seat 6: HRspike_Eli ($143.75 in chips) 
+HRspike_Cyd: posts small blind $0.50
+HRspike_Dee: posts big blind $1
+*** HOLE CARDS ***
+Dealt to HRspike_Hero [As Kh]
+HRspike_Eli: folds 
+HRspike_Ana: folds 
+HRspike_Hero: raises $1.50 to $2.50
+HRspike_Ben: raises $6 to $8.50
+HRspike_Cyd: folds 
+HRspike_Dee: folds 
+HRspike_Hero: calls $6
+*** FLOP *** [Kd 7c 2s]
+HRspike_Hero: checks 
+HRspike_Ben: bets $6
+HRspike_Hero: calls $6
+*** TURN *** [Kd 7c 2s] [5h]
+HRspike_Hero: checks 
+HRspike_Ben: bets $20
+HRspike_Hero: calls $20
+*** RIVER *** [Kd 7c 2s 5h] [9d]
+HRspike_Hero: checks 
+HRspike_Ben: bets $35
+HRspike_Hero: calls $35
+*** SHOW DOWN ***
+HRspike_Ben: shows [Qs Qc] (a pair of Queens)
+HRspike_Hero: shows [As Kh] (a pair of Kings)
+HRspike_Hero collected $138.50 from pot
+*** SUMMARY ***
+Total pot $140.50 | Rake $2 
+Board [Kd 7c 2s 5h 9d]
+Seat 1: HRspike_Ana folded before Flop (didn't bet)
+Seat 2: HRspike_Hero showed [As Kh] and won ($138.50) with a pair of Kings
+Seat 3: HRspike_Ben (button) showed [Qs Qc] and lost with a pair of Queens
+Seat 4: HRspike_Cyd (small blind) folded before Flop
+Seat 5: HRspike_Dee (big blind) folded before Flop
+Seat 6: HRspike_Eli folded before Flop (didn't bet)
