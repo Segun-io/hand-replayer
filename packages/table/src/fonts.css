@@ -1,0 +1,4 @@
+/* The table's one font family, bundled so no system font is ever used. */
+@import "@fontsource/barlow-semi-condensed/500.css";
+@import "@fontsource/barlow-semi-condensed/600.css";
+@import "@fontsource/barlow-semi-condensed/700.css";

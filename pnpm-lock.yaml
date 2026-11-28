@@ -29,6 +29,12 @@ importers:
       '@hand-replayer/backend':
         specifier: workspace:*
         version: link:../../packages/backend
+      '@hand-replayer/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
+      '@hand-replayer/table':
+        specifier: workspace:*
+        version: link:../../packages/table
       '@hand-replayer/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -111,6 +117,22 @@ importers:
         version: 4.1.12(@edge-runtime/vm@5.0.0)(@types/node@24.19.4)(msw@2.15.0(@types/node@24.19.4)(typescript@6.0.3))(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0))
 
   packages/engine:
+    devDependencies:
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.9
+        version: 4.1.12(@edge-runtime/vm@5.0.0)(@types/node@24.19.4)(msw@2.15.0(@types/node@24.19.4)(typescript@6.0.3))(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0))
+
+  packages/table:
+    dependencies:
+      '@fontsource/barlow-semi-condensed':
+        specifier: ^5.2.8
+        version: 5.3.0
+      '@hand-replayer/engine':
+        specifier: workspace:*
+        version: link:../engine
     devDependencies:
       typescript:
         specifier: ^6.0.3
@@ -818,6 +840,9 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@fontsource/barlow-semi-condensed@5.3.0':
+    resolution: {integrity: sha512-EdpQ1GlLMofGqDsQhEw+g6DonNKmzt21p8y/oNbTl4BFzEkqYkFyE2fj25YGxmZBL/LZZGAxe74FlvEWcgc31w==}
 
   '@hono/node-server@2.1.11':
     resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
@@ -3983,6 +4008,8 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
 
   '@floating-ui/utils@0.2.12': {}
+
+  '@fontsource/barlow-semi-condensed@5.3.0': {}
 
   '@hono/node-server@2.1.11(hono@4.13.23)':
     dependencies:

@@ -11,6 +11,8 @@
 		"build": "turbo build",
 		"deploy:web": "node scripts/deploy-web.mjs",
 		"smoke": "playwright test --config=apps/web/playwright.smoke.config.ts",
+		"screenshots": "sh scripts/table-screenshots.sh",
+		"screenshots:update": "sh scripts/table-screenshots.sh --update",
 		"check-types": "turbo check-types",
 		"test": "turbo test",
 		"verify": "biome check . && pnpm check-types && pnpm test && pnpm build && pnpm --filter web test:e2e"

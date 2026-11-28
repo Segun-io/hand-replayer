@@ -1,0 +1,353 @@
+import { buildTimeline, type Timeline } from "@hand-replayer/table";
+import {
+	finalTable,
+	headsUpCash,
+	nineHanded,
+	sidePotShowdown,
+	winnerNotRecorded,
+} from "@hand-replayer/table/fixtures";
+import { expect, type Page, test } from "@playwright/test";
+
+/**
+ * Screenshot tests of the table renderer, read straight from the canvas of
+ * the dev route, so they compare the pixels the video export will get.
+ *
+ * The baselines are made on Linux, where CI runs. Text is rasterised
+ * differently on macOS and Windows, so the comparisons run on Linux only;
+ * `pnpm screenshots` runs them from any machine in a Linux image with CI's
+ * Ubuntu release and browser, and `pnpm screenshots:update` rewrites the
+ * baselines there.
+ */
+
+type Shot = {
+	fixture: string;
+	shape: "wide" | "tall" | "square";
+	theme: "dark" | "light";
+	step?: number;
+	t?: number;
+	units?: "bb";
+	anon?: true;
+	overlay?: true;
+};
+
+/** Width each shape is drawn at; half of the video sizes. */
+const WIDTH = { wide: 960, tall: 540, square: 720 };
+
+async function open(page: Page, shot: Shot) {
+	const query = new URLSearchParams(
+		Object.entries({ ...shot, w: WIDTH[shot.shape] }).map(([k, v]) => [
+			k,
+			String(v),
+		]),
+	);
+	await page.goto(`/dev/table?${query}`);
+	await expect(page.locator('canvas[data-ready="true"]')).toBeVisible();
+}
+
+async function canvasPng(page: Page): Promise<Buffer> {
+	const url = await page
+		.locator("canvas")
+		.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL("image/png"));
+	return Buffer.from(url.split(",")[1], "base64");
+}
+
+const stepOfAction = (timeline: Timeline, action: number) => {
+	const frame = timeline.frames.find((f) => f.actions.includes(action));
+	if (!frame) throw new Error(`No step shows action ${action}`);
+	return frame.step;
+};
+const stepOfKind = (timeline: Timeline, kind: string, street: string) => {
+	const frame = timeline.frames.find(
+		(f) => f.kind === kind && f.street === street,
+	);
+	if (!frame) throw new Error(`No ${kind} step on the ${street}`);
+	return frame.step;
+};
+
+const sidePot = buildTimeline(sidePotShowdown);
+const nine = buildTimeline(nineHanded);
+const headsUp = buildTimeline(headsUpCash);
+const final = buildTimeline(finalTable);
+const noWinner = buildTimeline(winnerNotRecorded);
+const flopStreet = sidePot.frames[stepOfKind(sidePot, "street", "flop")];
+
+/** The five moments of the six-handed fixture the issue asks for. */
+const moments: [name: string, step: number][] = [
+	["preflop", stepOfAction(sidePot, 6)],
+	["flop-bet", stepOfAction(sidePot, 10)],
+	["turn-all-in", stepOfAction(sidePot, 15)],
+	["river-showdown", stepOfKind(sidePot, "street", "river")],
+	["pot-awarded", stepOfKind(sidePot, "award", "river")],
+];
+
+const shots: [name: string, shot: Shot][] = [
+	...moments.flatMap(([moment, step]) =>
+		(["wide", "tall"] as const).flatMap((shape) =>
+			(["dark", "light"] as const).map((theme): [string, Shot] => [
+				`side-pot-${moment}-${shape}-${theme}`,
+				{ fixture: "side-pot", step, shape, theme },
+			]),
+		),
+	),
+	// Nine seats, with bets in front of most of them.
+	...(["wide", "tall"] as const).map((shape): [string, Shot] => [
+		`nine-handed-preflop-${shape}-dark`,
+		{
+			fixture: "nine-handed",
+			step: stepOfAction(nine, 21),
+			shape,
+			theme: "dark",
+			overlay: shape === "tall" ? true : undefined,
+		},
+	]),
+	// Nine seats in a square, with the overlay and a note cut at three lines.
+	[
+		"nine-handed-squeeze-square-light-overlay",
+		{
+			fixture: "nine-handed",
+			step: stepOfAction(nine, 14),
+			shape: "square",
+			theme: "light",
+			overlay: true,
+		},
+	],
+	// Heads-up: cash amounts, then big blinds with names hidden.
+	[
+		"heads-up-turn-bet-tall-dark",
+		{
+			fixture: "heads-up",
+			step: stepOfAction(headsUp, 9),
+			shape: "tall",
+			theme: "dark",
+		},
+	],
+	[
+		"heads-up-flop-raise-wide-light-bb-anon",
+		{
+			fixture: "heads-up",
+			step: stepOfAction(headsUp, 6),
+			shape: "wide",
+			theme: "light",
+			units: "bb",
+			anon: true,
+		},
+	],
+	// Seven-figure bets, an eight-figure pot and two seven-figure pots under it.
+	...(
+		[
+			["tall", "dark"],
+			["wide", "light"],
+		] as const
+	).map(([shape, theme]): [string, Shot] => [
+		`final-table-flop-call-${shape}-${theme}`,
+		{ fixture: "final-table", step: stepOfAction(final, 17), shape, theme },
+	]),
+	// A hand that is over without the record saying who won.
+	[
+		"no-winner-showdown-wide-light",
+		{
+			fixture: "no-winner",
+			step: noWinner.frames.length - 1,
+			shape: "wide",
+			theme: "light",
+		},
+	],
+	// Part-way through a tween: the flop bets are flying to the pot.
+	[
+		"side-pot-flop-sweep-wide-dark",
+		{
+			fixture: "side-pot",
+			t: Math.round(
+				flopStreet.start + (flopStreet.settled - flopStreet.start) * 0.2,
+			),
+			shape: "wide",
+			theme: "dark",
+		},
+	],
+];
+
+test.describe("table screenshots", () => {
+	test.skip(
+		process.platform !== "linux",
+		"Baselines are made on Linux. Run `pnpm screenshots` to compare in CI's Linux image.",
+	);
+
+	for (const [name, shot] of shots)
+		test(name, async ({ page }) => {
+			await open(page, shot);
+			expect(await canvasPng(page)).toMatchSnapshot(`${name}.png`);
+		});
+});
+
+test("the same scene always draws the same pixels", async ({
+	page,
+	browser,
+}) => {
+	const shot: Shot = {
+		fixture: "side-pot",
+		step: stepOfAction(sidePot, 15),
+		shape: "wide",
+		theme: "dark",
+	};
+	await open(page, shot);
+	const first = await canvasPng(page);
+
+	// A second page, starting from nothing, draws identical bytes.
+	const other = await browser.newPage();
+	await open(other, shot);
+	expect((await canvasPng(other)).equals(first)).toBe(true);
+	await other.close();
+
+	// So does coming back to the step after drawing others.
+	await page.getByRole("button", { name: "Step forward" }).click();
+	await expect(page.locator("canvas")).toHaveAttribute(
+		"data-step",
+		String((shot.step ?? 0) + 1),
+	);
+	expect((await canvasPng(page)).equals(first)).toBe(false);
+	await page.getByRole("button", { name: "Step back" }).click();
+	await expect(page.locator("canvas")).toHaveAttribute(
+		"data-step",
+		String(shot.step),
+	);
+	expect((await canvasPng(page)).equals(first)).toBe(true);
+
+	// And drawing on a context another drawing left its settings on, as the
+	// video export will: each of these changes pixels if it gets through.
+	await page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+		const ctx = canvas.getContext("2d");
+		if (!ctx) throw new Error("No 2D context");
+		ctx.globalAlpha = 0.4;
+		ctx.globalCompositeOperation = "lighter";
+		ctx.filter = "blur(3px)";
+		ctx.shadowColor = "red";
+		ctx.shadowBlur = 12;
+		ctx.shadowOffsetX = 6;
+		ctx.lineCap = "square";
+		ctx.lineJoin = "miter";
+		ctx.setLineDash([4, 4]);
+		ctx.direction = "rtl";
+		ctx.wordSpacing = "9px";
+		ctx.fontStretch = "ultra-expanded";
+		ctx.fontKerning = "none";
+	});
+	await page.getByRole("button", { name: "Step forward" }).click();
+	await expect(page.locator("canvas")).toHaveAttribute(
+		"data-step",
+		String((shot.step ?? 0) + 1),
+	);
+	await page.getByRole("button", { name: "Step back" }).click();
+	await expect(page.locator("canvas")).toHaveAttribute(
+		"data-step",
+		String(shot.step),
+	);
+	expect(
+		await page
+			.locator("canvas")
+			.evaluate((canvas: HTMLCanvasElement) => [
+				canvas.getContext("2d")?.globalAlpha,
+				canvas.getContext("2d")?.shadowBlur,
+			]),
+	).toEqual([0.4, 12]);
+	expect((await canvasPng(page)).equals(first)).toBe(true);
+});
+
+test("the dev route scrubs a fixture through its timeline", async ({
+	page,
+}) => {
+	await page.goto("/dev/table");
+	await expect(
+		page.getByRole("heading", { name: "Table renderer" }),
+	).toBeVisible();
+	const canvas = page.locator('canvas[data-ready="true"]');
+	const status = page.getByRole("status");
+	const last = sidePot.frames.length;
+	await expect(canvas).toHaveAttribute("data-step", "0");
+	await expect(status).toContainText(`Step 1 of ${last} · preflop · deal`);
+
+	await page.getByRole("button", { name: "Step forward" }).click();
+	await expect(status).toContainText(`Step 2 of ${last} · preflop · posts`);
+	await expect(canvas).toHaveAccessibleName(/step 2 of .*Pot 2,500\./);
+
+	// Arrow keys on the scrubber move a whole step.
+	const scrubber = page.getByRole("slider", { name: "Timeline" });
+	await scrubber.focus();
+	await page.keyboard.press("ArrowRight");
+	await page.keyboard.press("ArrowRight");
+	await expect(canvas).toHaveAttribute("data-step", "3");
+	await page.keyboard.press("ArrowLeft");
+	await expect(canvas).toHaveAttribute("data-step", "2");
+	await expect(canvas).toHaveAccessibleName(/Marlow: Fold\./);
+
+	// Dragging lands anywhere in time, including the last step.
+	await scrubber.fill(String(sidePot.duration));
+	await expect(status).toContainText(`Step ${last} of ${last} · river · award`);
+	await expect(
+		page.getByRole("button", { name: "Step forward" }),
+	).toBeDisabled();
+	await expect(canvas).toHaveAccessibleName(/NightOwl88: Wins\./);
+
+	// Play starts again from the top and runs the clock through the tweens.
+	await page.getByRole("button", { name: "Play" }).click();
+	await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+	await expect(canvas).toHaveAttribute("data-settled", "false");
+	await expect(canvas).not.toHaveAttribute("data-step", String(last - 1));
+	await page.getByRole("button", { name: "Pause" }).click();
+
+	// Another fixture has its own timeline.
+	await page.getByLabel("Fixture").selectOption("heads-up");
+	await expect(status).toContainText(`Step 1 of ${headsUp.frames.length} ·`);
+	await page.getByLabel("Amounts").selectOption("bb");
+	await page.getByLabel("Anonymize").check();
+	await page.getByRole("button", { name: "Step forward" }).click();
+	await expect(canvas).toHaveAccessibleName(/Pot 1\.5 BB\./);
+});
+
+test.describe("with reduced motion", () => {
+	test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+	test("Play goes from one settled step to the next, with no tween", async ({
+		page,
+	}) => {
+		await page.goto("/dev/table?fixture=heads-up");
+		const canvas = page.locator('canvas[data-ready="true"]');
+		await expect(canvas).toHaveAttribute("data-step", "0");
+		await page.getByRole("button", { name: "Play" }).click();
+		const steps = new Set<string | null>();
+		for (let i = 0; i < 25; i++) {
+			expect(await canvas.getAttribute("data-settled")).toBe("true");
+			steps.add(await canvas.getAttribute("data-step"));
+			await page.waitForTimeout(100);
+		}
+		expect(steps.size).toBeGreaterThanOrEqual(2);
+	});
+});
+
+test.describe("on a phone", () => {
+	test.use({ viewport: { width: 390, height: 844 } });
+
+	for (const shape of ["wide", "tall", "live"])
+		test(`the dev route fits a 390px screen with the ${shape} shape`, async ({
+			page,
+		}) => {
+			await page.goto(`/dev/table?shape=${shape}&fixture=nine-handed&step=12`);
+			const canvas = page.locator('canvas[data-ready="true"]');
+			await expect(canvas).toBeVisible();
+			// Nothing scrolls sideways and the canvas stays inside the page gutter.
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBeLessThanOrEqual(390);
+			const box = await canvas.boundingBox();
+			expect(box?.x).toBeGreaterThanOrEqual(16);
+			expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390 - 16);
+			// Every control is a touch target of at least 44px.
+			for (const control of await page
+				.locator(
+					"select, button, input[type=range], label:has(input[type=checkbox])",
+				)
+				.all())
+				expect((await control.boundingBox())?.height).toBeGreaterThanOrEqual(
+					44,
+				);
+		});
+});
