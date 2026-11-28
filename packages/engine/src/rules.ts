@@ -118,9 +118,15 @@ function run(record: HandRecord): State[] {
 		players.map((p) => p.seat),
 		record.buttonSeat,
 	);
-	const sbSeat =
-		posts.find((a) => a.kind === "sb")?.seat ??
-		(players.length === 2 ? record.buttonSeat : seats[0]);
+	// Clockwise from the button (even an empty one), the first two dealt-in
+	// seats are SB and BB; heads-up the button is SB and the other seat BB.
+	// Without an SB post, the BB may be first or second clockwise (dead SB),
+	// but heads-up still uses the non-button BB. Only the next dealt-in seat
+	// after the BB may straddle, and never a blind seat. Extra live/dead
+	// posts belong to other seats, not to a blind or straddle poster.
+	const sbPost = posts.find((a) => a.kind === "sb");
+	const headsUp = players.length === 2;
+	const sbSeat = headsUp ? record.buttonSeat : seats[0];
 	const inferredBb = clockwise(seats, sbSeat)[0];
 	const exhaustedBb = posts.some(
 		(a) =>
@@ -130,6 +136,7 @@ function run(record: HandRecord): State[] {
 	);
 	const bb = bbPost?.seat ?? (exhaustedBb ? inferredBb : undefined);
 	const seenPosts = new Set<string>();
+	const blindSeats = new Set([sbPost?.seat, bb, straddlePost?.seat]);
 	const s: State = {
 		players,
 		pots: [],
@@ -242,9 +249,7 @@ function run(record: HandRecord): State[] {
 						? record.sb
 						: a.kind === "straddle"
 							? (record.straddle ?? 0)
-							: a.kind === "dead"
-								? a.amount
-								: record.bb;
+							: record.bb;
 			if (
 				a.kind === "ante" &&
 				(record.anteType === "none" ||
@@ -258,6 +263,35 @@ function run(record: HandRecord): State[] {
 				posts.some((other) => other !== a && other.kind === "sb")
 			)
 				fail(i, "Incorrect forced post");
+			if (a.kind === "sb" && (a.seat !== sbSeat || !seats.includes(sbSeat)))
+				fail(i, "Incorrect small blind position");
+			if (
+				a === bbPost &&
+				a.seat !== inferredBb &&
+				(headsUp || sbPost || a.seat !== seats[0])
+			)
+				fail(i, "Incorrect big blind position");
+			if (
+				a.kind === "straddle" &&
+				(bb === undefined ||
+					a.seat !== clockwise(seats, bb)[0] ||
+					a.seat === bb ||
+					a.seat === sbPost?.seat ||
+					headsUp)
+			)
+				fail(i, "Incorrect straddle position");
+			if (
+				(a.kind === "extraBb" ||
+					a.kind === "dead" ||
+					(a.kind === "bb" && a !== bbPost)) &&
+				blindSeats.has(a.seat)
+			)
+				fail(i, "Extra post on forced blind or straddle seat");
+			if (
+				(a.kind === "extraBb" || (a.kind === "bb" && a !== bbPost)) &&
+				p.bet !== 0
+			)
+				fail(i, "Duplicate live extra blind");
 			// A short BB may have either the ante or blind prioritized by the
 			// source. Validate the combined debit rather than the textual order.
 			const shared =
@@ -266,7 +300,9 @@ function run(record: HandRecord): State[] {
 				(a.kind === "ante" || a.kind === "bb");
 			if (
 				a.amount > Math.min(nominal, p.stack) ||
-				(!shared && a.amount !== Math.min(nominal, p.stack))
+				(!shared &&
+					a.amount !== Math.min(nominal, p.stack) &&
+					!(a.kind === "dead" && a.amount === Math.min(record.sb, p.stack)))
 			)
 				fail(i, "Incorrect forced post amount");
 			pay(p, a.amount, a.kind !== "ante" && a.kind !== "dead");
@@ -299,12 +335,21 @@ function run(record: HandRecord): State[] {
 					(!record.straddle || !!straddlePost);
 				if (record.anteType === "bb") {
 					const starting = record.seats.find((p) => p.seat === bb)?.stack ?? 0;
-					const paid = posts
-						.filter(
-							(p) => p.seat === bb && (p.kind === "ante" || p.kind === "bb"),
+					const paidAnte =
+						posts.find((p) => p.seat === bb && p.kind === "ante")?.amount ?? 0;
+					const paidBlind = bbPost?.amount ?? 0;
+					const blindFirst = Math.min(starting, record.bb);
+					const anteFirst = Math.min(starting, record.ante);
+					if (
+						!(
+							paidBlind === blindFirst &&
+							paidAnte === Math.min(record.ante, starting - blindFirst)
+						) &&
+						!(
+							paidAnte === anteFirst &&
+							paidBlind === Math.min(record.bb, starting - anteFirst)
 						)
-						.reduce((n, p) => n + p.amount, 0);
-					if (paid !== Math.min(starting, record.bb + record.ante))
+					)
 						fail(i, "Incorrect forced post amount");
 				}
 				if (postsComplete) {

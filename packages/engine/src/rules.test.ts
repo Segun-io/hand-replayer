@@ -96,6 +96,116 @@ describe("rules", () => {
 				.toAct,
 		).toBe(1);
 	});
+	it.each([
+		[
+			"reversed blinds",
+			hand([100, 100, 100], [post(3, "sb", 1), post(2, "bb", 2)]),
+			"actions.0",
+			"Incorrect small blind position",
+		],
+		[
+			"same seat blinds",
+			hand([100, 100, 100], [post(2, "sb", 1), post(2, "bb", 2)]),
+			"actions.1",
+			"Incorrect big blind position",
+		],
+		[
+			"skipped big blind",
+			hand([100, 100, 100, 100], [post(2, "sb", 1), post(4, "bb", 2)]),
+			"actions.1",
+			"Incorrect big blind position",
+		],
+		[
+			"button small blind multiway",
+			hand([100, 100, 100], [post(1, "sb", 1), post(2, "bb", 2)]),
+			"actions.0",
+			"Incorrect small blind position",
+		],
+		[
+			"reversed heads-up blinds",
+			hand([100, 100], [post(2, "sb", 1), post(1, "bb", 2)]),
+			"actions.0",
+			"Incorrect small blind position",
+		],
+		[
+			"extra big blind on big blind",
+			hand([100, 100, 100], [...hand().actions, post(3, "extraBb", 2)]),
+			"actions.2",
+			"Extra post on forced blind or straddle seat",
+		],
+		[
+			"small blind straddle",
+			{
+				...hand(),
+				straddle: 4,
+				actions: [...hand().actions, post(2, "straddle", 4)],
+			},
+			"actions.2",
+			"Incorrect straddle position",
+		],
+		[
+			"two small blinds",
+			hand([100, 100, 100], [...hand().actions, post(1, "sb", 1)]),
+			"actions.0",
+			"Incorrect forced post",
+		],
+		[
+			"dead small blind skips two seats",
+			hand([100, 100, 100, 100], [post(4, "bb", 2)]),
+			"actions.0",
+			"Incorrect big blind position",
+		],
+		[
+			"oversized dead money",
+			hand([100, 100, 100, 100], [...hand().actions, post(4, "dead", 50)]),
+			"actions.2",
+			"Incorrect forced post amount",
+		],
+		[
+			"arbitrary short BB ante split",
+			{
+				...hand(
+					[1000, 1000, 150],
+					[post(3, "ante", 75), post(2, "sb", 50), post(3, "bb", 75)],
+				),
+				sb: 50,
+				bb: 100,
+				ante: 100,
+				anteType: "bb" as const,
+			},
+			"actions.2",
+			"Incorrect forced post amount",
+		],
+	])("R7/R8: rejects %s", (_, bad, path, reason) => {
+		expect(validate(bad)).toEqual([{ path, reason }]);
+	});
+	it("R7: dead button with both blinds", () => {
+		const h = hand([100, 100, 100, 100], [post(3, "sb", 1), post(4, "bb", 2)]);
+		const s = last({
+			...h,
+			buttonSeat: 2,
+			seats: h.seats.filter((p) => p.seat !== 2),
+		});
+		expect(s.toAct).toBe(1);
+		expect(s.pots).toEqual([{ amount: 3, eligible: [1, 3, 4] }]);
+	});
+	it.each([2, 3])("R7: dead small blind with BB at seat %i", (bb) => {
+		const s = last(hand([100, 100, 100], [post(bb, "bb", 2)]));
+		expect(s.toAct).toBe(bb === 2 ? 3 : 1);
+		expect(s.pots).toEqual([{ amount: 2, eligible: [1, 2, 3] }]);
+	});
+	it("R8: a short dead post is capped by remaining stack", () => {
+		const s = last({
+			...hand(
+				[100, 100, 100, 3],
+				[post(2, "sb", 2), post(3, "bb", 4), post(4, "dead", 3)],
+			),
+			sb: 2,
+			bb: 4,
+		});
+		expect(s.players[3]).toMatchObject({ stack: 0, bet: 0, allIn: true });
+		expect(s.pots.reduce((n, p) => n + p.amount, 0)).toBe(9);
+	});
 	it("R4: short big blind can post reduced ante before full blind", () => {
 		const h = hand(
 			[100, 100, 3],
