@@ -47,7 +47,7 @@ States:
 - **Empty hand** (no actions yet): seats with full stacks, five empty slots, no pot tag.
 - **Unfinished hand** (the editor's case): the scene stops at the last action, with no showdown or award.
 - **Winner not recorded**: the hand is over, but the record doesn't say who won a pot and the known cards can't settle it (the editor's usual record: the hero's cards and the betting). The scene stops at the showdown with the pot still in the middle, and the pot tag's second line reads `WINNER NOT RECORDED` in place of the side pots. No pot moves and no seat is marked as the winner. The table never compares a hand it knows with one it doesn't.
-- **Long content**: names are cut with an ellipsis to fit the plate. Amounts are never cut or squeezed: a seven-figure bet (`6,295,000`) or an eight-figure pot gets its room from the layout. A note wraps to three lines and then ends with an ellipsis.
+- **Long content**: names are cut with an ellipsis to fit the plate. Amounts are never cut or squeezed: a seven-figure bet (`6,295,000`) or an eight-figure pot gets its room from the layout. A note wraps to three lines and then ends with an ellipsis; a word wider than a line, such as a link, starts a line and is broken where the line ends, so the bubble is never wider than the canvas.
 - **Loading and error** don't exist in a pure draw function. Callers wait for the font before the first draw; the dev route does.
 
 ## Type

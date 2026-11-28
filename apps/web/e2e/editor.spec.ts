@@ -1,0 +1,822 @@
+import { readFileSync } from "node:fs";
+import { type HandRecord, parsePokerStars } from "@hand-replayer/engine";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+const read = (path: string) =>
+	readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
+/** A GGPoker hand whose straddle comes from the button, not the usual seat. */
+const straddleFromButton = read(
+	"packages/engine/src/ggpoker/fixtures/straddle_button.txt",
+);
+const mtt: HandRecord = parsePokerStars(
+	read("docs/research/samples/pokerstars_mtt.txt"),
+).hands[0];
+
+// The hand editor, at /new and /h/<id>/edit. These tests save hands in the
+// local Convex backend that Playwright starts.
+
+const NOTE = "Sizing up: the nine changes nothing, and queens have to call.";
+
+const table = (page: Page) => page.locator('canvas[data-ready="true"]');
+const cell = (page: Page, seat: number, column: string) =>
+	page.locator(`tr[data-seat="${seat}"] [data-col="${column}"]`);
+const field = (page: Page, name: string) =>
+	page.getByLabel(name, { exact: true });
+/** The composer: what the hand needs next. */
+const composer = (page: Page) => page.getByRole("region", { name: "Next" });
+const next = (page: Page) => composer(page).locator("[data-next]");
+const log = (page: Page) => page.getByRole("region", { name: "Hand so far" });
+const tab = (page: Page, name: string) => page.getByRole("tab", { name });
+
+/** Opens the editor on a new hand and waits until it is alive. */
+async function openEditor(page: Page) {
+	await page.goto("/new");
+	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+	await expect(tab(page, "Setup")).toHaveAttribute("aria-selected", "true");
+}
+
+/** Presses one of the composer's action buttons, by its whole name. */
+const act = (page: Page, name: string) =>
+	composer(page).getByRole("button", { name, exact: true }).click();
+
+/** Types an amount and makes the bet or raise. */
+async function size(page: Page, verb: "Bet" | "Raise to", amount: string) {
+	await field(page, verb).fill(amount);
+	await composer(page)
+		.getByRole("button", { name: new RegExp(`^${verb} `) })
+		.click();
+}
+
+/** Picks cards in the open picker and confirms. */
+async function pick(page: Page, cards: string[], confirm: string) {
+	const dialog = page.getByRole("dialog");
+	for (const card of cards)
+		await dialog.locator(`[data-card="${card}"]`).click();
+	await dialog.getByRole("button", { name: confirm }).click();
+	await expect(dialog).toBeHidden();
+}
+
+/**
+ * Sets up an 8-max tournament with a big blind ante: blinds 100/200, ante
+ * 200, the button on seat 1. Seat 4, under the gun, is short with 3,000; the
+ * big blind on seat 3 has 15,000 and the hero on seat 6 has 20,000.
+ */
+async function setUpTournament(page: Page) {
+	await page.getByRole("radio", { name: "Tournament" }).check();
+	await field(page, "Seats at the table").selectOption("8");
+	await field(page, "Small blind").fill("100");
+	await field(page, "Big blind").fill("200");
+	await field(page, "Ante").selectOption({ label: "Big blind ante" });
+	await field(page, "Ante amount").fill("200");
+	await page.getByRole("radio", { name: "Chips" }).check();
+	const stacks: Record<number, string> = { 3: "15000", 4: "3000", 6: "20000" };
+	for (let seat = 1; seat <= 8; seat++)
+		await field(page, `Stack of Player ${seat}`).fill(stacks[seat] ?? "10000");
+	await field(page, "Hero").selectOption({ label: "Seat 6 · Player 6" });
+	await page.getByRole("button", { name: /^Cards of Player 6/ }).click();
+	await pick(page, ["Ah", "Ad"], "Done");
+}
+
+/**
+ * Plays the hand: seat 4 shoves 3,000, the hero and the big blind call, and
+ * the two of them bet every street. `riverBet` is what the hero bets on the
+ * river.
+ */
+async function playTournamentHand(page: Page) {
+	await tab(page, "Actions").click();
+	await expect(next(page)).toHaveText("To actUTGPlayer 4");
+	await composer(page).getByRole("button", { name: "All-in" }).click();
+	await act(page, "Raise to 3,000 All-in");
+	await act(page, "Fold"); // seat 5
+	await expect(next(page)).toContainText("Player 6");
+	await act(page, "Call 3,000");
+	for (const seat of [7, 8, 1, 2]) {
+		await expect(next(page)).toContainText(`Player ${seat}`);
+		await act(page, "Fold");
+	}
+	await expect(next(page)).toContainText("Player 3");
+	await act(page, "Call 2,800");
+
+	await act(page, "Deal the flop");
+	await pick(page, ["Ks", "7d", "2c"], "Deal the flop");
+	await act(page, "Check");
+	await size(page, "Bet", "2000");
+	await act(page, "Call 2,000");
+
+	await act(page, "Deal the turn");
+	await pick(page, ["9h"], "Deal the turn");
+	await act(page, "Check");
+	await size(page, "Bet", "4000");
+	await act(page, "Call 4,000");
+
+	await act(page, "Deal the river");
+	await pick(page, ["3s"], "Deal the river");
+	await act(page, "Check");
+	await size(page, "Bet", "3000");
+	await act(page, "Call 3,000");
+	await expect(next(page)).toHaveText("Showdown");
+}
+
+/** A showdown row's choice: the player shows, giving the cards if nobody has them. */
+async function shows(page: Page, seat: number, cards?: string[]) {
+	const row = composer(page).locator(`li[data-seat="${seat}"]`);
+	await row.getByRole("radio", { name: "Shows" }).click();
+	if (cards) await pick(page, cards, "Done");
+	await expect(row.getByRole("radio", { name: "Shows" })).toBeChecked();
+}
+
+/** Saves the new hand, and returns its link from the share dialog it lands on. */
+async function saveNewHand(page: Page) {
+	await page.getByRole("button", { name: "Save & share" }).click();
+	await page.waitForURL(/\/h\/[0-9A-Za-z]{16}$/);
+	const dialog = page.getByRole("dialog");
+	const link = await dialog.getByRole("textbox", { name: "Link" }).inputValue();
+	expect(link).toBe(page.url());
+	await dialog.getByRole("button", { name: "Close" }).click();
+	return new URL(link).pathname;
+}
+
+/** Puts the replay on its last step. */
+async function toTheEnd(page: Page) {
+	const slider = page.getByRole("slider", { name: "Step" });
+	const last = (await slider.getAttribute("max")) ?? "";
+	await slider.fill(last);
+	await expect(table(page)).toHaveAttribute("data-step", last);
+}
+
+/** Elements that reach past the sides of the page, described for the report. */
+const tooWide = (page: Page) =>
+	page.evaluate(() => {
+		const width = document.documentElement.clientWidth;
+		return [...document.querySelectorAll("body *")]
+			.filter((element) => {
+				const box = element.getBoundingClientRect();
+				return box.width > 0 && (box.left < -0.5 || box.right > width + 0.5);
+			})
+			.map((element) => `${element.tagName}.${element.className}`.slice(0, 80));
+	});
+
+test("a tournament hand with a side pot is built, noted, saved and shared, then edited", async ({
+	page,
+	browser,
+}) => {
+	test.slow();
+	await openEditor(page);
+	await setUpTournament(page);
+	await playTournamentHand(page);
+
+	// The preview is the hand so far: the river, with all the bets in.
+	await expect(page.getByRole("status")).toContainText("River");
+	// Three stacks of 3,000, the small blind's 100 and the ante's 200 make the
+	// main pot; the side pot is 2,000 + 4,000 + 3,000 from each of two players.
+	await expect(composer(page)).toContainText(
+		"Main pot 9,300 · Side pot 18,000",
+	);
+
+	// Nobody has seen the villains' hands: the pots can't be awarded yet.
+	await expect(composer(page)).toContainText("Say who shows and who mucks");
+	await shows(page, 3, ["Qs", "Qh"]);
+	await shows(page, 4, ["Kc", "Kd"]);
+	await shows(page, 6);
+	// Kings make a set on K 7 2 9 3 and take the main pot; the hero's aces
+	// beat the queens for the side pot. The evaluator awards both.
+	await expect(composer(page).locator("[data-result] li")).toHaveText([
+		"WinsPlayer 49,300",
+		"WinsPlayer 618,000",
+	]);
+
+	// A note on the turn bet.
+	await log(page).getByRole("button", { name: "Player 6 bets 4,000" }).click();
+	await field(page, "Note").fill(NOTE);
+	await expect(log(page)).toContainText(`${NOTE.length} / 280`);
+	await log(page).getByRole("button", { name: "Done" }).click();
+	await expect(log(page).locator("[data-note]")).toHaveText(`Note${NOTE}`);
+
+	const path = await saveNewHand(page);
+
+	// The share link, in a browser that never saw the editor.
+	const other = await browser.newContext();
+	try {
+		const viewer = await other.newPage();
+		await viewer.goto(path);
+		await expect(table(viewer)).toHaveAttribute("data-step", "0");
+		await toTheEnd(viewer);
+		const replayLog = viewer.getByRole("region", { name: "Action log" });
+		await expect(replayLog).toContainText(
+			"Villain UTG wins 9,300 · Hero wins 18,000",
+		);
+		// Each stack after the award: what was left, plus what was won.
+		await expect(cell(viewer, 4, "stack")).toHaveText("9,300");
+		await expect(cell(viewer, 6, "stack")).toHaveText("26,000");
+		await expect(cell(viewer, 3, "stack")).toHaveText("2,800");
+		// The note is on its action in the log, and read out with the table.
+		await expect(replayLog.locator("[data-note]")).toHaveText(`Note${NOTE}`);
+		await replayLog.getByRole("button", { name: /^Hero bets 4,000/ }).click();
+		await expect(table(viewer)).toHaveAttribute(
+			"aria-label",
+			new RegExp(`Hero bets 4,000\\. .*Note: ${NOTE}$`),
+		);
+		// Nobody but the browser that saved the hand is offered Edit.
+		await expect(viewer.getByRole("link", { name: "Edit" })).toHaveCount(0);
+
+		// Back in the browser that saved it: edit the hand.
+		await page.getByRole("link", { name: "Edit" }).click();
+		await page.waitForURL(/\/h\/[0-9A-Za-z]{16}\/edit$/);
+		await expect(tab(page, "Actions")).toHaveAttribute("aria-selected", "true");
+		// It opens as it was saved: at its showdown, with its note.
+		await expect(next(page)).toHaveText("Showdown");
+		await expect(log(page).locator("[data-note]")).toHaveText(`Note${NOTE}`);
+
+		// Change the river bet from 3,000 to 5,000. The call follows it.
+		await log(page)
+			.getByRole("button", { name: "Player 6 bets 3,000" })
+			.click();
+		await field(page, "Bet").fill("5000");
+		await log(page).getByRole("button", { name: "Change amount" }).click();
+		await expect(
+			log(page).getByRole("button", { name: "Player 3 calls 5,000" }),
+		).toBeVisible();
+		await expect(composer(page).locator("[data-result] li")).toHaveText([
+			"WinsPlayer 49,300",
+			"WinsPlayer 622,000",
+		]);
+		await page.getByRole("button", { name: "Save changes" }).click();
+		await page.waitForURL(new RegExp(`${path}$`));
+
+		// The share link now shows the changed hand, also where it was open.
+		for (const reader of [page, viewer]) {
+			await toTheEnd(reader);
+			const text = reader.getByRole("region", { name: "Action log" });
+			await expect(text).toContainText("Hero bets 5,000");
+			await expect(text).toContainText(
+				"Villain UTG wins 9,300 · Hero wins 22,000",
+			);
+			await expect(text.locator("[data-note]")).toHaveText(`Note${NOTE}`);
+			await expect(cell(reader, 6, "stack")).toHaveText("28,000");
+			await expect(cell(reader, 3, "stack")).toHaveText("800");
+		}
+	} finally {
+		await other.close();
+	}
+});
+
+test("an amount below the minimum raise can't be entered", async ({ page }) => {
+	await openEditor(page);
+	await tab(page, "Actions").click();
+	// A new hand: $0.50/$1.00, so the smallest raise is to $2.00.
+	await expect(next(page)).toHaveText("To actUTGPlayer 4");
+	const raise = composer(page).getByRole("button", { name: /^Raise to/ });
+	await expect(raise).toHaveText("Raise to$2.00");
+	await expect(composer(page)).toContainText("Min $2.00 · Max $100.00");
+
+	const amount = field(page, "Raise to");
+	await amount.fill("1.50");
+	await expect(amount).toHaveAttribute("aria-invalid", "true");
+	await expect(composer(page)).toContainText("The minimum raise is to $2.00.");
+	await expect(raise).toBeDisabled();
+	// Neither the button nor Enter makes the raise.
+	await raise.click({ force: true });
+	await amount.press("Enter");
+	await expect(next(page)).toHaveText("To actUTGPlayer 4");
+	await expect(log(page).getByRole("listitem")).toHaveCount(2);
+
+	// More than the stack is refused too.
+	await amount.fill("100.01");
+	await expect(composer(page)).toContainText(
+		"The most this player can put in is $100.00.",
+	);
+	await expect(raise).toBeDisabled();
+
+	// The same amount in big blinds, and as a share of the pot.
+	await page.getByRole("radio", { name: "BB", exact: true }).check();
+	await amount.fill("1.5");
+	await expect(raise).toBeDisabled();
+	await amount.fill("3");
+	await expect(raise).toHaveText("Raise to$3.00");
+	await page.getByRole("radio", { name: "% pot" }).check();
+	// The pot is $1.50 and the call $1.00: a pot-sized raise is to $3.50.
+	await composer(page)
+		.getByRole("button", { name: "Pot", exact: true })
+		.click();
+	await expect(raise).toHaveText("Raise to$3.50");
+	await expect(amount).toHaveValue("100");
+
+	// A legal amount goes in, by Enter.
+	await amount.press("Enter");
+	await expect(
+		log(page).getByRole("button", { name: "Player 4 raises to $3.50" }),
+	).toBeVisible();
+	await expect(next(page)).toHaveText("To actHJPlayer 5");
+	// Now the smallest raise is by another $2.50, to $6.00.
+	await expect(composer(page)).toContainText("Min $6.00");
+	await field(page, "Raise to").fill("5.99");
+	await expect(
+		composer(page).getByRole("button", { name: /^Raise to/ }),
+	).toBeDisabled();
+});
+
+test("the card picker blocks a card that is already in the hand", async ({
+	page,
+}) => {
+	await openEditor(page);
+	const picker = page.getByRole("dialog");
+	const card = (name: string): Locator =>
+		picker.getByRole("button", { name, exact: false }).first();
+
+	await page.getByRole("button", { name: /^Cards of Player 1/ }).click();
+	await pick(page, ["As", "Kd"], "Done");
+	await expect(
+		page.getByRole("button", { name: "Cards of Player 1: A♠︎ K♦︎" }),
+	).toBeVisible();
+
+	// Another player can't hold either card.
+	await page.getByRole("button", { name: /^Cards of Player 2/ }).click();
+	for (const taken of ["As", "Kd"]) {
+		const button = picker.locator(`[data-card="${taken}"]`);
+		await expect(button).toBeDisabled();
+		await expect(button).toHaveAccessibleName(/, already in the hand$/);
+		await button.click({ force: true });
+	}
+	await expect(card("Card 1: empty")).toBeVisible();
+	// A card picked here can't fill the second slot as well: picking it again
+	// puts it back.
+	await picker.locator('[data-card="Qh"]').click();
+	await expect(card("Card 1: Queen of hearts")).toBeVisible();
+	await picker.locator('[data-card="Qh"]').click();
+	await expect(card("Card 1: empty")).toBeVisible();
+	await pick(page, ["Qh", "Qc"], "Done");
+
+	// Nor can the board: play to the flop and look at the picker again.
+	await tab(page, "Actions").click();
+	for (const _ of [4, 5, 6, 1]) await act(page, "Fold");
+	await act(page, "Call $0.50");
+	await act(page, "Check");
+	await act(page, "Deal the flop");
+	for (const taken of ["As", "Kd", "Qh", "Qc"])
+		await expect(picker.locator(`[data-card="${taken}"]`)).toBeDisabled();
+	// Two cards are not a flop.
+	await picker.locator('[data-card="2c"]').click();
+	await picker.locator('[data-card="7d"]').click();
+	await expect(
+		picker.getByRole("button", { name: "Deal the flop" }),
+	).toBeDisabled();
+	await pick(page, ["Ts"], "Deal the flop");
+
+	// The flop's cards are now taken for the turn, and for a player's hand.
+	await act(page, "Check");
+	await act(page, "Check");
+	await act(page, "Deal the turn");
+	for (const taken of ["2c", "7d", "Ts", "As"])
+		await expect(picker.locator(`[data-card="${taken}"]`)).toBeDisabled();
+	await picker.getByRole("button", { name: "Cancel" }).click();
+	// Changing the flop offers its own cards again, and no others in use.
+	await log(page).getByRole("button", { name: /^Flop/ }).click();
+	await expect(picker.locator('[data-card="2c"]')).toBeEnabled();
+	await expect(picker.locator('[data-card="2c"]')).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await expect(picker.locator('[data-card="Qc"]')).toBeDisabled();
+});
+
+test("problems are shown where they are, and stop a save", async ({ page }) => {
+	await openEditor(page);
+	// A big blind below the small blind: the engine's reason, at the field.
+	await field(page, "Big blind").fill("0.25");
+	await expect(field(page, "Big blind")).toHaveAttribute(
+		"aria-invalid",
+		"true",
+	);
+	await expect(page.getByRole("tabpanel")).toContainText(
+		"The big blind can't be smaller than the small blind.",
+	);
+	await expect(tab(page, "Setup")).toContainText("1 problem");
+	await expect(page.getByRole("status")).toHaveText(
+		"Finish the setup to see the table.",
+	);
+
+	// Save lists what is in the way instead of saving, and goes to it.
+	await page.getByRole("button", { name: "Save & share" }).click();
+	const list = page.getByRole("alert");
+	await expect(list).toContainText("1 problem to fix before saving");
+	await expect(page).toHaveURL(/\/new$/);
+	await tab(page, "Actions").click();
+	await expect(composer(page)).toContainText("Finish the setup");
+	await list.getByRole("button").click();
+	await expect(field(page, "Big blind")).toBeFocused();
+	await field(page, "Big blind").fill("1");
+	await expect(list).toBeHidden();
+
+	// An action that a later change makes impossible stays, with the reason.
+	await tab(page, "Actions").click();
+	await size(page, "Raise to", "3");
+	await act(page, "Call $3.00");
+	await tab(page, "Setup").click();
+	await field(page, "Stack of Player 4").fill("2");
+	await expect(tab(page, "Actions")).toContainText("1 problem");
+	await tab(page, "Actions").click();
+	await expect(log(page)).toContainText(
+		"Player 4 raises to $3.00. This amount isn't allowed here. The 1 action after it waits on it.",
+	);
+	await expect(next(page)).toHaveText("Problem");
+	await log(page).getByRole("button", { name: "Remove from here" }).click();
+	await expect(next(page)).toHaveText("To actUTGPlayer 4");
+	// Player 4 has two big blinds: the only raise is all in.
+	await expect(composer(page)).toContainText("Min $2.00 · Max $2.00");
+});
+
+test("undo takes back the last thing, and a hand that ends by folds awards the pot", async ({
+	page,
+}) => {
+	await openEditor(page);
+	await tab(page, "Actions").click();
+	const undo = composer(page).getByRole("button", { name: /^Undo/ });
+	await expect(undo).toBeDisabled();
+	// Keys: F folds, C calls, U undoes.
+	await page.keyboard.press("f");
+	await page.keyboard.press("c");
+	await expect(
+		log(page).getByRole("button", { name: "Player 5 calls $1.00" }),
+	).toBeVisible();
+	await expect(undo).toHaveAccessibleName("Undo: Player 5 calls");
+	await page.keyboard.press("u");
+	await expect(next(page)).toHaveText("To actHJPlayer 5");
+	for (const _ of [5, 6, 1, 2]) await act(page, "Fold");
+	// The big blind's uncalled half goes back; the pot is $1.00.
+	await expect(next(page)).toHaveText("Hand over");
+	await expect(composer(page).locator("[data-result] li")).toHaveText(
+		"WinsPlayer 3$1.00",
+	);
+
+	// A rake larger than that pot is refused where it is typed.
+	await tab(page, "Setup").click();
+	await field(page, "Rake").fill("5");
+	await expect(field(page, "Rake")).toHaveAttribute("aria-invalid", "true");
+	await expect(page.getByRole("tabpanel")).toContainText(
+		"The rake can't be more than the pot, which is $1.00.",
+	);
+	await field(page, "Rake").fill("0.05");
+	await tab(page, "Actions").click();
+	await expect(composer(page).locator("[data-result] li")).toHaveText(
+		"WinsPlayer 3$0.95",
+	);
+	await undo.click();
+	await expect(next(page)).toHaveText("To actSBPlayer 2");
+});
+
+test("leaving with unsaved changes asks first", async ({ page }) => {
+	await openEditor(page);
+	// Untouched, the page just leaves.
+	await page.getByRole("link", { name: "Hand Replayer" }).click();
+	await expect(page.getByLabel("Hand history")).toBeVisible();
+	await page.getByRole("link", { name: "Build a hand" }).click();
+	await expect(tab(page, "Setup")).toBeVisible();
+
+	await field(page, "Name of seat 2").fill("Somebody");
+	await page.getByRole("link", { name: "Hand Replayer" }).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("Leave without saving?");
+	await dialog.getByRole("button", { name: "Stay" }).click();
+	await expect(field(page, "Name of seat 2")).toHaveValue("Somebody");
+	await page.getByRole("link", { name: "Hand Replayer" }).click();
+	await dialog.getByRole("button", { name: "Leave" }).click();
+	await expect(page.getByLabel("Hand history")).toBeVisible();
+});
+
+test("a saved hand can be edited only in the browser that saved it", async ({
+	page,
+	browser,
+}) => {
+	await openEditor(page);
+	await tab(page, "Actions").click();
+	for (const _ of [4, 5, 6, 1, 2]) await act(page, "Fold");
+	const path = await saveNewHand(page);
+	// The dialog belonged to the save: a reload doesn't open it again.
+	await page.reload();
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+	await expect(page.getByRole("link", { name: "Edit" })).toBeVisible();
+
+	const other = await browser.newContext();
+	try {
+		const stranger = await other.newPage();
+		await stranger.goto(`${path}/edit`);
+		await expect(
+			stranger.getByRole("heading", { name: "This hand can't be edited here" }),
+		).toBeVisible();
+		await stranger.getByRole("link", { name: "Back to the hand" }).click();
+		await expect(table(stranger)).toHaveAttribute("data-step", "0");
+	} finally {
+		await other.close();
+	}
+
+	// A link that was never saved has no editor either.
+	await page.goto("/h/0000000000000000/edit");
+	await expect(
+		page.getByRole("heading", { name: "Hand not found" }),
+	).toBeVisible();
+});
+
+/** Types into a field key by key, as a person does, after emptying it. */
+async function type(input: Locator, text: string) {
+	await input.fill("");
+	await input.pressSequentially(text);
+}
+
+/** Opens the editor on a saved hand, on its setup. */
+async function openSaved(page: Page, path: string) {
+	await page.goto(`${path}/edit`);
+	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+	await tab(page, "Setup").click();
+}
+
+const problemCounts = (page: Page) =>
+	page.getByRole("tablist").getByText(/problem/);
+
+test("the unit a stack or a bet is typed in never changes the chips", async ({
+	page,
+}) => {
+	await openEditor(page);
+	await page.getByRole("radio", { name: "Tournament" }).check();
+	await field(page, "Small blind").fill("300");
+	await field(page, "Big blind").fill("600");
+	const chips = page.getByRole("radio", { name: "Chips" });
+	const bigBlinds = page.getByRole("radio", { name: "Big blinds" });
+	const stack = field(page, "Stack of Player 1");
+	const exact = page.locator('li[data-seat="1"] [data-exact]');
+	await chips.check();
+	await stack.fill("12345");
+	await expect(exact).toHaveCount(0);
+
+	// In big blinds the field is rounded, and the row says the stack.
+	await bigBlinds.check();
+	await expect(stack).toHaveValue("20.58");
+	await expect(exact).toHaveText("Exactly 12,345 chips.");
+	await expect(stack).toHaveAccessibleDescription("Exactly 12,345 chips.");
+	// Typing the same number again is still the same stack.
+	await type(stack, "20.58");
+	await expect(exact).toHaveText("Exactly 12,345 chips.");
+	await chips.check();
+	await expect(stack).toHaveValue("12345");
+
+	// Big blinds that aren't a whole chip are rounded where they are typed.
+	await bigBlinds.check();
+	await type(stack, "20.581");
+	await expect(exact).toHaveText("Exactly 12,349 chips.");
+	await chips.check();
+	await expect(stack).toHaveValue("12349");
+	await bigBlinds.check();
+	await expect(stack).toHaveValue("20.581");
+	// A whole number of chips needs no second line.
+	await type(stack, "20.5");
+	await expect(exact).toHaveCount(0);
+	await chips.check();
+	await expect(stack).toHaveValue("12300");
+
+	// A comma is a thousands separator only where one can stand.
+	await stack.fill("12,300");
+	await expect(stack).not.toHaveAttribute("aria-invalid", "true");
+	await stack.fill("12,30");
+	await expect(stack).toHaveAttribute("aria-invalid", "true");
+	await expect(page.locator('li[data-seat="1"]')).toContainText(
+		"A comma only separates thousands, as in 1,500.",
+	);
+	await stack.fill("12300");
+	await expect(problemCounts(page)).toHaveCount(0);
+
+	// A bet typed in big blinds or percent: the form says what it comes to.
+	await tab(page, "Actions").click();
+	await expect(next(page)).toHaveText("To actUTGPlayer 4");
+	const raise = field(page, "Raise to");
+	const comesTo = composer(page).locator("[data-exact]");
+	await composer(page).getByRole("radio", { name: "BB" }).check();
+	await raise.fill("2.501");
+	await expect(comesTo).toHaveText("· Exactly 1,501");
+	await expect(
+		composer(page).getByRole("button", { name: "Raise to 1,501" }),
+	).toBeVisible();
+	await raise.fill("2.5");
+	await expect(comesTo).toHaveCount(0);
+	// A quick size keeps its amount in any unit, and when typed again.
+	await composer(page)
+		.getByRole("button", { name: "Pot", exact: true })
+		.click();
+	await expect(raise).toHaveValue("3.5");
+	await composer(page).getByRole("radio", { name: "% pot" }).check();
+	await expect(raise).toHaveValue("100");
+	// A third of 1,500 on top of the 600 to call: 1,099.5, so 1,100.
+	await raise.fill("33.3");
+	await expect(composer(page)).toContainText(
+		"The minimum raise is to 1,200. This comes to 1,100.",
+	);
+	await raise.fill("45.5");
+	await expect(comesTo).toHaveText("· Exactly 1,283");
+	await composer(page).getByRole("radio", { name: "Chips" }).check();
+	await expect(raise).toHaveValue("1283");
+	await composer(page).getByRole("button", { name: "Raise to 1,283" }).click();
+	await expect(
+		log(page).getByRole("button", { name: "Player 4 raises to 1,283" }),
+	).toBeVisible();
+});
+
+test("an imported hand keeps its own blinds through an edit, and gets them back after a change that replaces them", async ({
+	page,
+}) => {
+	await page.goto("/");
+	const box = page.getByLabel("Hand history");
+	await expect(box).toHaveAttribute("data-ready", "true");
+	await box.fill(straddleFromButton);
+	await page.getByRole("button", { name: "Replay hand" }).click();
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await page.getByRole("button", { name: "Save & share" }).click();
+	const link = await page
+		.getByRole("dialog")
+		.getByRole("textbox", { name: "Link" })
+		.inputValue();
+	const path = new URL(link).pathname;
+	await openSaved(page, path);
+
+	const setup = page.locator("#editor-panel-setup");
+	await expect(setup).toContainText(
+		"Blinds and antes are kept as they were posted, which is not the usual way",
+	);
+	await expect(problemCounts(page)).toHaveCount(0);
+	// Typing a stack again, and changing one, leaves the hand as it is.
+	const stack = page.locator('li[data-seat="1"] input[aria-label^="Stack of"]');
+	await expect(stack).toHaveValue("5");
+	await type(stack, "5");
+	await expect(problemCounts(page)).toHaveCount(0);
+	await type(stack, "6.50");
+	await expect(problemCounts(page)).toHaveCount(0);
+	await expect(setup).toContainText("Blinds and antes are kept");
+	await tab(page, "Actions").click();
+	await expect(next(page)).toHaveText("Showdown");
+	await expect(composer(page).locator("[data-result] li")).toHaveCount(1);
+
+	// Moving the button posts the blinds the usual way, and the page says so.
+	await tab(page, "Setup").click();
+	await field(page, "Button").selectOption({ label: "Seat 1 · 1f2e3d4c" });
+	const notice = setup.getByRole("status");
+	await expect(notice).toContainText(
+		"Blinds and antes are now posted the usual way, because the button changed.",
+	);
+	await expect(notice).toContainText(
+		"Putting them back also puts the button back.",
+	);
+	await setup
+		.getByRole("button", { name: "Put them back as they were" })
+		.click();
+	await expect(field(page, "Button")).toHaveValue("4");
+	await expect(setup).toContainText("Blinds and antes are kept");
+	await expect(problemCounts(page)).toHaveCount(0);
+	await expect(stack).toHaveValue("6.50");
+
+	// Saved, it is the hand it was, with the one stack changed.
+	await page.getByRole("button", { name: "Save changes" }).click();
+	await page.waitForURL(new RegExp(`${path}$`));
+	await expect(cell(page, 1, "stack")).toHaveText("$6.50");
+	await openSaved(page, path);
+	await expect(setup).toContainText("Blinds and antes are kept");
+	await expect(field(page, "Straddle")).toHaveValue("0.10");
+	await expect(problemCounts(page)).toHaveCount(0);
+});
+
+test("a note longer than the editor allows is kept whole, and can only get shorter", async ({
+	page,
+	request,
+}) => {
+	// Another program saves a hand with a 5,000-character note.
+	const posts = mtt.actions.findIndex((a) => a.type !== "post");
+	const record = { ...mtt, notes: { [posts]: "n".repeat(5000) } };
+	const response = await request.post("http://127.0.0.1:3210/api/action", {
+		data: { path: "hands:create", args: { record }, format: "json" },
+	});
+	const { value } = (await response.json()) as {
+		value: { publicId: string; editToken: string };
+	};
+	await page.addInitScript(
+		(tokens) =>
+			localStorage.setItem("hand-replayer.editTokens", JSON.stringify(tokens)),
+		{ [value.publicId]: value.editToken },
+	);
+	await page.goto(`/h/${value.publicId}/edit`);
+	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+	await log(page)
+		.getByRole("button", { name: /nnnnnnnn/ })
+		.click();
+	const note = field(page, "Note");
+	const editor = log(page).locator("li", { has: note });
+	await expect(note).toHaveValue("n".repeat(5000));
+	await expect(editor).toContainText("5000 / 280");
+	await expect(editor).toContainText(
+		"This note is longer than the editor's 280 characters. It is kept whole as it is. A change here can only make it shorter.",
+	);
+	// A key that adds does nothing; a backspace takes one character.
+	await note.focus();
+	await note.evaluate((box: HTMLTextAreaElement) =>
+		box.setSelectionRange(box.value.length, box.value.length),
+	);
+	await page.keyboard.press("x");
+	await expect(editor).toContainText("5000 / 280");
+	await page.keyboard.press("Backspace");
+	await expect(editor).toContainText("4999 / 280");
+	await expect(note).toHaveValue("n".repeat(4999));
+});
+
+test("an open editor keeps its work when the hand is saved again or deleted somewhere else", async ({
+	page,
+	context,
+}) => {
+	await openEditor(page);
+	await tab(page, "Actions").click();
+	for (const _ of [4, 5, 6, 1, 2]) await act(page, "Fold");
+	const path = await saveNewHand(page);
+	await openSaved(page, path);
+	await field(page, "Name of seat 2").fill("Somebody");
+
+	// Another tab saves the hand again.
+	const second = await context.newPage();
+	await openSaved(second, path);
+	await field(second, "Name of seat 3").fill("Other");
+	await second.getByRole("button", { name: "Save changes" }).click();
+	await second.waitForURL(new RegExp(`${path}$`));
+	const notice = page.getByRole("alert");
+	await expect(notice).toContainText(
+		"This hand was saved again somewhere else while you were editing it. Your work is still here.",
+	);
+	await expect(field(page, "Name of seat 2")).toHaveValue("Somebody");
+
+	// Then deletes it: the editor stays, with the work in it.
+	await second.getByRole("button", { name: "Delete" }).click();
+	await second
+		.getByRole("dialog", { name: "Delete this hand?" })
+		.getByRole("button", { name: "Delete hand" })
+		.click();
+	await expect(
+		second.getByRole("heading", { name: "Hand not found" }),
+	).toBeVisible();
+	await expect(notice).toContainText(
+		"This hand was deleted while you were editing it. Your work is still here.",
+	);
+	await expect(field(page, "Name of seat 2")).toHaveValue("Somebody");
+	await expect(tab(page, "Setup")).toBeVisible();
+
+	// The work is saved as a new hand, under a new link.
+	await notice.getByRole("button", { name: "Save as a new hand" }).click();
+	await page.waitForURL(
+		(url) =>
+			/^\/h\/[0-9A-Za-z]{16}$/.test(url.pathname) && url.pathname !== path,
+	);
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.getByRole("textbox", { name: "Link" })).toHaveValue(
+		page.url(),
+	);
+	await openSaved(page, new URL(page.url()).pathname);
+	await expect(field(page, "Name of seat 2")).toHaveValue("Somebody");
+});
+
+test.describe("at 360px", () => {
+	test.use({ viewport: { width: 360, height: 740 } });
+
+	test("the editor fits, with the preview on its own tab", async ({ page }) => {
+		await openEditor(page);
+		await setUpTournament(page);
+		expect(await tooWide(page)).toEqual([]);
+
+		// The picker: seven cards to a row, each wide enough for a finger.
+		await page.getByRole("button", { name: /^Cards of Player 2/ }).click();
+		const cardBox = await page
+			.getByRole("dialog")
+			.locator('[data-card="Ts"]')
+			.boundingBox();
+		expect(cardBox?.width).toBeGreaterThanOrEqual(40);
+		expect(cardBox?.height).toBeGreaterThanOrEqual(44);
+		expect(await tooWide(page)).toEqual([]);
+		await page
+			.getByRole("dialog")
+			.getByRole("button", { name: "Cancel" })
+			.click();
+
+		await playTournamentHand(page);
+		await shows(page, 3, ["Qs", "Qh"]);
+		expect(await tooWide(page)).toEqual([]);
+
+		// Below 1024px the table is a tab of its own.
+		await expect(table(page)).toBeHidden();
+		await tab(page, "Preview").click();
+		await expect(table(page)).toBeVisible();
+		await expect(page.getByRole("status")).toContainText("River");
+		expect(await tooWide(page)).toEqual([]);
+		// Every control in the composer is tall enough for a finger.
+		await tab(page, "Actions").click();
+		await composer(page).getByRole("button", { name: /^Undo/ }).click();
+		await composer(page).getByRole("button", { name: /^Undo/ }).click();
+		for (const button of await composer(page).getByRole("button").all()) {
+			const box = await button.boundingBox();
+			expect(box?.height, await button.textContent()).toBeGreaterThanOrEqual(
+				44,
+			);
+		}
+		expect(await tooWide(page)).toEqual([]);
+	});
+});

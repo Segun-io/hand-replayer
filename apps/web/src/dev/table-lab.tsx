@@ -40,6 +40,8 @@ export interface TableLabSearch {
 	cards?: Cards;
 	anon?: boolean;
 	overlay?: boolean;
+	/** A note to draw in place of the record's, as a caller's own note would be. */
+	note?: string;
 	/** Width of the drawing in px, for the fixed shapes. */
 	w?: number;
 }
@@ -180,10 +182,10 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 	const step = stepAt(timeline, t);
 	const frame = timeline.frames[step];
 	const scene = useMemo(() => sceneAt(timeline, t), [timeline, t]);
-	const overlayData = useMemo(
-		() => (overlay ? overlayFor(timeline, step, scene, units) : undefined),
-		[overlay, timeline, step, scene, units],
-	);
+	const overlayData = useMemo(() => {
+		const data = overlay ? overlayFor(timeline, step, scene, units) : undefined;
+		return initial.note === undefined ? data : { ...data, note: initial.note };
+	}, [overlay, timeline, step, scene, units, initial.note]);
 
 	// The font has to be there before the first draw.
 	useEffect(() => {
@@ -192,6 +194,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 				...f.record.seats.map((s) => s.name),
 				...Object.values(f.record.notes ?? {}),
 			])
+			.concat(initial.note ?? "")
 			.join(" ");
 		let current = true;
 		loadTableFonts(text).then(
@@ -201,7 +204,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 		return () => {
 			current = false;
 		};
-	}, []);
+	}, [initial.note]);
 
 	// The live shape is whatever box the stage is given; drag its corner.
 	useEffect(() => {
