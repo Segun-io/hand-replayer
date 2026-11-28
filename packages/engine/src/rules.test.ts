@@ -538,3 +538,123 @@ describe("rules", () => {
 		expect(validate(bad)).toEqual([{ path, reason }]);
 	});
 });
+
+describe("a fold by a player all in on a forced post (#37)", () => {
+	// Seat 4 sits out and its 2 ante takes its whole stack; seat 3 posts the
+	// BB, so the turn runs 4, 5, 1, 2, 3.
+	const base = (actions: Action[]): HandRecord => ({
+		...hand(
+			[100, 100, 100, 2, 100],
+			[
+				post(1, "ante", 2),
+				post(2, "ante", 2),
+				post(3, "ante", 2),
+				post(4, "ante", 2),
+				post(5, "ante", 2),
+				post(2, "sb", 1),
+				post(3, "bb", 2),
+				...actions,
+			],
+		),
+		ante: 2,
+		anteType: "each",
+	});
+	const posts = base([]).actions.length;
+
+	it("is accepted when the turn passes the seat, and moves no turn or chips", () => {
+		const h = base([
+			act(4, "fold"),
+			act(5, "call", 2),
+			act(1, "fold"),
+			act(2, "call", 1),
+			act(3, "check"),
+		]);
+		expect(validate(h)).toEqual([]);
+		const states = replay(h);
+		const [before, after] = [states[posts], states[posts + 1]];
+		expect(after.toAct).toBe(before.toAct);
+		expect(after.pending).toEqual(before.pending);
+		expect(after.pots.map((p) => p.amount)).toEqual(
+			before.pots.map((p) => p.amount),
+		);
+		expect(after.players[3].folded).toBe(true);
+		// Seat 4's 2 is still in the pot, and its stake still closes a pot.
+		expect(states.at(-1)?.pots).toEqual([
+			{ amount: 10, eligible: [2, 3, 5] },
+			{ amount: 6, eligible: [2, 3, 5] },
+		]);
+	});
+
+	it.each([
+		[
+			"after the turn has passed the seat",
+			base([act(5, "call", 2), act(4, "fold")]),
+			1,
+		],
+		["twice", base([act(4, "fold"), act(4, "fold")]), 1],
+		[
+			"on the flop",
+			{
+				...base([
+					act(5, "call", 2),
+					act(1, "fold"),
+					act(2, "call", 1),
+					act(3, "check"),
+					{ seat: 4, street: "flop", type: "fold" },
+				]),
+				board: { flop: ["2c", "3d", "4h"] },
+			} as HandRecord,
+			4,
+		],
+	])("is refused %s", (_, h, at) => {
+		expect(validate(h)).toEqual([
+			{ path: `actions.${posts + at}`, reason: "Acting out of turn" },
+		]);
+	});
+
+	it("is refused among the forced posts", () => {
+		const h = base([]);
+		const actions = [...h.actions];
+		actions.splice(4, 0, act(4, "fold"));
+		expect(validate({ ...h, actions })).toEqual([
+			{ path: "actions.4", reason: "Missing forced posts" },
+		]);
+	});
+
+	it("is refused from a player who went all in by a call", () => {
+		const h = hand(
+			[100, 100, 100],
+			[
+				post(2, "sb", 1),
+				post(3, "bb", 2),
+				act(1, "raise", 100),
+				act(2, "call", 99),
+				act(3, "fold"),
+				act(2, "fold"),
+			],
+		);
+		expect(validate(h)).toEqual([
+			{ path: "actions.5", reason: "Acting out of turn" },
+		]);
+	});
+
+	it("is refused once the hand is over", () => {
+		// Seat 3's 3 is all it had for the 4 BB; the others fold to it.
+		const h: HandRecord = {
+			...hand(
+				[100, 100, 3],
+				[
+					post(2, "sb", 1),
+					post(3, "bb", 3),
+					act(1, "fold"),
+					act(2, "fold"),
+					act(3, "fold"),
+				],
+			),
+			bb: 4,
+		};
+		expect(validate(h)).toEqual([
+			{ path: "actions.4", reason: "Acting out of turn" },
+		]);
+	});
+});
