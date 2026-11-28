@@ -330,6 +330,35 @@ Seat 8: 99cc00dd (button) folded before Flop
 "
 `;
 
+exports[`exportGGPoker > snapshots the export of real_2020_mtt_total_pot_no_parts.txt 1`] = `
+"Poker Hand #TM247771977: Tournament #5259595, Daily Special $250 Hold'em No Limit - Level2(60/120) - 2020/06/02 19:17:33
+Table '6' 8-max Seat #1 is the button
+Seat 1: Hero (10,000 in chips)
+Seat 2: a9055bd5 (23,639 in chips)
+Hero: posts the ante 18
+a9055bd5: posts the ante 18
+Hero: posts small blind 60
+a9055bd5: posts big blind 120
+*** HOLE CARDS ***
+Dealt to Hero [Qh Jh]
+Dealt to a9055bd5 
+Hero: raises 156 to 276
+a9055bd5: calls 156
+*** FLOP *** [4h Ts Qs]
+a9055bd5: checks
+Hero: bets 294
+a9055bd5: folds
+Uncalled bet (294) returned to Hero
+*** SHOWDOWN ***
+Hero collected 588 from pot
+*** SUMMARY ***
+Total pot 588
+Board [4h Ts Qs]
+Seat 1: Hero (small blind) won (588)
+Seat 2: a9055bd5 (big blind) folded on the Flop
+"
+`;
+
 exports[`exportGGPoker > snapshots the export of run_it_twice.txt 1`] = `
 "Poker Hand #HD9990000101: Hold'em No Limit ($0.05/$0.1) - 2026/11/20 18:02:11
 Table 'NLHReplayer1' 6-max Seat #1 is the button
@@ -478,7 +507,7 @@ Seat 6: 6e7f8a9b (button) folded before Flop (didn't bet)
 `;
 
 exports[`records built in code > export with a synthetic id and table name, and round-trip 1`] = `
-"Poker Hand #HD9719485421: Hold'em No Limit ($0.25/$0.5) - 2026/11/28 12:00:00
+"Poker Hand #HD9282388826: Hold'em No Limit ($0.25/$0.5) - 2026/11/28 12:00:00
 Table 'Replayer' 6-max Seat #1 is the button
 Seat 1: Ana ($50 in chips)
 Seat 3: Hero ($73.4 in chips)

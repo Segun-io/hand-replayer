@@ -212,8 +212,8 @@ describe("a hand that is not finished", () => {
 const checkedDown = (
 	parts: Pick<HandRecord, "seats"> & Partial<HandRecord>,
 ): HandRecord => ({
-	version: 1,
-	schemaVersion: 1,
+	version: 2,
+	schemaVersion: 2,
 	game: "NLHE",
 	tableSize: 2,
 	sb: 100,

@@ -18,8 +18,8 @@ const act = (
 		? { seat, type, street }
 		: { seat, type, amount, street };
 const base = {
-	version: 1,
-	schemaVersion: 1,
+	version: 2,
+	schemaVersion: 2,
 	game: "NLHE",
 	ante: 0,
 	anteType: "none",

@@ -1,5 +1,11 @@
 import { evaluate } from "../evaluator";
-import type { Action, Card, HandRecord } from "../hand";
+import {
+	type Action,
+	type Card,
+	fingerprint,
+	type HandRecord,
+	syntheticDigits,
+} from "../hand";
 import { awardPots, replay, validate } from "../rules";
 import {
 	describeHand,
@@ -7,6 +13,7 @@ import {
 	formatAmount,
 	formatStake,
 	formatTime,
+	namesBuyIn,
 	parseTime,
 	symbolFor,
 	toRoman,
@@ -23,24 +30,6 @@ export interface ExportOptions {
 const MARKERS = { flop: "FLOP", turn: "TURN", river: "RIVER" } as const;
 const STREET_NAMES = { flop: "Flop", turn: "Turn", river: "River" } as const;
 
-/** FNV-1a, for synthetic ids that stay the same for the same hand. */
-function hash(text: string, seed: number): number {
-	let h = seed >>> 0;
-	for (let i = 0; i < text.length; i++) {
-		h ^= text.charCodeAt(i);
-		h = Math.imul(h, 16777619) >>> 0;
-	}
-	return h;
-}
-
-function syntheticId(record: HandRecord, digits: number, salt: string) {
-	const { source: _source, notes: _notes, ...hand } = record;
-	const text = salt + JSON.stringify(hand);
-	const a = hash(text, 2166136261) % 100000;
-	const b = hash(text, 3735928559) % 1000000;
-	return `9${String(a * 1000000 + b).padStart(11, "0")}`.slice(0, digits);
-}
-
 function clockwise(seats: number[], after: number): number[] {
 	const sorted = [...seats].sort((a, b) => a - b);
 	return [
@@ -53,10 +42,14 @@ function clockwise(seats: number[], after: number): number[] {
  * Writes a hand in PokerStars' hand-history layout, which trackers and GTO
  * Wizard import. Cash lines that PokerStars ends with a space keep it.
  *
- * A record parsed from PokerStars keeps its hand id, table name and header time;
- * any other record gets a numeric 12-digit hand id derived from its content
- * and a made-up table name. Throws for a record that fails `validate`, has not
- * finished, or uses something PokerStars can't write (straddles, run it twice).
+ * A record parsed from PokerStars keeps its hand id while it is unedited (its
+ * `source.fingerprint` still matches) and its header time while that still
+ * reads as `playedAt`. Any other record, an edited one included, gets a
+ * numeric 12-digit hand id derived from its content. The table name is the
+ * record's, or a made-up one when it comes from another site's cash table;
+ * another site's tournament table is written in PokerStars' form. Throws for
+ * a record that fails `validate`, has not finished, or uses something
+ * PokerStars can't write (straddles, run it twice).
  */
 export function exportPokerStars(
 	record: HandRecord,
@@ -104,41 +97,48 @@ export function exportPokerStars(
 	const seatInfo = new Map(record.seats.map((s) => [s.seat, s]));
 	const name = (seat: number) => seatInfo.get(seat)?.name as string;
 
-	// Header facts the hand record doesn't model come from the original text.
-	const fromStars = record.source?.site === "PokerStars";
-	const raw = fromStars ? (record.source?.rawText ?? "").split(/\r?\n/) : [];
+	const source = record.source;
+	const fromStars = source?.site === "PokerStars";
 	const playedAt =
-		record.source?.playedAt ?? options.playedAt ?? new Date().toISOString();
+		source?.playedAt ?? options.playedAt ?? new Date().toISOString();
 	if (Number.isNaN(Date.parse(playedAt)))
 		throw new Error(`Invalid playedAt "${playedAt}"`);
-	const rawTime = / - (\d{4}\/.+?)\s*$/.exec(raw[0] ?? "")?.[1];
+	const headerTime = fromStars ? source?.headerTime : undefined;
 	const time =
-		rawTime && parseTime(rawTime) === new Date(playedAt).toISOString()
-			? rawTime
+		headerTime && parseTime(headerTime) === new Date(playedAt).toISOString()
+			? headerTime
 			: formatTime(playedAt);
+	// An imported hand keeps its id only while it is unedited: a tracker or GTO
+	// Wizard may take a repeated id for the same hand.
 	const handId =
-		fromStars && /^\d+$/.test(record.source?.originalHandId ?? "")
-			? (record.source?.originalHandId as string)
-			: syntheticId(record, 12, "hand");
+		fromStars &&
+		/^\d+$/.test(source?.originalHandId ?? "") &&
+		source?.fingerprint === fingerprint(record)
+			? (source?.originalHandId as string)
+			: syntheticDigits(record, 12, "hand");
 	const t = record.tournament;
 	const tournamentId =
-		t && /^\d+$/.test(t.id) ? t.id : syntheticId(record, 10, "tournament");
-	const table =
-		/^Table '(.+)' \d+-max /.exec(raw[1] ?? "")?.[1] ??
-		(t ? `${tournamentId} 1` : "Replayer");
+		t && /^\d+$/.test(t.id) ? t.id : syntheticDigits(record, 10, "tournament");
+	// A table name from another site is written in PokerStars' form, which
+	// for a tournament is "<tournament id> <table number>": GGPoker's number
+	// alone goes after the id. A cash name from another site, or one that
+	// can't be put in that form, is made up as for a hand with no name.
+	const named = source && !fromStars && !t ? undefined : record.tableName;
+	const table = !t
+		? (named ?? "Replayer")
+		: named !== undefined && (fromStars || /^\d+ \d+$/.test(named))
+			? named
+			: `${tournamentId} ${named !== undefined && /^\d+$/.test(named) ? named : "1"}`;
 
 	const out: string[] = [];
 	if (t) {
 		// Any buy-in text the header can carry is written as it is, with or
 		// without a currency code (2009 headers have none).
-		const buyIn =
-			/^(?:[$€£]?\d+(?:\.\d{2})?(?:\+[$€£]?\d+(?:\.\d{2})?)*(?: [A-Z]{3})?|Freeroll)$/.test(
-				t.name,
-			)
-				? t.name
-				: t.buyIn > 0
-					? `${formatStake(t.buyIn, "USD")} USD`
-					: "Freeroll";
+		const buyIn = namesBuyIn(t.name)
+			? t.name
+			: t.buyIn > 0
+				? `${formatStake(t.buyIn, "USD")} USD`
+				: "Freeroll";
 		out.push(
 			`PokerStars Hand #${handId}: Tournament #${tournamentId}, ${buyIn} Hold'em No Limit - Level ${toRoman(Math.max(1, t.level))} (${record.sb}/${record.bb}) - ${time}`,
 		);
