@@ -5,10 +5,17 @@
 Agents working in this repo read these settings. Keep them current.
 
 - **Base branch:** `main`
-- **Verify:** `none yet`
+- **Verify:** `pnpm verify`
 - **Mode:** `finish`
 - **Reviewer:** `agent`
 
 Verify is the command that must pass before a PR is ready. Mode `ready` means agents stop with a PR ready for a person to merge; `finish` means agents merge a PR themselves once checks and review pass. Reviewer is the name of the review bot installed on this repo, or `agent` when agents review the PRs.
 
 Work is tracked in GitHub issues. Every open issue has one `type:` label and one `status:` label, and `gh label list` describes each. An issue can be started when it is `status:ready`, has no open "blocked by" issues, and does not carry `needs-human`.
+
+## Local development
+
+- Run the web app with `VITE_CONVEX_URL=http://127.0.0.1:3210 pnpm --filter web dev`, with the local Convex backend running. Without `VITE_CONVEX_URL` the app has no backend and pages that load data stay on their loading state.
+- Start a local Convex backend with `sh scripts/start-local-convex.sh`. It runs on this machine at `http://127.0.0.1:3210` and needs no Convex account. Playwright starts it the same way, so don't create Convex cloud projects for development or tests.
+- The pure TypeScript poker engine lives in `packages/engine`; it has no runtime dependencies.
+- Run the full check suite with `pnpm verify`.

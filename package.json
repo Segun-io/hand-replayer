@@ -1,0 +1,22 @@
+{
+	"name": "hand-replayer",
+	"private": true,
+	"type": "module",
+	"engines": {
+		"node": ">=22"
+	},
+	"packageManager": "pnpm@10.26.2",
+	"scripts": {
+		"dev": "turbo dev",
+		"build": "turbo build",
+		"check-types": "turbo check-types",
+		"test": "turbo test",
+		"verify": "biome check . && pnpm check-types && pnpm test && pnpm build && pnpm --filter web test:e2e"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.4.16",
+		"@playwright/test": "^1.58.2",
+		"turbo": "^2.9.16",
+		"typescript": "^6.0.3"
+	}
+}

@@ -1,0 +1,10 @@
+{
+	"extends": "../../tsconfig.json",
+	"compilerOptions": {
+		"jsx": "react-jsx",
+		"paths": {
+			"@hand-replayer/ui/*": ["./src/*"]
+		}
+	},
+	"include": ["src/**/*.tsx", "src/**/*.ts"]
+}
