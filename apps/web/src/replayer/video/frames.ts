@@ -2,14 +2,17 @@ import { formatAmount, formatRatio, stats } from "@hand-replayer/engine";
 import {
 	FONT_FAMILY,
 	type Overlay,
+	playLength,
 	render,
 	sceneAt,
 	stepAt,
 	type ThemeName,
 	type Timeline,
 	themes,
+	timelineTimeAt,
 	type Units,
 } from "@hand-replayer/table";
+import { KNOWN_HANDS_ONLY, leavesOutHands } from "../equity";
 import type { Names } from "../hand-text";
 
 /** The shapes a video is made in, each 1080 pixels on its short side. */
@@ -47,8 +50,17 @@ export interface VideoPlan {
 	duration: number;
 	/** Equity by seat at each step, where it is known. */
 	equity: readonly (Record<number, number> | undefined)[];
-	/** The line drawn under the table, or null. */
-	caption: string | null;
+	/**
+	 * The rows of the band under the table, kept for the whole video so the
+	 * table never moves; each says its line only at the steps it holds for.
+	 */
+	captions: readonly Caption[];
+}
+
+export interface Caption {
+	text: string;
+	/** Whether the line is shown at each step. */
+	at: readonly boolean[];
 }
 
 /**
@@ -57,6 +69,16 @@ export interface VideoPlan {
  */
 export const RUN_TWICE_CAPTION = "RUN TWICE · ONLY THE FIRST BOARD IS SHOWN";
 
+/**
+ * The page's line under the players, at the steps where it shows it: the
+ * percentages on the plates add up to 100 among the hands that are known,
+ * while players whose cards aren't known are still in.
+ */
+export const KNOWN_HANDS_CAPTION = KNOWN_HANDS_ONLY.replace(
+	/\.$/,
+	"",
+).toUpperCase();
+
 export function videoPlan(
 	timeline: Timeline,
 	options: VideoOptions,
@@ -64,7 +86,16 @@ export function videoPlan(
 	equity: VideoPlan["equity"] = [],
 ): VideoPlan {
 	const { width, height } = RATIOS[options.ratio];
-	const duration = timeline.duration / options.speed;
+	const duration = playLength(timeline, options.speed);
+	const steps = timeline.frames.map((f) => f.step);
+	const captions: Caption[] = [];
+	if (timeline.record.secondBoard)
+		captions.push({ text: RUN_TWICE_CAPTION, at: steps.map(() => true) });
+	const knownOnly = steps.map(
+		(step) => options.stats && !!equity[step] && leavesOutHands(timeline, step),
+	);
+	if (knownOnly.some(Boolean))
+		captions.push({ text: KNOWN_HANDS_CAPTION, at: knownOnly });
 	return {
 		timeline,
 		options,
@@ -74,13 +105,22 @@ export function videoPlan(
 		duration,
 		frameCount: Math.max(1, Math.ceil((duration * FPS) / 1000)),
 		equity,
-		caption: timeline.record.secondBoard ? RUN_TWICE_CAPTION : null,
+		captions,
 	};
 }
 
-/** The time on the timeline that frame `i` shows, in ms at normal speed. */
+/**
+ * The time on the timeline that frame `i` shows, in ms at normal speed: the
+ * moment the replay reaches `i / FPS` seconds after Play at the video's
+ * speed, as the page's clock does (`timelineTimeAt`), so a note is held as
+ * long on the page as in the video.
+ */
 export const frameTime = (plan: VideoPlan, i: number) =>
-	Math.min((i * 1000 * plan.options.speed) / FPS, plan.timeline.duration);
+	timelineTimeAt(
+		plan.timeline,
+		Math.min((i * 1000) / FPS, plan.duration),
+		plan.options.speed,
+	);
 
 /** The stats the page's panel shows for a step, for the strip above the table. */
 export function statsAt(
@@ -109,9 +149,9 @@ export function statsAt(
 	];
 }
 
-/** The caption band's height, in pixels of the video. */
-const captionHeight = (plan: VideoPlan) =>
-	plan.caption ? Math.round(Math.min(plan.width, plan.height) * 0.06) : 0;
+/** The height of one row of the caption band, in pixels of the video. */
+const captionRow = (plan: VideoPlan) =>
+	Math.round(Math.min(plan.width, plan.height) * 0.06);
 
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -121,11 +161,16 @@ type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
  * on its arguments.
  */
 export function drawFrame(ctx: Ctx2D, plan: VideoPlan, i: number) {
+	drawAt(ctx, plan, frameTime(plan, i));
+}
+
+/** Draws the video's picture of time `t` on the timeline (ms at normal speed). */
+export function drawAt(ctx: Ctx2D, plan: VideoPlan, t: number) {
 	const { timeline, options, names, width, height } = plan;
-	const t = frameTime(plan, i);
 	const step = stepAt(timeline, t);
 	const scene = sceneAt(timeline, t);
-	const band = captionHeight(plan);
+	const row = captionRow(plan);
+	const band = plan.captions.length * row;
 	const overlay: Overlay = {
 		note: options.notes ? undefined : null,
 		...(options.stats && {
@@ -151,14 +196,22 @@ export function drawFrame(ctx: Ctx2D, plan: VideoPlan, i: number) {
 	);
 	if (!band) return;
 	const theme = themes[options.theme];
+	const size = Math.round(row * 0.42);
 	ctx.fillStyle = theme.tag;
 	ctx.fillRect(0, height - band, width, band);
-	ctx.fillStyle = theme.text;
-	ctx.font = `600 ${Math.round(band * 0.42)}px "${FONT_FAMILY}"`;
-	ctx.letterSpacing = `${Math.round(band * 0.42 * 0.06)}px`;
+	ctx.font = `600 ${size}px "${FONT_FAMILY}"`;
+	ctx.letterSpacing = `${Math.round(size * 0.06)}px`;
 	ctx.textAlign = "center";
 	ctx.textBaseline = "middle";
-	ctx.fillText(plan.caption ?? "", width / 2, height - band / 2, width * 0.94);
+	ctx.fillStyle = theme.text;
+	for (const [k, caption] of plan.captions.entries())
+		if (caption.at[step])
+			ctx.fillText(
+				caption.text,
+				width / 2,
+				height - band + (k + 0.5) * row,
+				width * 0.94,
+			);
 	ctx.letterSpacing = "0px";
 }
 

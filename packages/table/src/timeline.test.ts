@@ -1,7 +1,18 @@
 import { type HandRecord, replay, validate } from "@hand-replayer/engine";
 import { describe, expect, it } from "vitest";
 import { fixtures, headsUpCash, nineHanded, sidePotShowdown } from "./fixtures";
-import { buildTimeline, type Scene, sceneAt, stepAt } from "./timeline";
+import {
+	advance,
+	buildTimeline,
+	holdLength,
+	playLength,
+	readingTime,
+	realTimeAt,
+	type Scene,
+	sceneAt,
+	stepAt,
+	timelineTimeAt,
+} from "./timeline";
 
 const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
 const chipsInPlay = (record: HandRecord) =>
@@ -434,14 +445,19 @@ describe("sceneAt", () => {
 		expect(stepAt(timeline, timeline.duration + 1000)).toBe(
 			timeline.frames.length - 1,
 		);
-		// At its start a frame still shows the step before it.
-		expect({ ...sceneAt(timeline, frame.start), step: 4, progress: 1 }).toEqual(
-			{
-				...sceneAt(timeline, timeline.frames[4].settled),
-				kind: frame.kind,
-				street: frame.street,
-			},
-		);
+		// At its start a frame still shows the step before it, at the end of
+		// that step's hold (so a note is on its last page).
+		expect(sceneAt(timeline, frame.start).noteRead).toBe(1);
+		expect({
+			...sceneAt(timeline, frame.start),
+			step: 4,
+			progress: 1,
+			noteRead: 0,
+		}).toEqual({
+			...sceneAt(timeline, timeline.frames[4].settled),
+			kind: frame.kind,
+			street: frame.street,
+		});
 	});
 
 	it("moves chips without ever creating or losing one", () => {
@@ -575,5 +591,96 @@ describe("sceneAt", () => {
 		const again = [...times].reverse().map((t) => sceneAt(timeline, t));
 		expect(again.reverse()).toEqual(first);
 		expect(sceneAt(buildTimeline(nineHanded), 2500)).toEqual(first[1]);
+	});
+});
+
+describe("reading time", () => {
+	it("is 1 s and 50 ms a character, from 2 s up to 15 s, in tenths", () => {
+		expect(readingTime(null)).toBe(0);
+		expect(readingTime("Fold.")).toBe(2000);
+		// 32 characters: 1000 + 32 × 50 = 2600 ms.
+		expect(readingTime("Shove or fold at ten big blinds.")).toBe(2600);
+		expect(readingTime("x".repeat(101))).toBe(6100);
+		expect(readingTime("x".repeat(280))).toBe(15000);
+		expect(readingTime("x".repeat(5000))).toBe(15000);
+	});
+
+	const timeline = buildTimeline(sidePotShowdown);
+	const noted = timeline.frames.filter((f) => f.note);
+
+	it("is on every step with a note, and only there", () => {
+		expect(noted.length).toBeGreaterThan(0);
+		for (const f of timeline.frames)
+			expect(f.read).toBe(f.note ? readingTime(f.note) : 0);
+	});
+
+	it("holds a step with a note until it is read, at every speed", () => {
+		for (const speed of [0.5, 1, 2, 4])
+			for (const f of timeline.frames) {
+				const hold = holdLength(f, speed);
+				expect(hold).toBeGreaterThanOrEqual(f.read);
+				expect(hold).toBeGreaterThanOrEqual((f.end - f.settled) / speed);
+			}
+	});
+
+	it("leaves a hand without notes at the timeline's length over the speed", () => {
+		const plain = buildTimeline(headsUpCash);
+		for (const speed of [0.5, 1, 2, 4])
+			expect(playLength(plain, speed)).toBeCloseTo(plain.duration / speed, 6);
+		expect(timelineTimeAt(plain, 1000, 2)).toBeCloseTo(2000, 6);
+	});
+
+	it("plays a hand with notes for its moves at speed and each note's reading time", () => {
+		for (const speed of [0.5, 1, 2, 4]) {
+			const expected = timeline.frames.reduce(
+				(ms, f) =>
+					ms +
+					(f.settled - f.start) / speed +
+					Math.max((f.end - f.settled) / speed, f.read),
+				0,
+			);
+			expect(playLength(timeline, speed)).toBeCloseTo(expected, 6);
+		}
+	});
+
+	it("maps real time to the timeline and back", () => {
+		for (const speed of [0.5, 1, 4]) {
+			const length = playLength(timeline, speed);
+			let before = -1;
+			for (let real = 0; real <= length; real += 97) {
+				const t = timelineTimeAt(timeline, real, speed);
+				expect(t).toBeGreaterThan(before);
+				before = t;
+				expect(realTimeAt(timeline, t, speed)).toBeCloseTo(real, 6);
+			}
+			expect(timelineTimeAt(timeline, length + 500, speed)).toBe(
+				timeline.duration,
+			);
+			for (const f of timeline.frames) {
+				expect(
+					timelineTimeAt(
+						timeline,
+						realTimeAt(timeline, f.settled, speed),
+						speed,
+					),
+				).toBeCloseTo(f.settled, 6);
+			}
+		}
+		expect(advance(timeline, 0, 0, 1)).toBe(0);
+	});
+
+	it("spends a note's reading time on the step standing still", () => {
+		const f = noted[0];
+		const speed = 4;
+		const settledAt = realTimeAt(timeline, f.settled, speed);
+		const endAt = realTimeAt(timeline, f.end, speed);
+		expect(endAt - settledAt).toBeCloseTo(f.read, 6);
+		const mid = sceneAt(
+			timeline,
+			timelineTimeAt(timeline, settledAt + f.read / 2, speed),
+		);
+		expect(mid).toMatchObject({ step: f.step, progress: 1, note: f.note });
+		expect(mid.noteRead).toBeCloseTo(0.5, 6);
+		expect(sceneAt(timeline, f.settled).noteRead).toBe(0);
 	});
 });

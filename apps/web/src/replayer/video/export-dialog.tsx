@@ -1,5 +1,6 @@
 import {
 	loadTableFonts,
+	playLength,
 	type ThemeName,
 	type Timeline,
 	type Units,
@@ -14,7 +15,15 @@ import {
 	DialogTitle,
 } from "@hand-replayer/ui/components/dialog";
 import { Switch } from "@hand-replayer/ui/components/switch";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { leavesOutHands } from "../equity";
 import { namesOf } from "../hand-text";
 import { field, label } from "../ui";
 import { SPEEDS, type Speed } from "../use-playback";
@@ -28,6 +37,7 @@ import {
 import { equityByStep } from "./equity-all";
 import {
 	FPS,
+	KNOWN_HANDS_CAPTION,
 	RATIOS,
 	type Ratio,
 	RUN_TWICE_CAPTION,
@@ -45,6 +55,8 @@ type Phase =
 			name: string;
 			size: number;
 			duration: number;
+			/** False when equity was asked for and some of it couldn't be worked out. */
+			equityComplete: boolean;
 	  }
 	| { kind: "failed"; message: string };
 
@@ -95,18 +107,31 @@ function ExportDialog(props: {
 	const [anonymize, setAnonymize] = useState(props.anonymize);
 	const [notes, setNotes] = useState(true);
 	const [stats, setStats] = useState(true);
+	const [theme, setTheme] = useState<ThemeName>(props.theme);
 	const [phase, setPhase] = useState<Phase>({ kind: "setup" });
 	const [mode, setMode] = useState<ExportMode | null>(null);
 	const job = useRef<AbortController | null>(null);
 	const speedId = useId();
+	const themeId = useId();
+	// Focus follows the work: Cancel while it runs, Download when it is done.
+	const cancelRef = useRef<HTMLButtonElement>(null);
+	const downloadRef = useRef<HTMLAnchorElement>(null);
 
 	const { width, height } = RATIOS[ratio];
-	const duration = timeline.duration / speed;
+	const duration = playLength(timeline, speed);
+	// Steps where the video says that equity counts only the known hands.
+	const knownOnly = useMemo(
+		() => timeline.frames.some((f) => leavesOutHands(timeline, f.step)),
+		[timeline],
+	);
 
 	useEffect(() => {
 		let current = true;
 		setMode(null);
-		exportMode(browserEnv(), width, height).then((m) => current && setMode(m));
+		exportMode(browserEnv(), width, height).then(
+			(m) => current && setMode(m),
+			() => current && setMode({ kind: "none" }),
+		);
 		return () => {
 			current = false;
 		};
@@ -117,8 +142,18 @@ function ExportDialog(props: {
 	useEffect(() => () => job.current?.abort(), []);
 	useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url]);
 
+	const working = phase.kind === "equity" || phase.kind === "frames";
+	useEffect(() => {
+		if (working) cancelRef.current?.focus();
+	}, [working]);
+	useEffect(() => {
+		if (url) downloadRef.current?.focus();
+	}, [url]);
+
 	const start = async () => {
-		if (!mode || mode.kind === "none") return;
+		if (!mode || (mode.kind !== "fast" && mode.kind !== "realtime")) return;
+		// One export at a time: a second press while the fonts load is ignored.
+		if (job.current) return;
 		const controller = new AbortController();
 		job.current = controller;
 		const { signal } = controller;
@@ -132,9 +167,15 @@ function ExportDialog(props: {
 				...Object.values(names.short),
 				...(notes ? timeline.frames.map((f) => f.note ?? "") : []),
 				RUN_TWICE_CAPTION,
+				KNOWN_HANDS_CAPTION,
+				"…",
 			].join(" ");
 			await loadTableFonts(text);
-			let equity: Awaited<ReturnType<typeof equityByStep>> = [];
+			if (signal.aborted) return;
+			let equity: Awaited<ReturnType<typeof equityByStep>> = {
+				bySeat: [],
+				complete: true,
+			};
 			if (stats) {
 				show({ kind: "equity", done: 0, total: 1 });
 				equity = await equityByStep(timeline, signal, (done, total) =>
@@ -145,11 +186,11 @@ function ExportDialog(props: {
 				ratio,
 				speed,
 				units,
-				theme: props.theme,
+				theme,
 				notes: notes && hasNotes,
 				stats,
 			};
-			const plan = videoPlan(timeline, options, names, equity);
+			const plan = videoPlan(timeline, options, names, equity.bySeat);
 			show({ kind: "frames", done: 0, total: plan.frameCount });
 			// Brought up to date once a frame of the page, not once a frame of video.
 			let shown = 0;
@@ -169,6 +210,7 @@ function ExportDialog(props: {
 				name: videoFileName(timeline, ratio, anonymize, mode.extension),
 				size: blob.size,
 				duration: plan.duration,
+				equityComplete: equity.complete,
 			});
 		} catch (error) {
 			if (signal.aborted) return;
@@ -186,8 +228,6 @@ function ExportDialog(props: {
 		job.current = null;
 		setPhase({ kind: "setup", said: "Export cancelled. No file was made." });
 	};
-
-	const working = phase.kind === "equity" || phase.kind === "frames";
 
 	return (
 		<Dialog
@@ -241,6 +281,20 @@ function ExportDialog(props: {
 									))}
 								</select>
 							</div>
+							<div className="flex flex-col gap-1">
+								<label htmlFor={themeId} className={label}>
+									Theme
+								</label>
+								<select
+									id={themeId}
+									className={`${field} h-11 w-[92px] px-2 text-sm font-semibold`}
+									value={theme}
+									onChange={(e) => setTheme(e.target.value as ThemeName)}
+								>
+									<option value="dark">Dark</option>
+									<option value="light">Light</option>
+								</select>
+							</div>
 							<div className="grid grid-cols-2 gap-x-6">
 								<Toggle
 									label="BB"
@@ -278,6 +332,15 @@ function ExportDialog(props: {
 							</Bar>
 						)}
 
+						{stats && knownOnly && (
+							<Bar>
+								<span className="font-bold">Equity counts known hands.</span>{" "}
+								While players whose cards aren't known are still in, the video
+								says along its bottom edge that equity counts only the hands
+								that are known, as the page does.
+							</Bar>
+						)}
+
 						<ModeLine mode={mode} duration={duration} />
 
 						{phase.kind === "failed" && (
@@ -298,7 +361,9 @@ function ExportDialog(props: {
 						<DialogFooter>
 							<Button
 								size="touch"
-								disabled={!mode || mode.kind === "none"}
+								disabled={
+									!mode || (mode.kind !== "fast" && mode.kind !== "realtime")
+								}
 								onClick={start}
 							>
 								{mode?.kind === "realtime" && mode.extension === "webm"
@@ -330,7 +395,12 @@ function ExportDialog(props: {
 						</div>
 						<ModeLine mode={mode} duration={duration} />
 						<DialogFooter>
-							<Button variant="ghost" size="touch" onClick={cancel}>
+							<Button
+								ref={cancelRef}
+								variant="ghost"
+								size="touch"
+								onClick={cancel}
+							>
 								Cancel
 							</Button>
 						</DialogFooter>
@@ -339,13 +409,21 @@ function ExportDialog(props: {
 
 				{phase.kind === "done" && (
 					<>
-						<p className="break-all">
+						<p role="status" className="break-all">
+							<span className="sr-only">The video is ready: </span>
 							<span className="font-bold">{phase.name}</span>
 							<span className="text-muted-foreground">
 								{" "}
 								· {clock(phase.duration)} · {megabytes(phase.size)}
 							</span>
 						</p>
+						{!phase.equityComplete && (
+							<Bar>
+								<span className="font-bold">Some equity is missing.</span> It
+								couldn't be worked out for every step, so the video shows no
+								equity at those steps.
+							</Bar>
+						)}
 						<DialogFooter>
 							<Button
 								variant="ghost"
@@ -355,6 +433,7 @@ function ExportDialog(props: {
 								Make another
 							</Button>
 							<a
+								ref={downloadRef}
 								href={phase.url}
 								download={phase.name}
 								className="inline-flex h-11 items-center justify-center bg-primary px-4 text-sm font-semibold text-primary-foreground outline-none hover:bg-primary/85 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px"
@@ -392,9 +471,17 @@ function ModeLine({
 				can't encode H.264 quickly, so the hand is recorded as it plays, which
 				takes {clock(duration)}
 				{mode.extension === "webm"
-					? ", as a WebM file (it can't record MP4)"
+					? ", as a WebM file (it can't record MP4), which QuickTime, iPhones and many apps won't open; Chrome, Edge or Safari make an MP4"
 					: ""}
 				. Keep this tab in front until it is done.
+			</Bar>
+		);
+	if (mode.kind === "unloaded")
+		return (
+			<Bar data-mode="unloaded" tone="danger">
+				<span className="font-bold">The video encoder couldn't be loaded.</span>{" "}
+				The site may have been updated since this page was opened. Reload the
+				page to try again; a pasted hand has to be pasted again after a reload.
 			</Bar>
 		);
 	return (
@@ -405,11 +492,15 @@ function ModeLine({
 	);
 }
 
-function Bar(props: { children: ReactNode; "data-mode"?: string }) {
+function Bar(props: {
+	children: ReactNode;
+	"data-mode"?: string;
+	tone?: "danger";
+}) {
 	return (
 		<p
 			data-mode={props["data-mode"]}
-			className="border-l-4 border-primary bg-background px-3 py-2"
+			className={`border-l-4 bg-background px-3 py-2 ${props.tone === "danger" ? "border-destructive" : "border-primary"}`}
 		>
 			{props.children}
 		</p>

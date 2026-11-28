@@ -307,3 +307,66 @@ export function drawChip(
 	ctx.arc(centre.x, centre.y, radius - ctx.lineWidth / 2, 0, 2 * Math.PI);
 	ctx.stroke();
 }
+
+/** The characters of `text` that are not white space, by whole characters. */
+const inkOf = (text: string) => Array.from(text.replace(/\s+/g, "")).length;
+
+/**
+ * Breaks `text` into pages of at most `maxLines` lines, for a bubble that
+ * shows one page at a time. The first page is exactly what `wrapText` draws.
+ * A page that doesn't hold the rest ends with an ellipsis, and the next one
+ * starts with one and carries on where it was cut. Each page comes with how
+ * much of the text it shows, so it can be given its share of the time.
+ */
+export function pageText(
+	ctx: Ctx,
+	text: string,
+	style: TextStyle,
+	maxWidth: number,
+	maxLines: number,
+	maxPages = 20,
+): { lines: string[]; ink: number }[] {
+	const pages: { lines: string[]; ink: number }[] = [];
+	let rest = text.trim().replace(/\s+/g, " ");
+	while (rest && pages.length < maxPages) {
+		const lead = pages.length ? "…" : "";
+		const lines = wrapText(ctx, `${lead}${rest}`, style, maxWidth, maxLines);
+		const total = inkOf(rest);
+		const drawn = inkOf(lines.join("")) - lead.length;
+		// Everything left fits on this page.
+		if (drawn >= total) {
+			pages.push({ lines, ink: total });
+			break;
+		}
+		// The page was cut, and its last character is the ellipsis.
+		const shown = Math.max(1, drawn - 1);
+		pages.push({ lines, ink: shown });
+		// Skip the characters this page showed, and the spaces between them.
+		let seen = 0;
+		let at = 0;
+		const chars = Array.from(rest);
+		while (at < chars.length && seen < shown) {
+			if (!/\s/.test(chars[at])) seen++;
+			at++;
+		}
+		rest = chars.slice(at).join("").trim();
+	}
+	return pages;
+}
+
+/**
+ * The page of `pages` to show `read` of the way (0 to 1) through the time
+ * the text is given, each page held for its share of the text.
+ */
+export function pageAt<T extends { ink: number }>(
+	pages: readonly T[],
+	read: number,
+): number {
+	const total = pages.reduce((n, p) => n + p.ink, 0);
+	let before = 0;
+	for (const [i, page] of pages.entries()) {
+		before += page.ink;
+		if (read * total < before) return i;
+	}
+	return pages.length - 1;
+}

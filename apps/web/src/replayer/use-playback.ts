@@ -1,5 +1,5 @@
-import { stepAt, type Timeline } from "@hand-replayer/table";
-import { useCallback, useEffect, useState } from "react";
+import { advance, stepAt, type Timeline } from "@hand-replayer/table";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export const SPEEDS = [0.5, 1, 2, 4] as const;
 export type Speed = (typeof SPEEDS)[number];
@@ -18,7 +18,8 @@ const reducedMotion = () =>
  * The replay's clock. Play runs it to the end of the hand; a step forward
  * runs it through the move into the next step and stops there; everything
  * else puts it straight on a settled step. Under reduced motion it only
- * ever stands on settled steps.
+ * ever stands on settled steps. A step with a note is held until the note
+ * can be read (`holdLength` in `@hand-replayer/table`), at every speed.
  */
 export function usePlayback(timeline: Timeline, speed: Speed) {
 	const { frames, duration } = timeline;
@@ -28,26 +29,39 @@ export function usePlayback(timeline: Timeline, speed: Speed) {
 		until: null,
 	});
 	const step = stepAt(timeline, clock.t);
+	// Where the clock is, for timers that start from it.
+	const here = useRef(clock.t);
+	here.current = clock.t;
 	const playing = clock.until === duration;
 
 	const moving = clock.until !== null;
 	useEffect(() => {
 		if (!moving) return;
 		if (reducedMotion()) {
-			const timer = window.setInterval(
-				() =>
-					setClock((now) => {
-						const next = frames[stepAt(timeline, now.t) + 1];
-						return next && now.until !== null
-							? {
-									t: next.settled,
-									until: next.step === last ? null : now.until,
-								}
-							: { t: now.t, until: null };
-					}),
-				1000 / speed,
-			);
-			return () => window.clearInterval(timer);
+			// One settled step to the next, each held for 1000 ms divided by
+			// the speed, or for its note's reading time when that is longer.
+			let at = stepAt(timeline, here.current);
+			let timer: number;
+			const wait = () => {
+				timer = window.setTimeout(
+					() => {
+						at++;
+						setClock((now) => {
+							const next = frames[stepAt(timeline, now.t) + 1];
+							return next && now.until !== null
+								? {
+										t: next.settled,
+										until: next.step === last ? null : now.until,
+									}
+								: { t: now.t, until: null };
+						});
+						if (at < last) wait();
+					},
+					Math.max(1000 / speed, frames[at]?.read ?? 0),
+				);
+			};
+			wait();
+			return () => window.clearTimeout(timer);
 		}
 		// Time is counted from the first frame's own timestamp. A frame's
 		// timestamp can be earlier than the moment this effect ran, and counting
@@ -55,11 +69,16 @@ export function usePlayback(timeline: Timeline, speed: Speed) {
 		// it was just put on.
 		let before: number | undefined;
 		let handle = requestAnimationFrame(function tick(now) {
-			const delta = before === undefined ? 0 : (now - before) * speed;
+			// Real time, which `advance` plays at the speed, holding a step
+			// with a note until it can be read.
+			const delta = before === undefined ? 0 : now - before;
 			before = now;
 			setClock((clock) => {
 				if (clock.until === null) return clock;
-				const t = Math.min(clock.t + delta, clock.until);
+				const t = Math.min(
+					advance(timeline, clock.t, delta, speed),
+					clock.until,
+				);
 				return { t, until: t >= clock.until ? null : clock.until };
 			});
 			handle = requestAnimationFrame(tick);

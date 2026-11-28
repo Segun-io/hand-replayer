@@ -7,7 +7,8 @@
  */
 import { setLocalTurnstileSecret } from "../../../scripts/local-turnstile-secret.mjs";
 
-const BACKEND = "http://127.0.0.1:3210";
+/** The local backend. PR #59 gives each run its own, in `E2E_CONVEX_URL`. */
+export const BACKEND = "http://127.0.0.1:3210";
 const TIMEOUT = 120_000;
 
 async function served() {

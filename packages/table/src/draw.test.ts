@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { type Ctx, type TextStyle, textWidth, wrapText } from "./draw";
+import {
+	type Ctx,
+	pageAt,
+	pageText,
+	type TextStyle,
+	textWidth,
+	wrapText,
+} from "./draw";
 
 /** A context whose every character is 10px wide. */
 const ctx = {
@@ -58,5 +65,49 @@ describe("wrapText", () => {
 	it("never cuts an emoji in half", () => {
 		const lines = wrap("🂡".repeat(80), 300, 2);
 		expect(lines).toEqual(["🂡".repeat(30), `${"🂡".repeat(29)}…`]);
+	});
+});
+
+describe("pageText", () => {
+	const ink = (text: string) => text.replace(/[\s…]+/g, "");
+	const words = Array.from({ length: 60 }, (_, i) => `w${i}`).join(" ");
+
+	it("gives a note that fits one page, the lines wrapText draws", () => {
+		expect(pageText(ctx, "A short note.", style, 300, 3)).toEqual([
+			{ lines: ["A short note."], ink: 11 },
+		]);
+	});
+
+	it("starts with what wrapText draws and carries on where each page is cut", () => {
+		const pages = pageText(ctx, words, style, 300, 3);
+		expect(pages.length).toBeGreaterThan(1);
+		expect(pages[0].lines).toEqual(wrap(words));
+		for (const [i, page] of pages.entries()) {
+			expect(page.lines.length).toBeLessThanOrEqual(3);
+			expect(widest(page.lines)).toBeLessThanOrEqual(300);
+			if (i > 0) expect(page.lines[0].startsWith("…")).toBe(true);
+			if (i < pages.length - 1)
+				expect(page.lines.at(-1)?.endsWith("…")).toBe(true);
+		}
+		// Every character of the note is on exactly one page, in order.
+		expect(pages.map((p) => ink(p.lines.join(""))).join("")).toBe(ink(words));
+		expect(pages.reduce((n, p) => n + p.ink, 0)).toBe(ink(words).length);
+	});
+
+	it("pages a word too wide for a line", () => {
+		const link = `https://example.com/${"a".repeat(200)}`;
+		const pages = pageText(ctx, `${link} then words`, style, 300, 3);
+		expect(pages.map((p) => ink(p.lines.join(""))).join("")).toBe(
+			ink(`${link}thenwords`),
+		);
+	});
+
+	it("shows each page for its share of the text", () => {
+		const pages = [{ ink: 30 }, { ink: 10 }];
+		expect(pageAt(pages, 0)).toBe(0);
+		expect(pageAt(pages, 0.74)).toBe(0);
+		expect(pageAt(pages, 0.75)).toBe(1);
+		expect(pageAt(pages, 1)).toBe(1);
+		expect(pageAt([{ ink: 5 }], 1)).toBe(0);
 	});
 });

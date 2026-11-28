@@ -28,7 +28,12 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { type StepEquity, useEquity } from "./equity";
+import {
+	KNOWN_HANDS_ONLY,
+	leavesOutHands,
+	type StepEquity,
+	useEquity,
+} from "./equity";
 import {
 	handOption,
 	handTitle,
@@ -639,9 +644,8 @@ const Panel = memo(function Panel(props: {
 		const share = equity.bySeat[seat];
 		return share === undefined ? "–" : formatRatio(share * 100, "percent");
 	};
-	const partial =
-		spot !== null &&
-		settled.seats.some((s) => !s.folded && !timeline.known[s.seat]);
+	// The video says the same at the same steps (`video/frames.ts`).
+	const partial = spot !== null && leavesOutHands(timeline, props.step);
 
 	return (
 		<>
@@ -775,7 +779,7 @@ const Panel = memo(function Panel(props: {
 				</table>
 				{partial && (
 					<p className="mt-2 border-t border-border pt-2 text-[15px] leading-[1.4] text-muted-foreground">
-						Equity counts only the hands that are known.
+						{KNOWN_HANDS_ONLY}
 					</p>
 				)}
 			</section>

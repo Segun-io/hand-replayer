@@ -47,7 +47,7 @@ States:
 - **Empty hand** (no actions yet): seats with full stacks, five empty slots, no pot tag.
 - **Unfinished hand** (the editor's case): the scene stops at the last action, with no showdown or award.
 - **Winner not recorded**: the hand is over, but the record doesn't say who won a pot and the known cards can't settle it (the editor's usual record: the hero's cards and the betting). The scene stops at the showdown with the pot still in the middle, and the pot tag's second line reads `WINNER NOT RECORDED` in place of the side pots. No pot moves and no seat is marked as the winner. The table never compares a hand it knows with one it doesn't.
-- **Long content**: names are cut with an ellipsis to fit the plate. Amounts are never cut or squeezed: a seven-figure bet (`6,295,000`) or an eight-figure pot gets its room from the layout. A note wraps to three lines and then ends with an ellipsis; a word wider than a line, such as a link, starts a line and is broken where the line ends, so the bubble is never wider than the canvas.
+- **Long content**: names are cut with an ellipsis to fit the plate. Amounts are never cut or squeezed: a seven-figure bet (`6,295,000`) or an eight-figure pot gets its room from the layout. A note wraps to three lines; a word wider than a line, such as a link, starts a line and is broken where the line ends, so the bubble is never wider than the canvas. A note longer than three lines is shown a page of three lines at a time: a page that doesn't hold the rest ends with an ellipsis, and the next starts with one and carries on where it was cut. The pages turn while the step stands still, each held for its share of the note's characters (see Motion), so a still step shows the first page, and the replay's log has the whole note.
 - **Loading and error** don't exist in a pure draw function. Callers wait for the font before the first draw; the dev route does.
 
 ## Type
@@ -115,6 +115,8 @@ Time is an input: the renderer draws whatever time it is given, so motion is the
 | Showdown | Hole cards flip; mucked cards leave. When everyone is all in, the hands flip before the board runs out, and a mucked hand leaves in a second showdown step after it | 600ms | 1200ms |
 | Award | The pot flies to each winner's stack | 900ms | 1800ms |
 
+A step with a note stands still for at least the note's **reading time**: 1 s and 50 ms a character (20 characters a second, an ordinary reading pace), no less than 2 s and no more than 15 s, in tenths of a second (`readingTime` in `timeline.ts`). The replay's speed doesn't shorten it: speed is for getting through the hand, and a note is no quicker to read at 4×. So at a speed the hold of a step lasts its own hold divided by the speed, or the reading time if that is longer (`holdLength`), and the moves still play at the speed. Times on the timeline stay in ms at normal speed; `timelineTimeAt` and `realTimeAt` turn real time at a speed into timeline time and back, and both the page's clock and every frame of a video go through them, so the two are the same replay. A 32-character note holds its step 2.6 s at any speed, where an action holds 0.75 s at 1× and 0.19 s at 4×.
+
 Chips ease in and out (cubic); cards ease out. Numbers change when chips leave their source or land at their target, never in between. Under reduced motion the caller draws only the settled time of each step, so nothing moves; the dev route does this.
 
 ## Components and their states
@@ -130,7 +132,7 @@ A canvas has no hover or focus, so the states are game states.
 - **Dealer button**: light disc with a "D".
 - **Stats strip** (overlay): label over value in a row above the table, six to a row when wide and four otherwise.
 - **Equity** (overlay): a percentage in the accent colour on the right of the stack line.
-- **Note bubble** (overlay): plate surface with an accent bar on its left, in the band under the table.
+- **Note bubble** (overlay): plate surface with an accent bar on its left, in the band under the table. One page of up to three lines; a longer note turns its pages, with an ellipsis where a page is cut and where the next one carries on.
 
 ## Dev route
 

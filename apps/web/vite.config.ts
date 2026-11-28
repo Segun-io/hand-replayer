@@ -33,7 +33,7 @@ export default defineConfig({
 	resolve: {
 		tsconfigPaths: true,
 	},
-	// The video export loads Mediabunny only when it starts. Bundled up front
+	// The video export loads Mediabunny when its dialog opens. Bundled up front
 	// in development, so its first use doesn't make Vite reload the page.
 	optimizeDeps: { include: ["mediabunny"] },
 	plugins: [

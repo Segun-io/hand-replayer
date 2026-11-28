@@ -60,6 +60,12 @@ export interface Frame {
 	actions: number[];
 	/** The note on this step's action, from `record.notes`. */
 	note: string | null;
+	/**
+	 * How long the step stands still once it has settled so that its note can
+	 * be read, in ms of real time at any speed (see `readingTime`); 0 when the
+	 * step has no note. See `holdLength`.
+	 */
+	read: number;
 	tweens: Tween[];
 }
 
@@ -155,6 +161,24 @@ export const DURATIONS: Record<StepKind, { tween: number; hold: number }> = {
 	award: { tween: 900, hold: 1800 },
 };
 
+/** The reading time of a note: a floor, then so much a character, up to a cap. */
+export const READING = { floor: 2000, base: 1000, perChar: 50, cap: 15000 };
+
+/**
+ * How long a note stays on screen once its step has settled, in ms of real
+ * time: 1 s and 50 ms a character (20 characters a second, an ordinary
+ * reading pace), at least 2 s and at most 15 s, in whole tenths of a second.
+ * It is the viewer's time to read, so the replay's speed does not shorten it.
+ */
+export function readingTime(note: string | null): number {
+	if (!note) return 0;
+	const chars = Array.from(note.trim()).length;
+	const ms = READING.base + READING.perChar * chars;
+	return (
+		Math.ceil(Math.min(READING.cap, Math.max(READING.floor, ms)) / 100) * 100
+	);
+}
+
 const sum = (ns: readonly number[]) => ns.reduce((a, b) => a + b, 0);
 const potTotal = (pots: readonly Pot[]) => sum(pots.map((p) => p.amount));
 const plain = (label: string): Tag => ({ label, tone: "plain", fresh: true });
@@ -223,6 +247,7 @@ export function buildTimeline(
 		const notes = actions
 			.map((i) => record.notes?.[i])
 			.filter((n): n is string => !!n);
+		const note = notes.length ? notes.join(" ") : null;
 		frames.push({
 			step: frames.length,
 			kind,
@@ -232,7 +257,8 @@ export function buildTimeline(
 			end: clock + tween + hold,
 			state: stateIndex,
 			actions,
-			note: notes.length ? notes.join(" ") : null,
+			note,
+			read: readingTime(note),
 			tweens,
 		});
 		stills.push(still);
@@ -650,6 +676,12 @@ export interface Scene {
 	 */
 	undecided: boolean;
 	note: string | null;
+	/**
+	 * How far through the time given to read `note` this moment is, from 0
+	 * until its step has settled to 1 at the end of the step's hold. The
+	 * renderer turns the pages of a note too long for its bubble by it.
+	 */
+	noteRead: number;
 }
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
@@ -666,6 +698,75 @@ export function stepAt(timeline: Timeline, t: number): number {
 	for (const frame of frames) if (frame.start <= t) step = frame.step;
 	return step;
 }
+
+/**
+ * How long `frame` stands still at `speed`, in ms of real time: its hold,
+ * sped up like the rest of the hand, but never shorter than the time its
+ * note takes to read.
+ */
+export const holdLength = (frame: Frame, speed: number) =>
+	Math.max((frame.end - frame.settled) / speed, frame.read);
+
+/** How long the hand plays at `speed`, in ms of real time. */
+export function playLength(timeline: Timeline, speed: number): number {
+	return sum(
+		timeline.frames.map(
+			(f) => (f.settled - f.start) / speed + holdLength(f, speed),
+		),
+	);
+}
+
+/**
+ * The real time, in ms from the start of the hand played at `speed`, at
+ * which the timeline reaches `t`. Moves play at `speed`; a step's hold is
+ * stretched to `holdLength`, so a note stays up long enough to read.
+ */
+export function realTimeAt(
+	timeline: Timeline,
+	t: number,
+	speed: number,
+): number {
+	let real = 0;
+	for (const f of timeline.frames) {
+		const tween = (f.settled - f.start) / speed;
+		const hold = holdLength(f, speed);
+		if (t < f.settled) return real + Math.max(0, t - f.start) / speed;
+		if (t < f.end)
+			return real + tween + ((t - f.settled) / (f.end - f.settled)) * hold;
+		real += tween + hold;
+	}
+	return real;
+}
+
+/**
+ * The time on the timeline (ms at normal speed) that the hand played at
+ * `speed` reaches after `real` ms: the inverse of `realTimeAt`, clamped to
+ * the timeline. The page's clock and every frame of a video come from it.
+ */
+export function timelineTimeAt(
+	timeline: Timeline,
+	real: number,
+	speed: number,
+): number {
+	let left = Math.max(0, real);
+	for (const f of timeline.frames) {
+		const tween = (f.settled - f.start) / speed;
+		const hold = holdLength(f, speed);
+		if (left < tween) return f.start + left * speed;
+		left -= tween;
+		if (left < hold) return f.settled + (left / hold) * (f.end - f.settled);
+		left -= hold;
+	}
+	return timeline.duration;
+}
+
+/** Moves time `t` on by `delta` ms of real time, played at `speed`. */
+export const advance = (
+	timeline: Timeline,
+	t: number,
+	delta: number,
+	speed: number,
+) => timelineTimeAt(timeline, realTimeAt(timeline, t, speed) + delta, speed);
 
 /**
  * The scene at time `t` (ms at normal speed, clamped to the timeline). At a
@@ -825,5 +926,10 @@ export function sceneAt(timeline: Timeline, t: number): Scene {
 			timeline.outcome.kind === "undecided" &&
 			frame.step === frames.length - 1,
 		note: (started ? frame : (frames[frame.step - 1] ?? frame)).note,
+		noteRead: started
+			? clamp((t - frame.settled) / Math.max(1, frame.end - frame.settled))
+			: frame.step > 0
+				? 1
+				: 0,
 	};
 }

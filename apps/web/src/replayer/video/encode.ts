@@ -7,11 +7,28 @@ import { drawFrame, FPS, type VideoPlan } from "./frames";
  * - `realtime`: the canvas is recorded with MediaRecorder while it plays,
  *   in real time, as MP4 where the browser can and WebM where it can't.
  * - `none`: neither is there.
+ * - `unloaded`: the encoder's code couldn't be fetched, as when the site was
+ *   updated after the page was opened. That is not the browser's fault.
  */
 export type ExportMode =
 	| { kind: "fast"; mimeType: "video/mp4"; extension: "mp4" }
 	| { kind: "realtime"; mimeType: string; extension: "mp4" | "webm" }
-	| { kind: "none" };
+	| { kind: "none" }
+	| { kind: "unloaded" };
+
+/** The encoder's code (Mediabunny, its own chunk) couldn't be fetched. */
+export class EncoderNotLoaded extends Error {
+	constructor(cause: unknown) {
+		super("The video encoder couldn't be loaded.", { cause });
+		this.name = "EncoderNotLoaded";
+	}
+}
+
+/** Loads Mediabunny, saying so when its chunk can't be fetched. */
+export const loadMediabunny = () =>
+	import("mediabunny").catch((error: unknown) => {
+		throw new EncoderNotLoaded(error);
+	});
 
 /** The browser features the export uses, so a test can take some away. */
 export interface VideoEnv {
@@ -38,7 +55,11 @@ export const RECORDER_TYPES = [
 	"video/webm",
 ] as const;
 
-/** Bits per second. The table is flat colour, which H.264 keeps sharp at this rate. */
+/**
+ * Bits per second, as a Mediabunny `Quality({ bitrate })`: the same for the
+ * probe and the encoder. The table is flat colour, which H.264 keeps sharp
+ * at this rate.
+ */
 export const BITRATE = 6_000_000;
 
 export function browserEnv(): VideoEnv {
@@ -51,8 +72,12 @@ export function browserEnv(): VideoEnv {
 			typeof HTMLCanvasElement !== "undefined" &&
 			"captureStream" in HTMLCanvasElement.prototype,
 		canEncodeH264: async (width, height) => {
-			const { canEncodeVideo } = await import("mediabunny");
-			return canEncodeVideo("avc", { width, height, bitrate: BITRATE });
+			const { canEncodeVideo, Quality } = await loadMediabunny();
+			return canEncodeVideo("avc", {
+				width,
+				height,
+				quality: new Quality({ bitrate: BITRATE }),
+			});
 		},
 	};
 }
@@ -64,7 +89,14 @@ export async function exportMode(
 	height: number,
 ): Promise<ExportMode> {
 	if (env.VideoEncoder && env.OffscreenCanvas && env.canEncodeH264) {
-		const supported = await env.canEncodeH264(width, height).catch(() => false);
+		// A failed load is said as such; any other failure means no.
+		const supported = await env
+			.canEncodeH264(width, height)
+			.catch((error: unknown) => {
+				if (error instanceof EncoderNotLoaded) return "unloaded" as const;
+				return false;
+			});
+		if (supported === "unloaded") return { kind: "unloaded" };
 		if (supported)
 			return { kind: "fast", mimeType: "video/mp4", extension: "mp4" };
 	}
@@ -162,9 +194,8 @@ export async function encodeFast(
 	plan: VideoPlan,
 	task: EncodeTask,
 ): Promise<Blob> {
-	const { Output, Mp4OutputFormat, StreamTarget, CanvasSource } = await import(
-		"mediabunny"
-	);
+	const { Output, Mp4OutputFormat, StreamTarget, CanvasSource, Quality } =
+		await loadMediabunny();
 	const { signal } = task;
 	if (signal.aborted) throw cancelled();
 	const canvas = new OffscreenCanvas(plan.width, plan.height);
@@ -184,7 +215,7 @@ export async function encodeFast(
 	});
 	const source = new CanvasSource(canvas, {
 		codec: "avc",
-		bitrate: BITRATE,
+		quality: new Quality({ bitrate: BITRATE }),
 		keyFrameInterval: 2,
 	});
 	output.addVideoTrack(source, {

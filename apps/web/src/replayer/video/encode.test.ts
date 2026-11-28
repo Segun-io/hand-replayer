@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { namesOf } from "../hand-text";
 import {
 	BlobSink,
+	EncoderNotLoaded,
 	type ExportMode,
 	exportMode,
 	recordRealtime,
@@ -159,6 +160,19 @@ describe("without WebCodecs", () => {
 			(await exportMode({ ...env, canEncodeH264: async () => true }, 1, 1))
 				.kind,
 		).toBe("fast");
+	});
+
+	it("says the encoder couldn't be loaded, not that the browser can't encode", async () => {
+		const browser = withoutWebCodecs((t) => t === "video/webm");
+		const env = {
+			...browser.env,
+			VideoEncoder: class {},
+			OffscreenCanvas: class {},
+			canEncodeH264: async () => {
+				throw new EncoderNotLoaded(new TypeError("Failed to fetch"));
+			},
+		};
+		expect(await exportMode(env, 1080, 1920)).toEqual({ kind: "unloaded" });
 	});
 
 	it("stops recording on cancel and gives no file", async () => {
