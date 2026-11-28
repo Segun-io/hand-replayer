@@ -253,6 +253,83 @@ describe("rules", () => {
 			"Incorrect forced post amount",
 		],
 		[
+			"later straddle of the full level from a seat that doesn't have it",
+			{
+				...hand([100, 100, 100, 100, 5]),
+				straddle: 4,
+				actions: [
+					...hand().actions,
+					post(4, "straddle", 4),
+					post(5, "straddle", 8),
+				],
+			},
+			"actions.3",
+			"Incorrect forced post amount",
+		],
+		// A first straddle from a seat other than the one after the big blind
+		// that leaves the seat's bet no higher than the big blind doesn't
+		// raise: it is a short call made out of turn, and read as a straddle
+		// it leaves chips in a pot nobody can win.
+		[
+			"button first straddle all in below the small blind",
+			{
+				...hand([1, 100, 100, 100]),
+				sb: 2,
+				bb: 4,
+				straddle: 8,
+				actions: [
+					post(2, "sb", 2),
+					post(3, "bb", 4),
+					post(1, "straddle", 1),
+					act(2, "fold"),
+					act(3, "fold"),
+					act(4, "fold"),
+				],
+			},
+			"actions.2",
+			"Incorrect forced post amount",
+		],
+		[
+			"button first straddle all in for exactly the big blind",
+			{
+				...hand([2, 100, 100, 100]),
+				straddle: 4,
+				actions: [...hand().actions, post(1, "straddle", 2)],
+			},
+			"actions.2",
+			"Incorrect forced post amount",
+		],
+		[
+			"small blind first straddle all in below an extra big blind",
+			{
+				...hand([100, 3, 100, 100]),
+				sb: 2,
+				bb: 4,
+				straddle: 8,
+				actions: [
+					post(2, "sb", 2),
+					post(3, "bb", 4),
+					post(4, "extraBb", 4),
+					post(2, "straddle", 1),
+					act(3, "fold"),
+					act(4, "fold"),
+					act(1, "fold"),
+				],
+			},
+			"actions.3",
+			"Incorrect forced post amount",
+		],
+		[
+			"small blind first straddle all in for exactly the big blind",
+			{
+				...hand([100, 2, 100, 100]),
+				straddle: 4,
+				actions: [...hand().actions, post(2, "straddle", 1)],
+			},
+			"actions.2",
+			"Incorrect forced post amount",
+		],
+		[
 			"second straddler who also posted an extra blind",
 			{
 				...hand([100, 100, 100, 100, 100]),
@@ -598,6 +675,52 @@ describe("rules", () => {
 			expect(
 				awardPots(done, { rank: (seat) => (seat === 5 ? 1 : 0) }),
 			).toMatchObject({ 3: 0, 5: 65 });
+		});
+		it("a first straddle all in for more than the big blind is a straddle from any seat", () => {
+			// The button has 3 where the straddle is 4: it raises the big blind
+			// of 2, so it is a short straddle, and the bet to call is the
+			// straddle, as for a short big blind.
+			const s = last({
+				...straddled(post(1, "straddle", 3)),
+				seats: six.seats.map((p) => (p.seat === 1 ? { ...p, stack: 3 } : p)),
+			});
+			expect(s.currentBet).toBe(4);
+			expect(s.toAct).toBe(2);
+		});
+		it.each([
+			["small blind", 2, 2],
+			["big blind", 3, 1],
+		])(
+			"a %s straddle all in counts the blind in the seat's bet",
+			(_, seat, adds) => {
+				// The post adds no more than the big blind of 2, but the seat's bet
+				// of 3 is above it, so it is a short straddle.
+				const s = last({
+					...straddled(post(seat, "straddle", adds)),
+					seats: six.seats.map((p) =>
+						p.seat === seat ? { ...p, stack: 3 } : p,
+					),
+				});
+				expect(s.players.find((p) => p.seat === seat)).toMatchObject({
+					bet: 3,
+					allIn: true,
+				});
+				expect(s.currentBet).toBe(4);
+				expect(s.toAct).toBe(seat + 1);
+			},
+		);
+		it("the seat after the big blind may still straddle all in below it, as on main", () => {
+			// main accepts a short straddle from this seat however short; whether
+			// that should stay is #47's question, so this PR leaves it as it is.
+			const s = last({
+				...straddled(post(4, "straddle", 1)),
+				seats: six.seats.map((p) => (p.seat === 4 ? { ...p, stack: 1 } : p)),
+			});
+			expect(s.players.find((p) => p.seat === 4)).toMatchObject({
+				bet: 1,
+				allIn: true,
+			});
+			expect(s.toAct).toBe(5);
 		});
 	});
 	it("heads up button posts small blind and acts first preflop, last postflop", () => {

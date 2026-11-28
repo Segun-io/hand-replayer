@@ -671,6 +671,47 @@ describe("what GGPoker writes that the hand record can't hold", () => {
 		});
 	});
 
+	it("rejects a first straddle from the button all in for less than the blinds", () => {
+		// A button with $0.01 can't raise a $0.05 big blind, so it can't
+		// straddle. Read as a straddle, the $0.02 the big blind put in above
+		// the button's cent was a pot nobody could win: the pot check passed
+		// on totals, and awarding the pots or exporting the hand threw.
+		const text = [
+			"Poker Hand #HD9990000113: Hold'em No Limit ($0.02/$0.05) - 2026/11/28 10:30:00",
+			"Table 'NLHReplayer3' 6-max Seat #4 is the button",
+			"Seat 1: 1b2c3d4e ($5 in chips)",
+			"Seat 2: 5f6a7b8c ($5 in chips)",
+			"Seat 3: Hero ($5 in chips)",
+			"Seat 4: 3a4b5c6d ($0.01 in chips)",
+			"1b2c3d4e: posts small blind $0.02",
+			"5f6a7b8c: posts big blind $0.05",
+			"3a4b5c6d: straddle $0.01 and is all-in",
+			"*** HOLE CARDS ***",
+			"Dealt to 1b2c3d4e ",
+			"Dealt to 5f6a7b8c ",
+			"Dealt to Hero [Ah Kh]",
+			"Dealt to 3a4b5c6d ",
+			"1b2c3d4e: folds",
+			"5f6a7b8c: folds",
+			"Hero: folds",
+			"Uncalled bet ($0.03) returned to 5f6a7b8c",
+			"*** SHOWDOWN ***",
+			"3a4b5c6d collected $0.05 from pot",
+			"*** SUMMARY ***",
+			"Total pot $0.05 | Rake $0 | Jackpot $0 | Bingo $0 | Fortune $0 | Tax $0",
+			"Seat 1: 1b2c3d4e (small blind) folded before Flop",
+			"Seat 2: 5f6a7b8c (big blind) folded before Flop",
+			"Seat 3: Hero folded before Flop (didn't bet)",
+			"Seat 4: 3a4b5c6d (button) collected ($0.05)",
+		]
+			.join("\n")
+			.concat("\n");
+		expect(rejected(text)[0]).toEqual({
+			line: lineOf(text, "3a4b5c6d: straddle"),
+			message: "Incorrect forced post amount (actions.2)",
+		});
+	});
+
 	it("reads a straddle line as the bet without the seat's ante", () => {
 		// An ante is dead money, so it isn't part of the bet a straddle line
 		// gives: the cutoff's "straddle $0.1" still adds $0.10.

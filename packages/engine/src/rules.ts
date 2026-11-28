@@ -147,13 +147,15 @@ function run(record: HandRecord): State[] {
 	// straddle once there is a big blind, except heads-up. A post is the chips
 	// it adds, so a seat that straddles again, or straddles on top of its
 	// blind, adds the difference. The first straddle brings the seat's bet to
-	// the record's `straddle`, or puts the seat all in for less. Each later
-	// straddle doubles the bet to call, or puts the seat all in for more than
-	// the bet to call. Either way the bet to call becomes the doubled level or
-	// the straddler's bet, whichever is higher: a re-straddle all in for less
-	// than its level still raises the bet to call to the level, as a short big
-	// blind leaves it at the big blind. Preflop action starts on the seat after
-	// the last straddler, who acts last.
+	// the record's `straddle`, or puts the seat all in for less but above the
+	// big blind (the seat after the big blind may still go all in for less
+	// than that, as before #42). Each later straddle doubles the bet to call,
+	// or puts the seat all in for more than the bet to call. Either way the
+	// bet to call becomes the doubled level or the straddler's bet, whichever
+	// is higher: a re-straddle all in for less than its level still raises
+	// the bet to call to the level, as a short big blind leaves it at the big
+	// blind. Preflop action starts on the seat after the last straddler, who
+	// acts last.
 	const sbPost = posts.find((a) => a.kind === "sb");
 	const headsUp = players.length === 2;
 	const sbSeat = headsUp ? record.buttonSeat : seats[0];
@@ -345,11 +347,28 @@ function run(record: HandRecord): State[] {
 				// no bet is above the bet to call. In a record with no straddle the
 				// level is 0, and the post (always more than 0) is refused here.
 				const owed = nominal - p.bet;
-				// A later straddle all in for no more than the bet to call is a
-				// short call, so it is refused rather than read as a re-straddle.
+				// A straddle is a blind raise: it must leave the seat's bet above
+				// the bet to call before it, which is the big blind for the first
+				// straddle and the bet to call so far for a later one. A seat all in
+				// for no more than that raises nothing, so it has no straddle to
+				// post. A site has no straddle to offer it: the seat acts in its turn
+				// and calls all in for less there, like any short stack. Read as a
+				// straddle, such a post is a short call made out of turn: it moves
+				// the action past a seat that never raised, sets the price for the
+				// table at the straddle level, and leaves the blinds that folded
+				// players put in above the straddler's bet in a pot nobody can win,
+				// so awarding the pots throws. So it is refused. The one exception
+				// is the seat after the big blind, the only seat that could
+				// straddle before #42: it may still straddle all in for less than
+				// the big blind, as on main, and #47 decides whether that stays.
+				const mainStraddleSeat =
+					a.seat === clockwise(seats, bb as number)[0] &&
+					a.seat !== bb &&
+					a.seat !== sbPost?.seat;
 				if (
 					a === straddlePost
-						? a.amount !== Math.min(owed, p.stack)
+						? a.amount !== Math.min(owed, p.stack) ||
+							(!mainStraddleSeat && p.bet + a.amount <= record.bb)
 						: a.amount > p.stack ||
 							(a.amount !== owed && a.amount !== p.stack) ||
 							p.bet + a.amount <= s.currentBet
