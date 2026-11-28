@@ -19,10 +19,13 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 	const hand = useQuery(convexQuery(api.hands.get, { publicId }));
 	const editToken = useEditToken(publicId);
 	const [sharing, setSharing] = useState(false);
-	// The query hands back a new object on every update; the replay starts
-	// again only when the hand itself changes.
+	// The query hands back a new object whenever the connection comes back,
+	// even for the same hand. The server's `updatedAt` changes only when the
+	// hand does, so the replay keeps its place and its switches until then.
 	const record = hand.data?.record as HandRecord | undefined;
-	const hands = useMemo(() => (record ? [record] : []), [record]);
+	const updatedAt = hand.data?.updatedAt;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: see above.
+	const hands = useMemo(() => (record ? [record] : []), [updatedAt]);
 
 	if (hand.isPending)
 		return <Message embed={embed} title="Loading the hand…" />;
@@ -44,9 +47,20 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 			/>
 		);
 
+	// The server hands the record back at its own version. A page built
+	// before the engine moved on can't read it until it is reloaded.
+	if (newer(hands[0]))
+		return (
+			<Message
+				embed={embed}
+				title="Reload to see this hand"
+				text="This hand was saved with a newer version of the replayer. Reload the page to see it."
+			/>
+		);
+
 	return (
 		<ReplayView
-			key={hand.dataUpdatedAt}
+			key={updatedAt}
 			hands={hands}
 			index={0}
 			onPick={() => {}}
@@ -77,6 +91,11 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 		/>
 	);
 }
+
+/** The record version this build of the page reads. */
+const RECORD_VERSION: HandRecord["version"] = 1;
+const newer = (record: HandRecord) =>
+	typeof record.version === "number" && record.version > RECORD_VERSION;
 
 function Message(props: {
 	embed?: boolean;

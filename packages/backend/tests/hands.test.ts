@@ -1,10 +1,29 @@
 import { readFileSync } from "node:fs";
-import { type HandRecord, parsePokerStars } from "@hand-replayer/engine";
+import {
+	type HandRecord,
+	migrate,
+	parsePokerStars,
+} from "@hand-replayer/engine";
 import { convexTest } from "convex-test";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../convex/_generated/api";
-import { MAX_ACTIONS, MAX_RECORD_BYTES, sha256 } from "../convex/hands";
+import {
+	MAX_ACTIONS,
+	MAX_RECORD_BYTES,
+	MAX_SAVES_PER_HOUR,
+	MAX_TOTAL_BYTES,
+	sha256,
+} from "../convex/hands";
 import schema from "../convex/schema";
+
+// Counts how often the engine reads an untrusted record, to prove where.
+vi.mock("@hand-replayer/engine", async (original) => {
+	const engine = await original<typeof import("@hand-replayer/engine")>();
+	return { ...engine, migrate: vi.fn(engine.migrate) };
+});
+beforeEach(() => {
+	vi.mocked(migrate).mockClear();
+});
 
 const modules = {
 	"../convex/_generated/api.js": () => import("../convex/_generated/api"),
@@ -21,6 +40,28 @@ const parse = (text: string): HandRecord => {
 };
 const mtt = parse(read("docs/research/samples/pokerstars_mtt.txt"));
 const cash = parse(read("docs/research/samples/pokerstars_cash.txt"));
+
+const HOUR = 60 * 60 * 1000;
+const bytes = (value: unknown) =>
+	new TextEncoder().encode(JSON.stringify(value)).length;
+const usage = (t: ReturnType<typeof setup>) =>
+	t.run((ctx) => ctx.db.query("usage").unique());
+const setUsage = (
+	t: ReturnType<typeof setup>,
+	fields: { hourStart?: number; savesThisHour?: number; bytes?: number },
+) =>
+	t.run(async (ctx) => {
+		const now = Date.now();
+		const doc = await ctx.db.query("usage").unique();
+		const next = {
+			hourStart: now - (now % HOUR),
+			savesThisHour: 0,
+			bytes: 0,
+			...fields,
+		};
+		if (doc) await ctx.db.patch(doc._id, next);
+		else await ctx.db.insert("usage", next);
+	});
 
 /** The error a call threw, as the client sees its data. */
 async function failure(call: Promise<unknown>) {
@@ -100,7 +141,7 @@ describe("hands", () => {
 		for (const wrong of [other.editToken, "A".repeat(43), "", "x".repeat(5000)])
 			expect(
 				await failure(
-					t.mutation(api.hands.update, {
+					t.action(api.hands.update, {
 						publicId,
 						editToken: wrong,
 						record: cash,
@@ -109,7 +150,7 @@ describe("hands", () => {
 			).toMatchObject({ code: "not_found" });
 		expect((await t.query(api.hands.get, { publicId }))?.record).toEqual(mtt);
 
-		await t.mutation(api.hands.update, { publicId, editToken, record: cash });
+		await t.action(api.hands.update, { publicId, editToken, record: cash });
 		const hand = await t.query(api.hands.get, { publicId });
 		expect(hand?.record).toEqual(cash);
 		const [doc] = await t.run((ctx) =>
@@ -182,7 +223,7 @@ describe("hands", () => {
 		});
 		expect(
 			await failure(
-				t.mutation(api.hands.update, {
+				t.action(api.hands.update, {
 					publicId,
 					editToken,
 					record: { ...mtt, actions: mtt.actions.slice(1) },
@@ -194,7 +235,7 @@ describe("hands", () => {
 		);
 	});
 
-	it("rejects a record over 256 KB, raw text included", async () => {
+	it("rejects a record over 64 KB, raw text included", async () => {
 		const t = setup();
 		const source = mtt.source;
 		if (!source) throw new Error("The fixture has a source");
@@ -232,5 +273,185 @@ describe("hands", () => {
 		expect((data as { message: string }).message).toContain(
 			`${MAX_ACTIONS} actions`,
 		);
+	});
+
+	it("checks an untrusted record only inside the time-capped mutation", async () => {
+		const t = setup();
+		await t.action(api.hands.create, { record: mtt });
+		// Once, in `insert`; the action itself never runs the engine.
+		expect(migrate).toHaveBeenCalledTimes(1);
+		vi.mocked(migrate).mockClear();
+		await failure(t.action(api.hands.create, { record: { ...mtt, bb: -1 } }));
+		expect(migrate).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps only the fields the engine's schema knows", async () => {
+		const t = setup();
+		const source = mtt.source;
+		if (!source) throw new Error("The fixture has a source");
+		const junk = {
+			...mtt,
+			junk: "x".repeat(1000),
+			seats: mtt.seats.map((s) => ({ ...s, junk: 1 })),
+			actions: mtt.actions.map((a) => ({ ...a, junk: 1 })),
+			board: { ...mtt.board, junk: 1 },
+			tournament: { ...mtt.tournament, junk: 1 },
+			source: { ...source, junk: 1 },
+		};
+		const { publicId } = await t.action(api.hands.create, { record: junk });
+		const hand = await t.query(api.hands.get, { publicId });
+		expect(hand?.record).toEqual(mtt);
+		expect(JSON.stringify(hand)).not.toContain("junk");
+	});
+
+	it("keeps the error message short however many problems the record has", async () => {
+		const t = setup();
+		const seats = Array.from({ length: 8192 }, () => ({}));
+		const data = await failure(
+			t.action(api.hands.create, {
+				record: { ...mtt, seats, showdown: seats },
+			}),
+		);
+		expect(data).toMatchObject({ code: "invalid" });
+		expect((data as { message: string }).message.length).toBeLessThan(600);
+	});
+
+	it("says the same for every miss, in update and remove alike", async () => {
+		const t = setup();
+		const mine = await t.action(api.hands.create, { record: mtt });
+		const other = await t.action(api.hands.create, { record: mtt });
+		const misses = [
+			{ publicId: "0123456789abcdef", editToken: mine.editToken },
+			{ publicId: "../../etc", editToken: mine.editToken },
+			{ publicId: "", editToken: "" },
+			{ publicId: mine.publicId, editToken: "not a token" },
+			{ publicId: mine.publicId, editToken: "A".repeat(43) },
+			{ publicId: mine.publicId, editToken: other.editToken },
+		];
+		const seen: unknown[] = [];
+		for (const miss of misses) {
+			seen.push(
+				await failure(t.action(api.hands.update, { ...miss, record: cash })),
+			);
+			seen.push(await failure(t.mutation(api.hands.remove, miss)));
+		}
+		expect(seen[0]).toMatchObject({ code: "not_found" });
+		for (const data of seen) expect(data).toEqual(seen[0]);
+	});
+
+	describe("the guard", () => {
+		it("counts the bytes stored, and gives them back on remove", async () => {
+			const t = setup();
+			const a = await t.action(api.hands.create, { record: mtt });
+			const b = await t.action(api.hands.create, { record: cash });
+			expect(await usage(t)).toMatchObject({
+				savesThisHour: 2,
+				bytes: bytes(mtt) + bytes(cash),
+			});
+			await t.mutation(api.hands.remove, a);
+			expect((await usage(t))?.bytes).toBe(bytes(cash));
+			await t.mutation(api.hands.remove, b);
+			expect((await usage(t))?.bytes).toBe(0);
+			// A failed remove gives nothing back.
+			await failure(t.mutation(api.hands.remove, b));
+			expect((await usage(t))?.bytes).toBe(0);
+		});
+
+		it("accounts for a change of size in update", async () => {
+			const t = setup();
+			const saved = await t.action(api.hands.create, { record: mtt });
+			await t.action(api.hands.update, { ...saved, record: cash });
+			expect(await usage(t)).toMatchObject({
+				savesThisHour: 2,
+				bytes: bytes(cash),
+			});
+			await t.action(api.hands.update, { ...saved, record: mtt });
+			expect((await usage(t))?.bytes).toBe(bytes(mtt));
+		});
+
+		it(`refuses a save past ${MAX_SAVES_PER_HOUR} an hour, and keeps links working`, async () => {
+			const t = setup();
+			const saved = await t.action(api.hands.create, { record: mtt });
+			await setUsage(t, {
+				savesThisHour: MAX_SAVES_PER_HOUR,
+				bytes: bytes(mtt),
+			});
+			const data = await failure(t.action(api.hands.create, { record: cash }));
+			expect(data).toEqual({
+				code: "busy",
+				message: "Saving is temporarily unavailable. Try again later.",
+			});
+			expect(
+				await failure(t.action(api.hands.update, { ...saved, record: cash })),
+			).toEqual(data);
+			expect(
+				await t.run((ctx) => ctx.db.query("hands").collect()),
+			).toHaveLength(1);
+			expect(
+				(await t.query(api.hands.get, { publicId: saved.publicId }))?.record,
+			).toEqual(mtt);
+			// Deleting still works, and gives the bytes back.
+			await t.mutation(api.hands.remove, saved);
+			expect((await usage(t))?.bytes).toBe(0);
+		});
+
+		it("starts counting again in a new hour", async () => {
+			const t = setup();
+			const now = Date.now();
+			await setUsage(t, {
+				hourStart: now - (now % HOUR) - HOUR,
+				savesThisHour: MAX_SAVES_PER_HOUR,
+			});
+			await t.action(api.hands.create, { record: mtt });
+			expect((await usage(t))?.savesThisHour).toBe(1);
+		});
+
+		it("counts an invalid record against the hour, and stores nothing", async () => {
+			const t = setup();
+			await failure(t.action(api.hands.create, { record: { ...mtt, bb: -1 } }));
+			await failure(t.action(api.hands.create, { record: "x".repeat(70_000) }));
+			expect(await usage(t)).toMatchObject({ savesThisHour: 2, bytes: 0 });
+			expect(
+				await t.run((ctx) => ctx.db.query("hands").collect()),
+			).toHaveLength(0);
+		});
+
+		it(`refuses a save that would take the total past ${MAX_TOTAL_BYTES / 1024 / 1024} MB`, async () => {
+			const t = setup();
+			await setUsage(t, { bytes: MAX_TOTAL_BYTES - bytes(mtt) + 1 });
+			expect(
+				await failure(t.action(api.hands.create, { record: mtt })),
+			).toMatchObject({ code: "busy" });
+			expect(
+				await t.run((ctx) => ctx.db.query("hands").collect()),
+			).toHaveLength(0);
+			// Exactly at the ceiling is allowed.
+			await setUsage(t, { bytes: MAX_TOTAL_BYTES - bytes(mtt) });
+			const saved = await t.action(api.hands.create, { record: mtt });
+			expect((await usage(t))?.bytes).toBe(MAX_TOTAL_BYTES);
+			// An update that grows the hand is refused at the ceiling too.
+			expect(
+				await failure(
+					t.action(api.hands.update, {
+						...saved,
+						record: {
+							...mtt,
+							source: { ...mtt.source, rawText: `${mtt.source?.rawText} ` },
+						},
+					}),
+				),
+			).toMatchObject({ code: "busy" });
+			// One that shrinks it is not.
+			await t.action(api.hands.update, { ...saved, record: cash });
+			expect((await usage(t))?.bytes).toBe(
+				MAX_TOTAL_BYTES - bytes(mtt) + bytes(cash),
+			);
+		});
+
+		it("keeps the ceilings at their defaults", () => {
+			expect(MAX_RECORD_BYTES).toBe(64 * 1024);
+			expect(MAX_SAVES_PER_HOUR).toBe(300);
+			expect(MAX_TOTAL_BYTES).toBe(200 * 1024 * 1024);
+		});
 	});
 });

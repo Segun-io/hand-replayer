@@ -1,4 +1,5 @@
-import { type HandRecord, migrate, validate } from "@hand-replayer/engine";
+import type { Action, Board, HandRecord, Seat } from "@hand-replayer/engine";
+import { migrate, validate } from "@hand-replayer/engine";
 import { positionNames } from "@hand-replayer/table/positions";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -17,8 +18,27 @@ import {
  * only as a SHA-256. Every argument here comes from anyone on the internet.
  */
 
-/** The largest record kept, as UTF-8 JSON, raw text included. */
-export const MAX_RECORD_BYTES = 256 * 1024;
+// The guard. Anyone on the internet can save, so these three numbers bound
+// what they can store. They are defaults the owner can change: raise them
+// when real use needs more.
+
+/**
+ * The largest record kept, as UTF-8 JSON, raw text included. The issue said
+ * 256 KB; the largest real hand in the repo is 4.9 KB, so 64 KB leaves room
+ * for any real hand and stores a quarter as much junk per call.
+ */
+export const MAX_RECORD_BYTES = 64 * 1024;
+/**
+ * Saves (creates and updates, valid or not) across the whole deployment in
+ * one clock hour. Past it, saving waits for the next hour; links still work.
+ */
+export const MAX_SAVES_PER_HOUR = 300;
+/** All saved hands together, as UTF-8 JSON. */
+export const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
+
+const HOUR = 60 * 60 * 1000;
+/** How many schema or rule errors a message names. */
+const ERRORS_SHOWN = 5;
 /**
  * The most actions a saved hand may have. A real hand of No-Limit Hold'em has
  * a few dozen; this bounds the engine's replay of a record that is under the
@@ -34,15 +54,40 @@ const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 /** What `update` and `remove` say for an unknown id and a wrong token alike. */
 const NO_SUCH_HAND = "No saved hand has that id and edit token.";
 
-function reject(code: "too_large" | "invalid", message: string): never {
-	throw new ConvexError({ code, message });
+type Failure = { code: "too_large" | "invalid" | "busy"; message: string };
+
+/** What `create` and `update` say when a ceiling of the guard is reached. */
+const BUSY: Failure = {
+	code: "busy",
+	message: "Saving is temporarily unavailable. Try again later.",
+};
+
+class Rejected extends Error {
+	constructor(readonly failure: Failure) {
+		super(failure.message);
+	}
 }
+
+function reject(code: Failure["code"], message: string): never {
+	throw new Rejected({ code, message });
+}
+
+/** At most a few problems, each cut short: the message stays small. */
+function problems(messages: string[]) {
+	return messages
+		.slice(0, ERRORS_SHOWN)
+		.map((m) => (m.length > 80 ? `${m.slice(0, 79)}…` : m))
+		.join("; ");
+}
+
+const bytesOf = (json: string) => new TextEncoder().encode(json).length;
 
 /**
  * Checks a record from a client and returns it at the engine's current
- * version, or throws. The work is bounded before the engine runs: the record
- * is measured as JSON first, and its actions are counted before it is
- * replayed.
+ * version, holding only the fields the engine knows, or throws `Rejected`.
+ * The work is bounded before the engine runs: the record is measured as JSON
+ * first, and its actions are counted before it is replayed. Untrusted input
+ * reaches this only inside a mutation, whose time limit bounds it.
  */
 export function checkRecord(input: unknown): HandRecord {
 	let json: string | undefined;
@@ -52,7 +97,7 @@ export function checkRecord(input: unknown): HandRecord {
 		json = undefined;
 	}
 	if (json === undefined) reject("invalid", "The hand is not a JSON object.");
-	if (new TextEncoder().encode(json).length > MAX_RECORD_BYTES)
+	if (bytesOf(json) > MAX_RECORD_BYTES)
 		reject(
 			"too_large",
 			`The hand is larger than ${MAX_RECORD_BYTES / 1024} KB, so it can't be saved.`,
@@ -69,21 +114,107 @@ export function checkRecord(input: unknown): HandRecord {
 	try {
 		record = migrate(value);
 	} catch (error) {
+		// `migrate` names every schema error, which can run to megabytes.
+		const message = error instanceof Error ? error.message : String(error);
 		reject(
 			"invalid",
-			`The hand is not a valid record: ${error instanceof Error ? error.message : String(error)}`,
+			`The hand is not a valid record: ${problems(message.split("; "))}`,
 		);
 	}
 	const errors = validate(record);
 	if (errors.length)
 		reject(
 			"invalid",
-			`The hand is not a valid record: ${errors
-				.slice(0, 5)
-				.map((e) => `${e.path}: ${e.reason}`)
-				.join("; ")}`,
+			`The hand is not a valid record: ${problems(errors.map((e) => `${e.path}: ${e.reason}`))}`,
 		);
-	return record;
+	return known(record);
+}
+
+/**
+ * Every key of a type, as an object with one entry per key. Listing them this
+ * way makes the type check fail when the engine adds a field, so a new field
+ * is never dropped without anyone noticing.
+ */
+type Keys<T> = { [K in T extends unknown ? keyof T : never]-?: true };
+type Showdown = NonNullable<HandRecord["showdown"]>[number];
+
+const RECORD_KEYS: Keys<HandRecord> = {
+	version: true,
+	schemaVersion: true,
+	game: true,
+	tableSize: true,
+	sb: true,
+	bb: true,
+	ante: true,
+	anteType: true,
+	straddle: true,
+	currency: true,
+	seats: true,
+	buttonSeat: true,
+	heroSeat: true,
+	actions: true,
+	board: true,
+	secondBoard: true,
+	showdown: true,
+	rake: true,
+	tournament: true,
+	source: true,
+	notes: true,
+};
+const SEAT_KEYS: Keys<Seat> = {
+	seat: true,
+	name: true,
+	stack: true,
+	cards: true,
+};
+const ACTION_KEYS: Keys<Action> = {
+	seat: true,
+	street: true,
+	type: true,
+	kind: true,
+	amount: true,
+};
+const BOARD_KEYS: Keys<Board> = { flop: true, turn: true, river: true };
+const SHOWDOWN_KEYS: Keys<Showdown> = { seat: true, type: true, cards: true };
+const TOURNAMENT_KEYS: Keys<NonNullable<HandRecord["tournament"]>> = {
+	id: true,
+	name: true,
+	buyIn: true,
+	level: true,
+	playersLeft: true,
+	payouts: true,
+};
+const SOURCE_KEYS: Keys<NonNullable<HandRecord["source"]>> = {
+	site: true,
+	originalHandId: true,
+	playedAt: true,
+	rawText: true,
+};
+
+function pick<T>(value: T, keys: Keys<T>): T {
+	return Object.fromEntries(
+		Object.entries(value as object).filter(([key]) => Object.hasOwn(keys, key)),
+	) as T;
+}
+const maybe = <T>(value: T | undefined, keys: Keys<T>) =>
+	value === undefined ? undefined : pick(value, keys);
+
+/** The record with only the fields the engine's schema knows. */
+function known(record: HandRecord): HandRecord {
+	const kept = {
+		...pick(record, RECORD_KEYS),
+		seats: record.seats.map((s) => pick(s, SEAT_KEYS)),
+		actions: record.actions.map((a) => pick(a, ACTION_KEYS)),
+		board: pick(record.board, BOARD_KEYS),
+		secondBoard: maybe(record.secondBoard, BOARD_KEYS),
+		showdown: record.showdown?.map((s) => pick(s, SHOWDOWN_KEYS)),
+		tournament: maybe(record.tournament, TOURNAMENT_KEYS),
+		source: maybe(record.source, SOURCE_KEYS),
+	};
+	// Fields the record didn't have stay absent rather than `undefined`.
+	return Object.fromEntries(
+		Object.entries(kept).filter(([, value]) => value !== undefined),
+	) as unknown as HandRecord;
 }
 
 /** The fields copied out of the record, so hands can be found by them. */
@@ -168,9 +299,68 @@ async function owned(
 }
 
 /**
+ * The guard's counts, in one document, changed in the same mutation as the
+ * hands they count so they can't drift. Every save writes it, so saves are
+ * serialized on it; that is cheap because the hourly ceiling caps those
+ * writes at a few hundred an hour, and once it is reached a save only reads
+ * the document and fails, which conflicts with nothing.
+ */
+async function usageOf(ctx: MutationCtx) {
+	const now = Date.now();
+	const hourStart = now - (now % HOUR);
+	const doc = await ctx.db.query("usage").unique();
+	const usage = {
+		bytes: doc?.bytes ?? 0,
+		savesThisHour: doc && doc.hourStart === hourStart ? doc.savesThisHour : 0,
+		hourStart,
+	};
+	const write = async () => {
+		if (doc) await ctx.db.replace(doc._id, usage);
+		else await ctx.db.insert("usage", usage);
+	};
+	return { usage, write };
+}
+
+/**
+ * Counts a save against the hour and checks the record. Throws `BUSY` with
+ * nothing written when the hour is used up. Otherwise the count is written
+ * whatever the record turns out to be, so a stream of bad records is
+ * bounded by the hour like good ones; the caller then returns the failure
+ * instead of throwing, which would undo the count.
+ */
+async function admit(ctx: MutationCtx, record: unknown, freedBytes: number) {
+	const counter = await usageOf(ctx);
+	const { usage } = counter;
+	if (usage.savesThisHour >= MAX_SAVES_PER_HOUR) throw new ConvexError(BUSY);
+	usage.savesThisHour += 1;
+	let checked: HandRecord;
+	try {
+		checked = checkRecord(record);
+	} catch (error) {
+		if (!(error instanceof Rejected)) throw error;
+		await counter.write();
+		return { ok: false as const, failure: error.failure };
+	}
+	const bytes = bytesOf(JSON.stringify(checked));
+	if (usage.bytes - freedBytes + bytes > MAX_TOTAL_BYTES) {
+		await counter.write();
+		return { ok: false as const, failure: BUSY };
+	}
+	usage.bytes += bytes - freedBytes;
+	return { ok: true as const, checked, bytes, write: counter.write };
+}
+
+/**
  * Saves a hand. Returns its public id and its edit token; the token is not
- * kept and can't be got again. An action, so that the id and the token come
- * from the platform's real random source rather than a mutation's seeded one.
+ * kept and can't be got again.
+ *
+ * An action, so that the id and the token come from a random source Convex
+ * documents no determinism for. The docs describe a mutation's randomness as
+ * seeded, with the seed an implicit argument, so that a mutation can be
+ * replayed; they promise nothing about that seed being secret. An edit token
+ * is a secret, so it is made here. The action does no other work: the
+ * record is checked only inside `insert`, whose time limit bounds whatever
+ * the engine does with it.
  */
 export const create = action({
 	args: { record: v.any() },
@@ -178,19 +368,18 @@ export const create = action({
 		ctx,
 		{ record },
 	): Promise<{ publicId: string; editToken: string }> => {
-		// Checked here too, so a bad record costs no write and no id.
-		checkRecord(record);
 		const editToken = randomEditToken();
 		const editTokenHash = await sha256(editToken);
 		// 62^16 ids: a clash is all but impossible, but costs only a retry.
 		for (let attempt = 0; attempt < 3; attempt++) {
 			const publicId = randomPublicId();
-			const saved = await ctx.runMutation(internal.hands.insert, {
+			const result = await ctx.runMutation(internal.hands.insert, {
 				publicId,
 				editTokenHash,
 				record,
 			});
-			if (saved) return { publicId, editToken };
+			if (result.ok) return { publicId, editToken };
+			if (result.failure) throw new ConvexError(result.failure);
 		}
 		throw new ConvexError({
 			code: "unavailable",
@@ -199,21 +388,32 @@ export const create = action({
 	},
 });
 
+/**
+ * Stores a hand under an id. Returns `{ ok: false }` with no `failure` when
+ * the id is taken, so `create` tries another.
+ */
 export const insert = internalMutation({
 	args: { publicId: v.string(), editTokenHash: v.string(), record: v.any() },
-	handler: async (ctx, { publicId, editTokenHash, record }) => {
-		const checked = checkRecord(record);
-		if (await byPublicId(ctx, publicId)) return false;
+	handler: async (
+		ctx,
+		{ publicId, editTokenHash, record },
+	): Promise<{ ok: boolean; failure?: Failure }> => {
+		if (await byPublicId(ctx, publicId)) return { ok: false };
+		const admitted = await admit(ctx, record, 0);
+		if (!admitted.ok) return admitted;
+		const { checked, bytes } = admitted;
 		const now = Date.now();
 		await ctx.db.insert("hands", {
 			publicId,
 			editTokenHash,
 			record: checked,
+			bytes,
 			...queryFields(checked),
 			createdAt: now,
 			updatedAt: now,
 		});
-		return true;
+		await admitted.write();
+		return { ok: true };
 	},
 });
 
@@ -241,16 +441,36 @@ export const get = query({
 	},
 });
 
-export const update = mutation({
+/**
+ * Replaces a saved hand's record. An action over `replace`, like `create`,
+ * so that a bad record still counts against the hour.
+ */
+export const update = action({
 	args: { publicId: v.string(), editToken: v.string(), record: v.any() },
-	handler: async (ctx, { publicId, editToken, record }) => {
+	handler: async (ctx, args): Promise<null> => {
+		const failure = await ctx.runMutation(internal.hands.replace, args);
+		if (failure) throw new ConvexError(failure);
+		return null;
+	},
+});
+
+export const replace = internalMutation({
+	args: { publicId: v.string(), editToken: v.string(), record: v.any() },
+	handler: async (
+		ctx,
+		{ publicId, editToken, record },
+	): Promise<Failure | null> => {
 		const hand = await owned(ctx, publicId, editToken);
-		const checked = checkRecord(record);
+		const admitted = await admit(ctx, record, hand.bytes);
+		if (!admitted.ok) return admitted.failure;
+		const { checked, bytes } = admitted;
 		await ctx.db.patch(hand._id, {
 			record: checked,
+			bytes,
 			...queryFields(checked),
 			updatedAt: Date.now(),
 		});
+		await admitted.write();
 		return null;
 	},
 });
@@ -261,6 +481,11 @@ export const remove = mutation({
 	handler: async (ctx, { publicId, editToken }) => {
 		const hand = await owned(ctx, publicId, editToken);
 		await ctx.db.delete(hand._id);
+		// Not counted against the hour: it frees space, and needs a hand's
+		// token, so it can happen once per save at most.
+		const { usage, write } = await usageOf(ctx);
+		usage.bytes = Math.max(0, usage.bytes - hand.bytes);
+		await write();
 		return null;
 	},
 });

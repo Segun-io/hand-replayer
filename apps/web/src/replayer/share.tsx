@@ -132,8 +132,9 @@ export function ShareDialog(props: {
 									: "Share this hand"}
 							</DialogTitle>
 							<DialogDescription>
-								Anyone with the link can watch the hand. Names are hidden when
-								it opens, and anyone watching can show them.
+								Anyone with the link gets the whole hand: every player's screen
+								name, which seat is the hero, and the original hand history.
+								Names start hidden on the page, but anyone can show them.
 							</DialogDescription>
 						</DialogHeader>
 						<CopyField

@@ -17,6 +17,8 @@ export default defineSchema({
 		 * with the engine's validator. Read it through `migrate()`.
 		 */
 		record: v.any(),
+		/** The record's size as UTF-8 JSON, as counted in `usage.bytes`. */
+		bytes: v.number(),
 		// Copied out of the record so that hands can be found by them later.
 		site: v.optional(v.string()),
 		game: v.string(),
@@ -34,4 +36,16 @@ export default defineSchema({
 	})
 		.index("by_publicId", ["publicId"])
 		.index("by_tournamentId", ["tournamentId"]),
+	/**
+	 * One document: the guard's counts across the whole deployment, kept by
+	 * the mutations that save and delete hands. See the ceilings in hands.ts.
+	 */
+	usage: defineTable({
+		/** The start of the clock hour `savesThisHour` counts, in ms. */
+		hourStart: v.number(),
+		/** Creates and updates in that hour, valid or not. */
+		savesThisHour: v.number(),
+		/** The sum of every saved hand's `bytes`. */
+		bytes: v.number(),
+	}),
 });

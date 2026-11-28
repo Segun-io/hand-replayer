@@ -83,7 +83,10 @@ export function ReplayView(props: {
 	embed?: boolean;
 	/** The wordmark links to the home page. */
 	home?: boolean;
-	/** Whether names start hidden; a saved hand opens with them hidden. */
+	/**
+	 * Whether names start hidden; a saved hand opens with them hidden. Hiding
+	 * names also hides the hand and tournament numbers.
+	 */
 	hideNames?: boolean;
 }) {
 	const { hands, index } = props;
@@ -92,7 +95,7 @@ export function ReplayView(props: {
 	const [anonymize, setAnonymize] = useState(props.hideNames ?? false);
 	const [speed, setSpeed] = useState<Speed>(1);
 	const handId = useId();
-	const { title, detail } = handTitle(record);
+	const { title, detail } = handTitle(record, anonymize);
 
 	// Study mode: every hand the record knows is face up from the deal, which
 	// is what lets equity be shown on every street.
@@ -152,7 +155,7 @@ export function ReplayView(props: {
 							// The list never changes, and a paste can hold a hand twice.
 							// biome-ignore lint/suspicious/noArrayIndexKey: see above.
 							<option key={i} value={i}>
-								{handOption(h, i)}
+								{handOption(h, i, anonymize)}
 							</option>
 						))}
 					</select>

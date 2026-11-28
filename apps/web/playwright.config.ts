@@ -2,6 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
 	testDir: "./e2e",
+	// Runs once the web servers are up: waits for the functions themselves.
+	globalSetup: "./e2e/backend-ready.ts",
 	fullyParallel: true,
 	use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:4173" },
 	webServer: [
