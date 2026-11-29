@@ -366,7 +366,10 @@ type PostFields = Pick<
 >;
 
 /** Who posts what in a hand built in the editor. */
-function blindSeats(r: Pick<HandRecord, "seats" | "buttonSeat">) {
+function blindSeats(r: {
+	seats: readonly { seat: number }[];
+	buttonSeat: number;
+}) {
 	const order = clockwise(
 		r.seats.map((s) => s.seat),
 		r.buttonSeat,
@@ -1551,15 +1554,49 @@ const blankSeat = (draft: Draft, seat: number): SeatDraft => {
  * The empty seat a new player takes: going round from the anchor's right,
  * the seat after the first player who has an empty seat after them. In a
  * hand seated in order that is seat n + 1, so the new player is the last row.
+ *
+ * A loaded hand keeps its button, so a new player who sits between the
+ * button and the big blind posts a blind, and the blinds go to other players
+ * than in the hand as played. There the empty seats where a new player posts
+ * nothing are tried first, in the same order: from the big blind (or the
+ * straddle) round to the button, the button's own seat included when it is
+ * empty (issue #95, N23). Only when there is none, as heads-up, does the
+ * first rule choose.
  */
 function emptySeat(draft: Draft): number | null {
 	const taken = new Set(draft.seats.map((s) => s.seat));
 	const order = tableOrder(draft).map((s) => s.seat);
-	for (const seat of [...order.slice(1).reverse(), order[0]]) {
-		const next = (seat % draft.tableSize) + 1;
-		if (!taken.has(next)) return next;
+	const seats = [...order.slice(1).reverse(), order[0]]
+		.map((seat) => (seat % draft.tableSize) + 1)
+		.filter((seat) => !taken.has(seat));
+	const free = loaded(draft) ? postFree(draft) : new Set<number>();
+	return seats.find((seat) => free.has(seat)) ?? seats[0] ?? null;
+}
+
+/**
+ * The empty seats where a new player would post nothing, the button staying
+ * where it is: those after the last forced blind (the big blind, or the
+ * straddle while the hand has one) up to the button's seat. None heads-up,
+ * where every new player changes who posts.
+ */
+function postFree(draft: Draft): Set<number> {
+	const free = new Set<number>();
+	if (draft.seats.length < 3) return free;
+	const taken = new Set(draft.seats.map((s) => s.seat));
+	const blinds = blindSeats(draft);
+	const last =
+		draft.straddle.trim() !== "" && blinds.straddle !== null
+			? blinds.straddle
+			: blinds.bb;
+	for (
+		let seat = (last % draft.tableSize) + 1;
+		seat !== last;
+		seat = (seat % draft.tableSize) + 1
+	) {
+		if (!taken.has(seat)) free.add(seat);
+		if (seat === draft.buttonSeat) break;
 	}
-	return null;
+	return free;
 }
 
 /**
