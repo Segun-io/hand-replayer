@@ -16,8 +16,9 @@ import {
 	type WebSocketRoute,
 } from "@playwright/test";
 import { CLOUDFLARE_WAIT, saveInDialog } from "./person-check";
+import { BACKEND } from "./servers";
 
-// These tests save hands in the local Convex backend that Playwright starts.
+// These tests save hands in this run's local Convex backend.
 
 const read = (path: string) =>
 	readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
@@ -43,7 +44,11 @@ async function routeConvex(
 	} = {},
 ) {
 	const sockets: { page: WebSocketRoute; received: number }[] = [];
-	await page.routeWebSocket(/127\.0\.0\.1:3210/, (ws) => {
+	// The page's WebSocket to this run's backend, and no other.
+	const backendSocket = new RegExp(
+		`^wss?://${new URL(BACKEND).host.replace(/\./g, "\\.")}/`,
+	);
+	await page.routeWebSocket(backendSocket, (ws) => {
 		const socket = { page: ws, received: 0 };
 		sockets.push(socket);
 		const server = ws.connectToServer();
@@ -214,7 +219,7 @@ const DUMMY_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
 
 /** Saves a record through the local backend's HTTP API, as any client could. */
 async function saveDirectly(record: unknown) {
-	const response = await fetch("http://127.0.0.1:3210/api/action", {
+	const response = await fetch(`${BACKEND}/api/action`, {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({
@@ -382,7 +387,7 @@ async function routeCreate(
 	handle: (route: Route) => Promise<void> | void,
 ) {
 	const calls = { count: 0 };
-	await page.route(/127\.0\.0\.1:3210\/api\/action$/, (route) => {
+	await page.route(`${BACKEND}/api/action`, (route) => {
 		const request = route.request();
 		if (request.method() === "OPTIONS")
 			return route.fulfill({ status: 204, headers: CORS });
@@ -607,7 +612,7 @@ function cloudflareRequests(page: Page) {
 
 /** Calls `hands:create` through the local backend's HTTP API. */
 async function createDirectly(args: Record<string, unknown>) {
-	const response = await fetch("http://127.0.0.1:3210/api/action", {
+	const response = await fetch(`${BACKEND}/api/action`, {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({ path: "hands:create", args, format: "json" }),
