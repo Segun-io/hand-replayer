@@ -205,11 +205,16 @@ export function awardsByCards(
 					? pot.eligible
 					: pot.eligible.filter((seat) => run.rank(seat) === best);
 			const k = sharers.length;
+			// The most a run of n chips pays one sharer: an even share and all
+			// its odd chips. A run may be either half, and the smaller half can
+			// have more odd chips than the larger (#89, from the review of #87,
+			// R4): 5 chips shared by three pay one of them 3, 6 chips 2.
+			const top = (n: number) => Math.floor(n / k) + (n % k);
 			for (const seat of sharers) {
 				const [least, most] = range[seat] ?? [0, 0];
 				range[seat] = [
 					least + Math.floor(run.least / k),
-					most + Math.floor(run.most / k) + (run.most % k),
+					most + Math.max(top(run.least), top(run.most)),
 				];
 			}
 		}
