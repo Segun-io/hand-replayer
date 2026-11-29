@@ -1407,7 +1407,7 @@ describe("hands", () => {
 			const hands = sources["../convex/hands.ts"];
 			expect([...hands.matchAll(/verifyPerson\(/g)]).toHaveLength(2);
 			expect(hands).toMatch(
-				/export const create = action\(\{[\s\S]*?await verifyPerson\(turnstileToken\);/,
+				/export const create\b[^=]*= action\(\{[\s\S]*?await verifyPerson\(turnstileToken\);/,
 			);
 		});
 	});
