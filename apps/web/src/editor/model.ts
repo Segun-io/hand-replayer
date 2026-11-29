@@ -1696,15 +1696,61 @@ export function fitNote(old: string, text: string, end?: number): FittedNote {
 	);
 }
 
-/** An action's note, as `fitNote` keeps it. */
+/** How long a note is in each of its two limits. */
+export interface NoteSize {
+	/** Characters as a reader sees them (`noteLength`). */
+	chars: number;
+	/** UTF-16 code units. */
+	units: number;
+}
+
+/** The size of `text` in both limits. */
+export function noteSize(text: string): NoteSize {
+	return { chars: noteLength(text), units: text.length };
+}
+
+/** The larger of two sizes in each count: the most a note has been. */
+export function largest(a: NoteSize, b: NoteSize): NoteSize {
+	return {
+		chars: Math.max(a.chars, b.chars),
+		units: Math.max(a.units, b.units),
+	};
+}
+
+/**
+ * Whether a step back through the field's own history (an undo) may put
+ * `text` in a note that has been at most `most` in this editor: when it is
+ * within both limits, or no longer than `most` in characters and in code
+ * units. So in a note longer than the limits, which only another program
+ * writes, a deletion can be undone (review of #88, N15), also after a
+ * change that gave the note more characters and fewer code units (review
+ * of #100, N8), and no undo gives a note longer than it has been.
+ */
+export function historyFits(text: string, most: NoteSize): boolean {
+	return (
+		noteFits(text) ||
+		(text.length <= most.units && noteLength(text) <= most.chars)
+	);
+}
+
+/**
+ * An action's note, as `fitNote` keeps it. With `most`, the most the note
+ * has been in this editor (`historyFits`), the text is an undo, and is
+ * taken whole when `historyFits` says it may be. A redo is taken as any
+ * input is (review of #100, N11).
+ */
 export function setNote(
 	draft: Draft,
 	index: number,
 	text: string,
 	end?: number,
+	most?: NoteSize,
 ): Draft {
 	const { [index]: old = "", ...rest } = draft.notes;
-	const { note } = fitNote(old, text, end);
+	const { note } =
+		most !== undefined && historyFits(text, most)
+			? { note: text }
+			: fitNote(old, text, end);
 	if (note === old) return draft;
 	return { ...draft, notes: note ? { ...rest, [index]: note } : rest };
 }
