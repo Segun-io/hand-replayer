@@ -172,7 +172,10 @@ describe("storage that can't be used", () => {
 		throw new DOMException("Access is denied.", "SecurityError");
 	};
 	const full = () => {
-		throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+		throw new DOMException(
+			"The quota has been exceeded.",
+			"QuotaExceededError",
+		);
 	};
 
 	it("gives the empty list and throws nothing where the browser refuses storage", () => {
@@ -211,9 +214,9 @@ describe("storage that can't be used", () => {
 		])
 			expect(savedHandsIn(value, null), value).toEqual([]);
 		// A token among other things is still a token.
-		expect(savedHandsIn(`{"x":1,"${A}":"${tokenOf(A)}"}`, "nonsense")).toEqual(
-			[{ publicId: A, editToken: tokenOf(A) }],
-		);
+		expect(savedHandsIn(`{"x":1,"${A}":"${tokenOf(A)}"}`, "nonsense")).toEqual([
+			{ publicId: A, editToken: tokenOf(A) },
+		]);
 	});
 
 	it("lists a hand without its words when its summary is something else, and never throws", () => {
@@ -389,7 +392,7 @@ describe("a row's words", () => {
 		});
 	});
 
-	it("say \"Tournament hand\" for a tournament with no name, and cut a long one", () => {
+	it('say "Tournament hand" for a tournament with no name, and cut a long one', () => {
 		const unnamed = { ...mtt, tournament: { ...mtt.tournament, name: "  " } };
 		expect(summarize(unnamed as HandRecord).title).toBe("Tournament hand");
 		const long = {
