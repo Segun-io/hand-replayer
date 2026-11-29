@@ -39,17 +39,66 @@ const cardsOf = (b: Board | undefined, upTo: number): Card[] =>
 	] as Card[];
 
 /**
- * The share of the deductions each side pot pays: in proportion to its size,
- * rounded down, with the main pot taking what is left. That matches most real
- * raked GGPoker side-pot hands, but not all; GGPoker's rule is not published.
+ * The share of the deductions each pot pays, main pot first. GGPoker doesn't
+ * publish its rule; this one is inferred from real hands (#43, R3). Through
+ * the exporter, its collected lines equal the original's in 45 of 50 real
+ * raked GGPoker hands with side pots, where splitting in proportion to the
+ * pots matched 17:
+ *
+ * - every part but the Rake (the Jackpot fee, in the 43 of those hands that
+ *   have one) comes from the largest pot;
+ * - the Rake is 5% of each pot, the largest after that fee, rounded down;
+ * - when that is more than the Rake, which is capped, each pot's share is
+ *   scaled down to it and rounded, and the largest pot takes what rounding
+ *   leaves; when it is less, the largest pot takes the rest.
+ *
+ * The 5% and the cap are not in the record and not published; they are what
+ * fits those hands. Three choices here are guesses the hands don't settle:
+ * taking the 5% after the fee (before it gives the same 45 of 50, and the
+ * same 22,925 of all 22,972 real raked hands), the first of two equal largest
+ * pots (none of the 50 has two), and where the guard below moves what is
+ * left. A record whose parts don't add up to its rake counts it all as Rake.
  */
-function splitRake(pots: Pot[], rake: number): number[] {
-	const total = pots.reduce((sum, p) => sum + p.amount, 0);
-	const shares = pots.map((p, k) =>
-		k === 0 || total === 0 ? 0 : Math.floor((rake * p.amount) / total),
+export function splitRake(
+	pots: Pot[],
+	rake: number,
+	deductions: HandRecord["deductions"],
+): number[] {
+	const amounts = pots.map((p) => p.amount);
+	const largest = amounts.indexOf(Math.max(...amounts));
+	const listed =
+		deductions && deductions.reduce((sum, d) => sum + d.amount, 0) === rake
+			? deductions
+			: undefined;
+	const fees = listed
+		? listed.reduce((sum, d) => (d.kind === "rake" ? sum : sum + d.amount), 0)
+		: 0;
+	const own = rake - fees;
+	const shares = amounts.map((p, k) =>
+		Math.floor(((p - (k === largest ? fees : 0)) * 5) / 100),
 	);
-	shares[0] = rake - shares.slice(1).reduce((a, b) => a + b, 0);
-	return shares;
+	const total = shares.reduce((a, b) => a + b, 0);
+	const scaled =
+		total > own ? shares.map((x) => Math.round((x * own) / total)) : shares;
+	scaled[largest] += own - scaled.reduce((a, b) => a + b, 0) + fees;
+	// A pot gives between nothing and all it holds. Past that, what is left
+	// comes from the earliest pots that still have room; and where rounding
+	// took the largest pot below nothing (four pots of 20 and a Rake of 2,
+	// review of #76, N2), the excess goes back to the latest pots that give
+	// something.
+	const clamped = scaled.map((x, k) => Math.min(Math.max(x, 0), amounts[k]));
+	let left = rake - clamped.reduce((a, b) => a + b, 0);
+	for (let k = 0; left > 0 && k < amounts.length; k++) {
+		const more = Math.min(amounts[k] - clamped[k], left);
+		clamped[k] += more;
+		left -= more;
+	}
+	for (let k = amounts.length - 1; left < 0 && k >= 0; k--) {
+		const less = Math.min(clamped[k], -left);
+		clamped[k] -= less;
+		left += less;
+	}
+	return clamped;
 }
 
 /**
@@ -321,7 +370,9 @@ export function exportGGPoker(
 	writeShows(true);
 
 	// Awards: each pot to its best shown hand, run by run, the first run taking
-	// the odd chip. GGPoker labels every pot "pot" and lists the main pot first.
+	// the odd chip, as in 72 of 89 real run-it-twice hands with an odd amount
+	// (the second run took it in the other 17; #43, R9). GGPoker labels every
+	// pot "pot" and lists the main pot first.
 	const boards = second ? [record.board, second] : [record.board];
 	const value = (seat: number, b: Board) => {
 		const hole = holeOf(seat);
@@ -329,7 +380,7 @@ export function exportGGPoker(
 	};
 	const rank = (b: Board) => (seat: number) =>
 		entries.find((e) => e.seat === seat)?.type === "show" ? value(seat, b) : -1;
-	const rakes = splitRake(final.pots, record.rake);
+	const rakes = splitRake(final.pots, record.rake, record.deductions);
 	const won = boards.map(() => new Map<number, number>());
 	const potLines = boards.map((b, run) =>
 		final.pots.flatMap((pot, k) => {

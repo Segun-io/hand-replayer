@@ -1,6 +1,8 @@
 // #47: `validate` never accepts a record that ends with a pot nobody can
 // win, or one that `awardPots` throws on, chips are conserved at every step,
-// and no player wins from another more than they could have put in. The fixed records are in `rules.test.ts`; these searches look for
+// and a player with the best hand wins from each other player exactly what
+// that player put in, up to what the winner could have put in: no more, and
+// no less. The fixed records are in `rules.test.ts`; these searches look for
 // records nobody thought of. The seeded random search runs with the other
 // tests. The exhaustive walk takes about 16 s, so it runs only when asked:
 // `pnpm --filter @hand-replayer/engine test:walk`.
@@ -19,6 +21,52 @@ const engine = { validate, replay, legalActions };
 // The engine has no Node types; vitest runs in Node.
 const env = (globalThis as { process?: { env: Record<string, string> } })
 	.process?.env;
+// What each seat put in, read from the record alone, so that the limit below
+// doesn't move with the rule under test: `settle` lowers a folded player's
+// `contributed` by what it gives back, so a limit built from the final state
+// falls with it and can't see a folded player given too much back (review of
+// #68, R1). A post pays its amount; dead posts and the big blind's ante are
+// dead money and count for no one. A call pays its amount and a bet or raise
+// brings the seat's bet on the street to its amount. When a street's betting
+// ends, the uncalled part of the largest bet goes back to the player who made
+// it if they are still in, as the rules say; a folded player gets nothing back
+// here.
+const ledger = (record: HandRecord) => {
+	const putIn = new Map(record.seats.map((p) => [p.seat, 0]));
+	const folded = new Set<number>();
+	let dead = 0;
+	let bets = new Map<number, number>();
+	const endStreet = () => {
+		const sorted = [...bets].sort((a, b) => b[1] - a[1]);
+		const [top, second] = [sorted[0], sorted[1]?.[1] ?? 0];
+		if (top && top[1] > second && !folded.has(top[0]))
+			putIn.set(top[0], (putIn.get(top[0]) ?? 0) - (top[1] - second));
+		bets = new Map();
+	};
+	let street = "preflop";
+	for (const a of record.actions) {
+		if (a.street !== street) {
+			endStreet();
+			street = a.street;
+		}
+		const bet = bets.get(a.seat) ?? 0;
+		// `onStreet` is false for an ante, which is put in but is no bet on the street.
+		const pay = (n: number, onStreet = true) => {
+			putIn.set(a.seat, (putIn.get(a.seat) ?? 0) + n);
+			if (onStreet) bets.set(a.seat, bet + n);
+		};
+		if (a.type === "post") {
+			if (a.kind === "dead" || (a.kind === "ante" && record.anteType === "bb"))
+				dead += a.amount;
+			else pay(a.amount, a.kind !== "ante");
+		}
+		if (a.type === "call") pay(a.amount);
+		if (a.type === "bet" || a.type === "raise") pay(a.amount - bet);
+		if (a.type === "fold") folded.add(a.seat);
+	}
+	endStreet();
+	return { putIn, dead };
+};
 const problems = (record: HandRecord, states: State[]) => {
 	const total = record.seats.reduce((n, p) => n + p.stack, 0);
 	const found: string[] = [];
@@ -36,11 +84,20 @@ const problems = (record: HandRecord, states: State[]) => {
 	try {
 		awardPots(s, { rank: (seat) => seat });
 		// Once the betting is over, a player with the best hand wins from each
-		// player at most what they could have put in, what they put in plus
-		// what they have behind, and the dead money.
-		const dead =
-			s.pots.reduce((n, p) => n + p.amount, 0) -
-			s.players.reduce((n, p) => n + p.contributed, 0);
+		// player exactly what that player put in, up to what the winner could
+		// have put in (all of their stack but their dead posts), and the dead
+		// money: no less, and no more.
+		const { putIn, dead } = ledger(record);
+		const deadOf = (seat: number) =>
+			record.actions.reduce(
+				(n, a) =>
+					a.type === "post" &&
+					a.seat === seat &&
+					(a.kind === "dead" || (a.kind === "ante" && record.anteType === "bb"))
+						? n + a.amount
+						: n,
+				0,
+			);
 		// The betting is over when nobody is to act once the posts are done,
 		// that is after a player has acted, or when the flop could be dealt.
 		const over =
@@ -49,13 +106,15 @@ const problems = (record: HandRecord, states: State[]) => {
 				!!record.board.flop ||
 				!validate({ ...record, board: { flop: ["2c", "7d", "9h"] } }).length);
 		for (const best of s.players.filter((p) => over && !p.folded)) {
-			const most = best.contributed + best.stack;
+			const start = record.seats.find((p) => p.seat === best.seat)?.stack ?? 0;
+			const most = start - deadOf(best.seat);
 			const won = awardPots(s, {
 				rank: (seat) => (seat === best.seat ? 1 : 0),
 			})[best.seat];
 			const limit =
-				dead + s.players.reduce((n, p) => n + Math.min(p.contributed, most), 0);
-			if (won > limit) found.push(`seat ${best.seat} wins more than it covers`);
+				dead + [...putIn.values()].reduce((n, c) => n + Math.min(c, most), 0);
+			if (won !== limit)
+				found.push(`seat ${best.seat} wins ${won}, not its limit ${limit}`);
 		}
 	} catch (e) {
 		found.push(String(e));

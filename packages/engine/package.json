@@ -9,6 +9,7 @@
 	"scripts": {
 		"check-types": "tsc --noEmit",
 		"test": "vitest run",
+		"test:bench": "HAND_REPLAYER_BENCHMARKS=1 vitest run",
 		"test:walk": "HAND_REPLAYER_WALK=1 vitest run src/rules.search.test.ts"
 	},
 	"devDependencies": {

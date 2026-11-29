@@ -54,6 +54,7 @@ describe("the fingerprint", () => {
 
 	it("doesn't change when the GGPoker exporter's rule for names does", () => {
 		const before = exportGGPoker(mtt);
+		expect(fingerprint(mtt)).toBe("522eb5d1a50d9393");
 		flipped.title = true;
 		try {
 			expect(exportGGPoker(mtt)).not.toBe(before);

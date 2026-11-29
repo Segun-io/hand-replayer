@@ -150,5 +150,9 @@ describe("evaluate", () => {
 			previous = cards;
 		}
 		expect(categories.size).toBeGreaterThanOrEqual(8);
-	});
+		// This checks values, not speed. Its 20,000 hands took 1.3 s on a
+		// developer's Mac and 2.3 to 3.1 s in CI, and 9.5 and 11.7 s on a loaded
+		// machine, past vitest's default 5 s (review of #68, R2). The time
+		// limit only stops a test that hangs.
+	}, 120_000);
 });

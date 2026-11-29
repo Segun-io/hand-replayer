@@ -3,6 +3,7 @@ import gtowCash from "../../../../docs/research/gtow/pokerstars_cash_6max_3bet.t
 import gtowMtt from "../../../../docs/research/gtow/pokerstars_mtt_8max_bbante_allin.txt?raw";
 import sampleCash from "../../../../docs/research/samples/pokerstars_cash.txt?raw";
 import sampleMtt from "../../../../docs/research/samples/pokerstars_mtt.txt?raw";
+import { superlinear } from "../../test/linear";
 import { evaluate } from "../evaluator";
 import { type Action, type Card, fingerprint, type HandRecord } from "../hand";
 
@@ -542,6 +543,133 @@ describe("what the text states is checked against the replay (R4)", () => {
 		});
 	});
 
+	it("rejects collected lines that pay a hand the cards say lost (#43, R2)", () => {
+		// The mucked hand is paid. The hand is raked, so only who is paid is
+		// compared, not how much.
+		const text = headsUp
+			.replace("HRfix_Oli collected $10.50", "HRfix_Hero collected $10.50")
+			.replace(
+				"showed [As 9c] and won ($10.50) with a pair of Aces",
+				"showed [As 9c] and lost with a pair of Aces",
+			)
+			.replace("mucked [8s 8d]", "mucked [8s 8d] and won ($10.50)");
+		expect(rejected(text)).toEqual([
+			{
+				line: lineOf(text, "HRfix_Hero collected"),
+				message:
+					"The collected lines pay HRfix_Hero, but the cards give the pot to HRfix_Oli",
+			},
+		]);
+		// The side pot's winner paid the main pot too.
+		const both = sidePots
+			.replace("HRfix_Bo collected 3610", "HRfix_Cal collected 3610")
+			.replace("and won (3610) with three", "and lost with three")
+			.replace("and won (2600) with three", "and won (6210) with three");
+		expect(rejected(both)).toEqual([
+			{
+				line: lineOf(both, "HRfix_Cal collected 2600"),
+				message:
+					"The collected lines pay HRfix_Cal, but the cards give the pot to HRfix_Bo, HRfix_Cal",
+			},
+		]);
+	});
+
+	// Three guards keep the winner check from refusing a correct history
+	// (review of #76, N1). Each test below is refused when its guard is taken
+	// out of `awardsByCards` or `failWrongWinners` in parse-shared.ts.
+	it("takes a shared pot's odd chips as the text gives them", () => {
+		// A real GGPoker pot of $0.38 shared three ways paid $0.14, $0.12 and
+		// $0.12, where the engine gives $0.13, $0.13 and $0.12. Text written for
+		// this test, with no rake. Guard: the amounts of a shared pot are not
+		// compared (`result.split`).
+		const text = [
+			"PokerStars Hand #999000000190:  Hold'em No Limit ($0.01/$0.02 USD) - 2026/11/22 16:45:09 ET",
+			"Table 'Replayer N1' 4-max Seat #1 is the button",
+			"Seat 1: HRfix_Dot ($2 in chips) ",
+			"Seat 2: HRfix_Sam ($2 in chips) ",
+			"Seat 3: HRfix_Bea ($2 in chips) ",
+			"Seat 4: HRfix_Ada ($2 in chips) ",
+			"HRfix_Sam: posts small blind $0.01",
+			"HRfix_Bea: posts big blind $0.02",
+			"*** HOLE CARDS ***",
+			"HRfix_Ada: raises $0.10 to $0.12",
+			"HRfix_Dot: calls $0.12",
+			"HRfix_Sam: calls $0.11",
+			"HRfix_Bea: folds ",
+			"*** FLOP *** [Ts Jd Qc]",
+			"HRfix_Sam: checks ",
+			"HRfix_Ada: checks ",
+			"HRfix_Dot: checks ",
+			"*** TURN *** [Ts Jd Qc] [Kh]",
+			"HRfix_Sam: checks ",
+			"HRfix_Ada: checks ",
+			"HRfix_Dot: checks ",
+			"*** RIVER *** [Ts Jd Qc Kh] [Ad]",
+			"HRfix_Sam: checks ",
+			"HRfix_Ada: checks ",
+			"HRfix_Dot: checks ",
+			"*** SHOW DOWN ***",
+			"HRfix_Sam: shows [6s 7s] (a straight, Ten to Ace)",
+			"HRfix_Ada: shows [2c 3c] (a straight, Ten to Ace)",
+			"HRfix_Dot: shows [4h 5h] (a straight, Ten to Ace)",
+			"HRfix_Sam collected $0.14 from pot",
+			"HRfix_Ada collected $0.12 from pot",
+			"HRfix_Dot collected $0.12 from pot",
+			"*** SUMMARY ***",
+			"Total pot $0.38 | Rake $0 ",
+			"Board [Ts Jd Qc Kh Ad]",
+			"Seat 1: HRfix_Dot (button) showed [4h 5h] and won ($0.12) with a straight, Ten to Ace",
+			"Seat 2: HRfix_Sam (small blind) showed [6s 7s] and won ($0.14) with a straight, Ten to Ace",
+			"Seat 3: HRfix_Bea (big blind) folded before Flop",
+			"Seat 4: HRfix_Ada showed [2c 3c] and won ($0.12) with a straight, Ten to Ace",
+			"",
+		].join("\n");
+		expect(parseOne(text).rake).toBe(0);
+	});
+
+	it("doesn't judge a contested pot when a hand in it isn't known", () => {
+		// The loser shows and the winner's cards aren't in the text. Guard: a
+		// pot two players contest without both hands known isn't judged
+		// (`left.every(known)`); else the shown pair beats a hand ranked 0.
+		const text = headsUp
+			.replace(
+				"HRfix_Oli: shows [As 9c] (a pair of Aces)\nHRfix_Hero: mucks hand \n",
+				"HRfix_Hero: shows [8s 8d] (a pair of Eights)\n",
+			)
+			.replace(
+				"showed [As 9c] and won ($10.50) with a pair of Aces",
+				"collected ($10.50)",
+			)
+			.replace(
+				"mucked [8s 8d]",
+				"showed [8s 8d] and lost with a pair of Eights",
+			);
+		expect(parseOne(text).showdown).toEqual([
+			{ seat: 2, type: "show", cards: ["8s", "8d"] },
+		]);
+	});
+
+	it("lets the last hand win without showing when the other mucks", () => {
+		// Guard: a mucked hand ranks below one nobody saw (-1, not 0); else the
+		// pot is shared between them.
+		const text = headsUp
+			.replace("HRfix_Oli: shows [As 9c] (a pair of Aces)\n", "")
+			.replace(
+				"showed [As 9c] and won ($10.50) with a pair of Aces",
+				"collected ($10.50)",
+			);
+		expect(parseOne(text).showdown).toEqual([{ seat: 2, type: "muck" }]);
+	});
+
+	it("lets a mucked hand lose even when its cards would have won", () => {
+		// Guard: a mucked hand is not ranked at all (`mucked` in
+		// `awardsByCards`); else the mucked set of sevens wins the pot.
+		const text = headsUp
+			.replace("Dealt to HRfix_Hero [8s 8d]", "Dealt to HRfix_Hero [7s 7h]")
+			.replace("mucked [8s 8d]", "mucked [7s 7h]");
+		expect(parseOne(text).seats[1].cards).toEqual(["7s", "7h"]);
+	});
+
 	it("checks each pot's collected amount when there is no rake", () => {
 		const text = real2009
 			.replace(
@@ -582,6 +710,39 @@ describe("smaller review findings", () => {
 		]);
 	});
 
+	it("stops at more seat lines than the table has (#43, R6)", () => {
+		// 20,000 seat lines and 20,000 action lines took seconds: every action
+		// line was tried against every name.
+		const [header, table] = sampleCash.split("\n");
+		const seats = Array.from(
+			{ length: 20000 },
+			(_, k) => `Seat ${k + 1}: p${k} ($1 in chips)`,
+		);
+		const folds = Array.from({ length: 20000 }, (_, k) => `p${k}: folds`);
+		const text = [header, table, ...seats, "*** HOLE CARDS ***", ...folds];
+		expect(parsePokerStars(text.join("\n"))).toEqual({
+			hands: [],
+			errors: [
+				{ line: 9, message: "More than 6 seat lines for a 6-max table" },
+			],
+		});
+		// A larger table is held to 10 seat lines; validate refuses it anyway.
+		const big = [header, table.replace("6-max", "99999-max"), ...seats];
+		expect(parsePokerStars(big.join("\n")).errors).toEqual([
+			{ line: 13, message: "More than 10 seat lines for a 99999-max table" },
+		]);
+		// A 2005 table line gives no size; the hand is stored as 9 seats, and
+		// the error doesn't name a size the text didn't give (review of #76, N9).
+		const sizeless = [header, table.replace(" 6-max", ""), ...seats];
+		expect(sizeless[1]).not.toMatch(/-max/);
+		expect(parsePokerStars(sizeless.join("\n")).errors).toEqual([
+			{
+				line: 12,
+				message: "More than 9 seat lines; a hand record holds 9 seats",
+			},
+		]);
+	});
+
 	it("caps the errors from one hand instead of throwing (R6)", () => {
 		const lines = sampleCash.trimEnd().split("\n");
 		const junk = Array.from({ length: 130000 }, () => "Rihan2: dances");
@@ -594,24 +755,29 @@ describe("smaller review findings", () => {
 		);
 	});
 
-	it.each([
+	// Each line is read at 25 and at 100 KB in the same run (see
+	// `test/linear.ts`), so a slow runner slows both (#57).
+	const lines = (n: number) => [
 		[
 			"a cash header",
-			`PokerStars Hand #1:  Hold'em No Limit ($0.01/$0.02 USD) - ${" ".repeat(100000)}x`,
+			`PokerStars Hand #1:  Hold'em No Limit ($0.01/$0.02 USD) - ${" ".repeat(n)}x`,
 		],
 		[
 			"a tournament header",
-			`PokerStars Hand #1: Tournament #2, ${" ".repeat(100000)}x`,
+			`PokerStars Hand #1: Tournament #2, ${" ".repeat(n)}x`,
 		],
 		[
 			"a finished-the-tournament line",
-			sampleMtt.replace("5028th", `${"1".repeat(100000)}x`),
+			sampleMtt.replace("5028th", `${"1".repeat(n)}x`),
 		],
-	])("reads a 100 KB line in %s quickly (R6)", (_, text) => {
-		const start = performance.now();
-		parsePokerStars(text);
-		expect(performance.now() - start).toBeLessThan(500);
-	});
+	];
+	it.each(lines(100000).map(([label], i) => [label, i] as const))(
+		"reads a 100 KB line in %s in linear time (R6)",
+		(label, i) => {
+			const texts = [lines(25000)[i][1], lines(100000)[i][1]] as const;
+			expect(superlinear(label, texts, parsePokerStars)).toBe(undefined);
+		},
+	);
 
 	it("refuses a cash currency it can't write instead of writing chips (R7)", () => {
 		const hand = parseOne(sampleCash.replace("USD)", "CAD)"));
@@ -1031,7 +1197,9 @@ describe("follow-ups from real hands (#36)", () => {
 
 	it("reads lines without a quadratic search (R6)", () => {
 		// Each phrase repeated on a 400 KB line that ends in a lone carriage
-		// return took 2.8 to 7.5 s before (review of #30, R6).
+		// return took 2.8 to 7.5 s before (review of #30, R6). Each is read at
+		// 100 and at 400 KB in the same run (see `test/linear.ts`).
+		const slow: string[] = [];
 		for (const phrase of [
 			" cashed out the hand for x",
 			" re-buys and receives x",
@@ -1040,16 +1208,19 @@ describe("follow-ups from real hands (#36)", () => {
 			" wins x for eliminating x",
 			" wins the x bounty for eliminating x",
 		]) {
-			const line = `${phrase.repeat(Math.ceil(400_000 / phrase.length))}\ry`;
-			const text = edit(gtowCash, [
-				"HRspike_Eli: folds",
-				`HRspike_Eli:${line}\nHRspike_Eli: folds`,
-			]);
-			const start = performance.now();
-			parsePokerStars(text);
-			expect(performance.now() - start).toBeLessThan(500);
+			const text = (n: number) => {
+				const line = `${phrase.repeat(Math.ceil(n / phrase.length))}\ry`;
+				return edit(gtowCash, [
+					"HRspike_Eli: folds",
+					`HRspike_Eli:${line}\nHRspike_Eli: folds`,
+				]);
+			};
+			const texts = [text(100_000), text(400_000)] as const;
+			const found = superlinear(phrase, texts, parsePokerStars);
+			if (found) slow.push(found);
 		}
-	});
+		expect(slow).toEqual([]);
+	}, 60_000);
 
 	it("reads the 2007 time, a match round, a Zoom tournament and a 2005 table line (R11)", () => {
 		// The 2007 form is in 341 real hands, as in hand 12637565869.

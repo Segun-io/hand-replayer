@@ -5,13 +5,18 @@ import { equity } from "./equity";
 
 const cards = (text: string) => text.split(" ");
 const pct = (x: number) => x * 100;
+const env = (globalThis as { process?: { env: Record<string, string> } })
+	.process?.env;
 
 /** Asserts a value in 0..1 is within 0.1 percentage points of `expected` percent. */
 function near(actual: number, expected: number) {
 	expect(Math.abs(pct(actual) - expected)).toBeLessThanOrEqual(0.1);
 }
 
-describe("equity against published exact figures", () => {
+// These check values, not speed. Each enumerates every board, which takes up
+// to 2.4 s on a loaded machine, so vitest's default 5 s is too close; the time
+// limit only stops a test that hangs (review of #68, R2).
+describe("equity against published exact figures", { timeout: 60_000 }, () => {
 	// DeucesCracked "Preflop poker equity matchups, exact data" (win/tie) and
 	// pailiku.com hand-equity (equity, ties split), both full enumeration.
 	it("AA vs KK preflop, suits shared", () => {
@@ -183,14 +188,17 @@ describe("equity input and progress", () => {
 });
 
 describe("equity speed", () => {
-	it("enumerates heads-up preflop in under 1 second", () => {
-		equity({ hands: [cards("7c 2d"), cards("8s 3h")] }); // warm up the JIT
-		const start = performance.now();
-		const result = equity({ hands: [cards("As Ah"), cards("Ks Kh")] });
-		const elapsed = performance.now() - start;
-		console.log(
-			`heads-up preflop exact equity: ${result.boards} boards in ${elapsed.toFixed(0)} ms`,
-		);
-		expect(elapsed).toBeLessThan(1000);
-	});
+	it.runIf(!!env?.HAND_REPLAYER_BENCHMARKS)(
+		"enumerates heads-up preflop in under 1 second",
+		() => {
+			equity({ hands: [cards("7c 2d"), cards("8s 3h")] }); // warm up the JIT
+			const start = performance.now();
+			const result = equity({ hands: [cards("As Ah"), cards("Ks Kh")] });
+			const elapsed = performance.now() - start;
+			console.log(
+				`heads-up preflop exact equity: ${result.boards} boards in ${elapsed.toFixed(0)} ms`,
+			);
+			expect(elapsed).toBeLessThan(1000);
+		},
+	);
 });

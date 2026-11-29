@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import pins from "./fingerprint.pins.json";
 import {
 	type Action,
 	awardPots,
@@ -8,6 +9,8 @@ import {
 	replay,
 	validate,
 } from "./index";
+import { parsePokerStars } from "./pokerstars";
+import allInSittingOut from "./pokerstars/fixtures/real_2010_mtt_allin_ante_folds.txt?raw";
 
 const post = (
 	seat: number,
@@ -47,6 +50,45 @@ const last = (h: HandRecord) => {
 	return states[states.length - 1];
 };
 describe("rules", () => {
+	it("refuses an amount on an all-in sitting-out player's fold", () => {
+		const record = parsePokerStars(allInSittingOut).hands[0];
+		expect(validate(record)).toEqual([]);
+		const strayAmount = {
+			...record,
+			actions: record.actions.map((action, i) =>
+				i === 16 ? { ...action, amount: 5 } : action,
+			),
+		};
+		expect(validate(strayAmount)).toEqual([
+			{ path: "actions.16", reason: "A fold cannot have an amount" },
+		]);
+		// `main` accepted it for saving, so a stored hand may hold one: it still
+		// replays as the same hand without it (review of #68, R3).
+		expect(replay(strayAmount)).toEqual(replay(record));
+	});
+
+	it("still replays the pinned record with a stray amount on an all-in sitting-out fold", () => {
+		const pin = (pins as { label: string; record: HandRecord }[]).find(
+			(p) => p.label === "stray amount on an all-in sitting-out fold",
+		);
+		const record = pin?.record as HandRecord;
+		const fold = record.actions.findIndex(
+			(a) => a.type === "fold" && "amount" in a,
+		);
+		expect(fold).toBeGreaterThan(0);
+		expect(validate(record)).toEqual([
+			{ path: `actions.${fold}`, reason: "A fold cannot have an amount" },
+		]);
+		const without = {
+			...record,
+			actions: record.actions.map((a, i) =>
+				i === fold ? { type: a.type, street: a.street, seat: a.seat } : a,
+			),
+		} as HandRecord;
+		expect(validate(without)).toEqual([]);
+		expect(replay(record)).toEqual(replay(without));
+	});
+
 	it.each(["none", "each", "bb"] as const)(
 		"posts blinds and %s antes",
 		(anteType) => {
