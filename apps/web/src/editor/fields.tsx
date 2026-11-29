@@ -30,12 +30,26 @@ export function TextField(
 		hint?: string;
 		/** Amounts: a numeric keyboard and tabular figures. */
 		amount?: boolean;
+		/**
+		 * The value was filled in, not typed: a dashed edge, and the hint, which
+		 * says how, is a status a screen reader hears when it appears.
+		 */
+		filled?: boolean;
 		className?: string;
 	} & Omit<ComponentProps<"input">, "value" | "id" | "className">,
 ) {
-	const { place, problem, hint, amount, onValue, className, ...input } = props;
+	const { place, problem, hint, amount, filled, onValue, className, ...input } =
+		props;
 	const id = placeId(place);
 	const note = problem ?? hint;
+	const hintText = !problem && hint && (
+		<p
+			id={`${id}-note`}
+			className="text-[15px] leading-[1.4] text-muted-foreground"
+		>
+			{hint}
+		</p>
+	);
 	return (
 		<div className={`flex min-w-0 flex-col gap-1 ${className ?? ""}`}>
 			<label htmlFor={id} className={label}>
@@ -48,21 +62,104 @@ export function TextField(
 				inputMode={amount ? "decimal" : undefined}
 				{...input}
 				id={id}
+				data-filled={filled ? "" : undefined}
 				aria-invalid={problem ? true : undefined}
 				aria-describedby={note ? `${id}-note` : undefined}
-				className={`${field} ${invalid} h-11 w-full min-w-0 px-3 text-sm font-semibold disabled:opacity-50 ${amount ? "tabular-nums" : ""}`}
+				className={`${field} ${invalid} h-11 w-full min-w-0 px-3 text-sm font-semibold disabled:opacity-50 data-filled:border-dashed ${amount ? "tabular-nums" : ""}`}
 				onChange={(event) => onValue(event.target.value)}
 			/>
-			{problem ? (
-				<ProblemText id={`${id}-note`}>{problem}</ProblemText>
-			) : hint ? (
-				<p
-					id={`${id}-note`}
-					className="text-[15px] leading-[1.4] text-muted-foreground"
+			{problem && <ProblemText id={`${id}-note`}>{problem}</ProblemText>}
+			{filled === undefined ? (
+				hintText
+			) : (
+				// Always there, so that what appears in it is heard. It has no box
+				// of its own, so empty it takes no room.
+				<div aria-live="polite" className="contents">
+					{hintText}
+				</div>
+			)}
+		</div>
+	);
+}
+
+/**
+ * "More settings": a disclosure over fields most hands don't need. Closed,
+ * its row says what it holds (`line`), so that nothing set is hidden without
+ * a sign. `held` keeps it open while a problem is inside it. Whether it is
+ * open is the page's to know: it is no part of the hand.
+ */
+export function MoreSettings(props: {
+	/** The id of the fields' box. */
+	id: string;
+	/** Which one, after "More settings" in its name: "for the blinds". */
+	of: string;
+	open: boolean;
+	onOpen: (open: boolean) => void;
+	/** A problem is inside: it is open, and can't be closed. */
+	held: boolean;
+	/** The names of the settings inside, for when none of them is set. */
+	names: string;
+	/** What is set inside, in words. */
+	set: readonly string[];
+	children: ReactNode;
+}) {
+	const { id, held } = props;
+	const open = props.open || held;
+	const line = held
+		? "Stays open while a setting here has a problem."
+		: open
+			? null
+			: props.set.length
+				? `Set: ${props.set.join(", ")}`
+				: props.names;
+	const dim = held ? "opacity-50" : "";
+	return (
+		<div className="flex flex-col gap-3" data-more={id}>
+			<button
+				type="button"
+				aria-expanded={open}
+				aria-controls={id}
+				aria-labelledby={`${id}-name`}
+				aria-describedby={line ? `${id}-line` : undefined}
+				aria-disabled={held ? true : undefined}
+				className={`-mx-2 flex min-h-11 items-start gap-2 px-2 py-3 text-left outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${held ? "cursor-default" : "cursor-pointer hover:bg-muted active:translate-y-px"}`}
+				onClick={() => {
+					if (!held) props.onOpen(!open);
+				}}
+			>
+				<svg
+					aria-hidden="true"
+					width="16"
+					height="16"
+					viewBox="0 0 16 16"
+					fill="none"
+					stroke="currentColor"
+					strokeWidth="2"
+					className={`mt-0.5 shrink-0 ${open ? "rotate-90" : ""} ${dim}`}
 				>
-					{hint}
-				</p>
-			) : null}
+					<path d="M6 3.5l4.5 4.5L6 12.5" />
+				</svg>
+				<span className="flex min-w-0 flex-col gap-0.5">
+					<span id={`${id}-name`} className={`text-sm font-semibold ${dim}`}>
+						More settings<span className="sr-only"> {props.of}</span>
+					</span>
+					{line && (
+						<span
+							id={`${id}-line`}
+							data-more-line
+							className={`text-[15px] leading-[1.4] ${props.set.length && !held ? "text-foreground" : "text-muted-foreground"}`}
+						>
+							{line}
+						</span>
+					)}
+				</span>
+			</button>
+			<div
+				id={id}
+				className={open ? "grid grid-cols-2 gap-x-2 gap-y-3" : "hidden"}
+			>
+				{open && props.children}
+			</div>
 		</div>
 	);
 }
