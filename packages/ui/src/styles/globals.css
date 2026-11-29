@@ -22,8 +22,15 @@
  * each text pairing with its contrast ratio. Dark is the default, on
  * `:root`; `.light` is the light theme. `color-scheme` goes with them, so
  * form controls and scrollbars are in the page's theme too.
+ *
+ * `.dark` has the dark colours too, for the one place that draws a dark part
+ * inside a page that may be light: the development table lab (`/dev/table`),
+ * whose own Theme choice colours its page. No other page sets it. The `dark:`
+ * variant above doesn't follow it, so inside `.light` such a part has the
+ * dark colours and the light theme's few `dark:` styles.
  */
-:root {
+:root,
+.dark {
 	color-scheme: dark;
 	--background: #0e1311;
 	--foreground: #f4f0e7;
