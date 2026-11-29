@@ -7450,5 +7450,193 @@
 				"fingerprint": "522eb5d1a50d9393"
 			}
 		}
+	},
+	{
+		"label": "imported: pokerstars_cash_6max_3bet.txt with a fold that shows both cards (#72)",
+		"fingerprint": "0ebf4a74806516fe",
+		"record": {
+			"version": 2,
+			"schemaVersion": 2,
+			"game": "NLHE",
+			"tableSize": 6,
+			"sb": 50,
+			"bb": 100,
+			"ante": 0,
+			"anteType": "none",
+			"currency": "USD",
+			"seats": [
+				{
+					"seat": 1,
+					"name": "HRspike_Ana",
+					"stack": 10000
+				},
+				{
+					"seat": 2,
+					"name": "HRspike_Hero",
+					"stack": 10450,
+					"cards": ["As", "Kh"]
+				},
+				{
+					"seat": 3,
+					"name": "HRspike_Ben",
+					"stack": 12135,
+					"cards": ["Qs", "Qc"]
+				},
+				{
+					"seat": 4,
+					"name": "HRspike_Cyd",
+					"stack": 8720
+				},
+				{
+					"seat": 5,
+					"name": "HRspike_Dee",
+					"stack": 10000
+				},
+				{
+					"seat": 6,
+					"name": "HRspike_Eli",
+					"stack": 14375,
+					"cards": ["7h", "2c"]
+				}
+			],
+			"buttonSeat": 3,
+			"heroSeat": 2,
+			"actions": [
+				{
+					"seat": 4,
+					"street": "preflop",
+					"type": "post",
+					"kind": "sb",
+					"amount": 50
+				},
+				{
+					"seat": 5,
+					"street": "preflop",
+					"type": "post",
+					"kind": "bb",
+					"amount": 100
+				},
+				{
+					"seat": 6,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 1,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 2,
+					"street": "preflop",
+					"type": "raise",
+					"amount": 250
+				},
+				{
+					"seat": 3,
+					"street": "preflop",
+					"type": "raise",
+					"amount": 850
+				},
+				{
+					"seat": 4,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 5,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 2,
+					"street": "preflop",
+					"type": "call",
+					"amount": 600
+				},
+				{
+					"seat": 2,
+					"street": "flop",
+					"type": "check"
+				},
+				{
+					"seat": 3,
+					"street": "flop",
+					"type": "bet",
+					"amount": 600
+				},
+				{
+					"seat": 2,
+					"street": "flop",
+					"type": "call",
+					"amount": 600
+				},
+				{
+					"seat": 2,
+					"street": "turn",
+					"type": "check"
+				},
+				{
+					"seat": 3,
+					"street": "turn",
+					"type": "bet",
+					"amount": 2000
+				},
+				{
+					"seat": 2,
+					"street": "turn",
+					"type": "call",
+					"amount": 2000
+				},
+				{
+					"seat": 2,
+					"street": "river",
+					"type": "check"
+				},
+				{
+					"seat": 3,
+					"street": "river",
+					"type": "bet",
+					"amount": 3500
+				},
+				{
+					"seat": 2,
+					"street": "river",
+					"type": "call",
+					"amount": 3500
+				}
+			],
+			"board": {
+				"flop": ["Kd", "7c", "2s"],
+				"turn": "5h",
+				"river": "9d"
+			},
+			"showdown": [
+				{
+					"seat": 6,
+					"type": "show",
+					"cards": ["7h", "2c"]
+				},
+				{
+					"seat": 3,
+					"type": "show",
+					"cards": ["Qs", "Qc"]
+				},
+				{
+					"seat": 2,
+					"type": "show",
+					"cards": ["As", "Kh"]
+				}
+			],
+			"rake": 200,
+			"tableName": "Replayer II",
+			"source": {
+				"site": "PokerStars",
+				"originalHandId": "999000000001",
+				"playedAt": "2026-11-27T19:05:12.000Z",
+				"headerTime": "2026/11/27 14:05:12 ET",
+				"fingerprint": "0ebf4a74806516fe"
+			}
+		}
 	}
 ]
