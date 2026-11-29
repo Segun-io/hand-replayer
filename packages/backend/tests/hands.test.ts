@@ -385,6 +385,23 @@ describe("hands", () => {
 			expect(before.usage?.savesThisHour).toBe(2);
 		});
 
+		it("is refused when the updatedAt sent is newer than the stored one", async () => {
+			// The version must be the stored one exactly, not merely as new.
+			const t = setup();
+			const { saved, now } = await savedTwice(t);
+			const before = await docs(t);
+			expect(
+				await failure(
+					t.action(api.hands.update, {
+						...saved,
+						record: mtt,
+						updatedAt: now.updatedAt + 1,
+					}),
+				),
+			).toEqual({ ...STALE, updatedAt: now.updatedAt });
+			expect(await docs(t)).toEqual(before);
+		});
+
 		it("is refused before the record is looked at", async () => {
 			const t = setup();
 			const { saved, opened } = await savedTwice(t);
