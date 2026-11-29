@@ -37,6 +37,7 @@ import {
 	STREET_NAMES,
 } from "@/replayer/hand-text";
 import { Stage } from "@/replayer/replay-view";
+import { editedHand } from "@/replayer/saved-hands";
 import { SaveNotSent, sendSave } from "@/replayer/send-save";
 import {
 	absolute,
@@ -423,6 +424,8 @@ export function EditorPage(props: {
 						updatedAt: over,
 					}),
 				);
+				// The start screen's list says what the hand is now (issue #102).
+				editedHand(target.publicId, record);
 				await leave(target.publicId, { ownSave: { record, after: over } });
 				// The page is leaving: it stays "Saving…" until it has.
 				return;

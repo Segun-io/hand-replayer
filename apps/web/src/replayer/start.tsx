@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
+import { SavedHands } from "./saved-section";
 import { TopBar } from "./ui";
 
 /** The two ways to get a hand on the table, in the order they are offered. */
@@ -20,8 +21,9 @@ const WAYS = [
  * The start screen, at `/`: the two ways in, with the same weight
  * (docs/design/replayer.md, "Start screen"). It is links and text, so the
  * server draws it whole and it works before this script runs, and with no
- * backend. The column starts at the top of the page: what comes under the
- * choices later (the hands saved in this browser, issue #102) moves nothing.
+ * backend. The column starts at the top of the page, so what stands under the
+ * choices moves nothing: the hands saved in this browser (`SavedHands`, issue
+ * #102), which the browser adds once the page is alive.
  */
 export default function StartPage() {
 	// The page is drawn by the server first; this says when it is alive.
@@ -49,6 +51,7 @@ export default function StartPage() {
 						<Way key={way.to} {...way} />
 					))}
 				</div>
+				<SavedHands />
 			</main>
 		</div>
 	);
