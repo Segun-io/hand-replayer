@@ -1544,6 +1544,16 @@ describe("the smaller findings of the review", () => {
 		expect(many.cut).toBe("units");
 	});
 
+	test("an input that joins the note's last character isn't cut a character early (review N11)", () => {
+		// The mark joins the last a and adds no character, so the b fits too;
+		// the c would be the 281st.
+		const base = "a".repeat(279);
+		const fitted = fitInsert(base, 279, 279, "\u0301bc");
+		expect(fitted.note).toBe(`${base}\u0301b`);
+		expect(noteLength(fitted.note)).toBe(NOTE_LENGTH);
+		expect(fitted.cut).toBe("length");
+	});
+
 	test("what is put in never takes a character the note had with it (review N10)", () => {
 		// The review's first case: a paste ending in a lone regional indicator,
 		// before the note's own one at the limit, is refused, and the 🇷 stays.

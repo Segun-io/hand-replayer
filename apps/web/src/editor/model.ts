@@ -1529,6 +1529,10 @@ function fitPut(
 	}
 	const note = (n: number) => head + chars.slice(0, n).join("") + tail;
 	while (kept > 0 && !noteFits(note(kept))) kept--;
+	// And more while it does: what joins the note's own character (a mark, a
+	// skin tone, a second half of a flag at the start of the input) adds no
+	// character, so the count above stopped one early (review of #88, N11).
+	while (kept < chars.length && noteFits(note(kept + 1))) kept++;
 	// The limit the next character would pass.
 	const next = note(kept + 1);
 	const cut: NoteLimit | null =
