@@ -80,9 +80,19 @@ export function gtowTested(record: HandRecord, format: ExportFormat): string {
 	const game = record.tournament ? "mtt" : "cash";
 	const kind = UPLOADED_KINDS[format][game];
 	const what = `${SITES[format]} ${record.tournament ? "tournament" : "cash"}`;
+	// Not checked (#106): the only cash hand uploaded is in US dollars (README,
+	// "The files"), so nothing is known of a cash hand in another currency.
+	// Only PokerStars text in euros or pounds gets here: the exporters refuse
+	// every other currency. Play chips are no currency and get no sentence.
+	const currency =
+		!record.tournament &&
+		record.currency !== "USD" &&
+		record.currency.toLowerCase() !== "chips"
+			? ` The one cash hand uploaded was in USD: none in ${record.currency} has been, so how GTO Wizard reads these amounts isn't known.`
+			: "";
 	if (kind)
-		return `Of ${what} hands, GTO Wizard has imported one, on ${UPLOADED}: ${kind}, in exactly the text these exporters write. Whether it analysed it isn't confirmed.`;
-	return `No ${what} hand has been uploaded to GTO Wizard, so whether this text imports isn't known. On ${UPLOADED} it imported ${UPLOADED_KINDS.pokerstars.cash}, ${UPLOADED_KINDS.pokerstars.mtt} and ${UPLOADED_KINDS.ggpoker.mtt}.`;
+		return `Of ${what} hands, GTO Wizard has imported one, on ${UPLOADED}: ${kind}, in exactly the text these exporters write. Whether it analysed it isn't confirmed.${currency}`;
+	return `No ${what} hand has been uploaded to GTO Wizard, so whether this text imports isn't known. On ${UPLOADED} it imported ${UPLOADED_KINDS.pokerstars.cash}, ${UPLOADED_KINDS.pokerstars.mtt} and ${UPLOADED_KINDS.ggpoker.mtt}.${currency}`;
 }
 
 /**

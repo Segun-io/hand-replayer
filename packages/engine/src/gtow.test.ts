@@ -9,9 +9,16 @@ import evCashout from "./ggpoker/fixtures/ev_cashout.txt?raw";
 import mttTotalPot from "./ggpoker/fixtures/mtt_2020_total_pot_no_parts.txt?raw";
 import multiwayAllIn from "./ggpoker/fixtures/multiway_allin.txt?raw";
 import sidePotRake from "./ggpoker/fixtures/side_pot_rake.txt?raw";
-import { exportCaveats, gtowTested, gtowWarnings } from "./gtow";
+import {
+	type ExportFormat,
+	exportCaveats,
+	gtowTested,
+	gtowWarnings,
+	SITES,
+} from "./gtow";
 import type { HandRecord } from "./hand";
 import { exportPokerStars, parsePokerStars } from "./pokerstars";
+import { CASH_CURRENCIES } from "./stats";
 import fppMtt from "./pokerstars/fixtures/bb_allin_after_ante_folds.txt?raw";
 import cash2008 from "./pokerstars/fixtures/cash_2008_no_currency_code.txt?raw";
 import deadBlindSittingOut from "./pokerstars/fixtures/dead_blind_sitting_out.txt?raw";
@@ -211,6 +218,69 @@ describe("gtowTested", () => {
 		expect(gtowTested(psCash, "ggpoker")).toContain(
 			"No GGPoker cash hand has been uploaded",
 		);
+	});
+});
+
+describe("each currency a cash game offers (#106)", () => {
+	const { source: _source, ...built } = psCash;
+	const inCurrency = (currency: string): HandRecord => ({ ...built, currency });
+	const EXPORT = { pokerstars: exportPokerStars, ggpoker: exportGGPoker };
+	// What each exporter does: PokerStars writes the three currencies it has a
+	// sign for, GGPoker only US dollars; every other one is refused.
+	const writes: Record<string, ExportFormat[]> = {
+		USD: ["pokerstars", "ggpoker"],
+		EUR: ["pokerstars"],
+		GBP: ["pokerstars"],
+		AUD: [],
+		BRL: [],
+		CAD: [],
+		INR: [],
+		MXN: [],
+		CHF: [],
+	};
+	it("covers every currency offered", () => {
+		expect(CASH_CURRENCIES.map((c) => c.code)).toEqual(Object.keys(writes));
+	});
+	const cases = Object.entries(writes).flatMap(([currency, formats]) =>
+		(["pokerstars", "ggpoker"] as const).map(
+			(format) => [currency, format, formats.includes(format)] as const,
+		),
+	);
+	it.each(cases.filter(([, , written]) => written))(
+		"writes %s as %s text, and says what GTO Wizard was given",
+		(currency, format) => {
+			const record = inCurrency(currency);
+			const text = EXPORT[format](record);
+			const said = gtowTested(record, format);
+			if (currency === "USD") {
+				// A hand in US dollars is told what it was told before.
+				expect(said).toBe(gtowTested(psCash, format));
+				expect(said).not.toContain("none in");
+			} else {
+				expect(text).toContain(` ${currency}) - `);
+				expect(said).toContain(
+					`The one cash hand uploaded was in USD: none in ${currency} has been, so how GTO Wizard reads these amounts isn't known.`,
+				);
+			}
+			expect(exportCaveats(record, format).length).toBeGreaterThan(0);
+		},
+	);
+	it.each(cases.filter(([, , written]) => !written))(
+		"refuses %s as %s text with the exporter's message, and says nothing of GTO Wizard",
+		(currency, format) => {
+			const record = inCurrency(currency);
+			expect(() => EXPORT[format](record)).toThrow(
+				`${SITES[format]} export does not support the currency ${currency}`,
+			);
+			// The page shows the message in place of the text: no caveat, and
+			// no GTO Wizard sentence (it is shown only with text).
+			expect(exportCaveats(record, format)).toEqual([]);
+		},
+	);
+	it("says nothing of a currency in a play-money cash hand or a tournament", () => {
+		const chips = gtowTested({ ...built, currency: "chips" }, "pokerstars");
+		expect(chips).not.toContain("none in");
+		expect(gtowTested(psMtt, "pokerstars")).not.toContain("none in");
 	});
 });
 

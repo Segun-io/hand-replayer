@@ -178,18 +178,61 @@ export function stats(
 	};
 }
 
+/**
+ * The signs written before an amount in these currencies. Every other dollar
+ * says whose it is (`C$`, `A$`, `MX$`), so none reads as US dollars beside
+ * them. Each is plain ASCII or a sign the table's bundled font has (`€`,
+ * `£`): the rupee sign `₹` is not in it, so rupees are written with their
+ * code, as any currency not listed here is (`3.40 INR`).
+ */
 const symbols: Record<string, string> = {
 	USD: "$",
 	EUR: "€",
 	GBP: "£",
 	CAD: "C$",
 	AUD: "A$",
+	MXN: "MX$",
+	BRL: "R$",
 };
+
+/**
+ * The currencies a cash game can be played in here, in the order the editor
+ * offers them: the three it offered first, then the others by name. Each is
+ * an ISO 4217 code with two decimals, as every amount is held: currencies
+ * with no minor unit (yen, won) are left out, since `formatAmount` would
+ * write them with decimals they don't have.
+ */
+export const CASH_CURRENCIES: readonly { code: string; name: string }[] = [
+	{ code: "USD", name: "US dollars" },
+	{ code: "EUR", name: "Euros" },
+	{ code: "GBP", name: "Pounds" },
+	{ code: "AUD", name: "Australian dollars" },
+	{ code: "BRL", name: "Brazilian reais" },
+	{ code: "CAD", name: "Canadian dollars" },
+	{ code: "INR", name: "Indian rupees" },
+	{ code: "MXN", name: "Mexican pesos" },
+	{ code: "CHF", name: "Swiss francs" },
+];
+
+/**
+ * How a currency is marked beside its amounts: the sign written before them
+ * (`MX$`), or else the code written after them (`CHF`).
+ */
+export function currencyMark(currency: string): {
+	text: string;
+	before: boolean;
+} {
+	const symbol = symbols[currency.toUpperCase()];
+	return symbol
+		? { text: symbol, before: true }
+		: { text: currency, before: false };
+}
 
 /**
  * Formats an amount in minor units. In "bb" units it divides by the big
  * blind (`12.5 BB`). Otherwise it shows chips (`1,250`) or, for a currency,
- * major units with two decimals (`$3.40`, or `3.40 INR` without a symbol).
+ * major units with two decimals (`$3.40`, `MX$3.40`, or `3.40 INR` for a
+ * currency written with its code).
  */
 export function formatAmount(
 	amount: number,
@@ -208,10 +251,10 @@ export function formatAmount(
 	if (record.currency.toLowerCase() === "chips") return number(amount, [0, 0]);
 	const sign = amount < 0 ? "-" : "";
 	const value = number(Math.abs(amount) / 100, [2, 2]);
-	const symbol = symbols[record.currency.toUpperCase()];
-	return symbol
-		? `${sign}${symbol}${value}`
-		: `${sign}${value} ${record.currency}`;
+	const mark = currencyMark(record.currency);
+	return mark.before
+		? `${sign}${mark.text}${value}`
+		: `${sign}${value} ${mark.text}`;
 }
 
 /**
