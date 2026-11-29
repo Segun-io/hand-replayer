@@ -5,8 +5,8 @@ import psGtowMtt from "../../../docs/research/gtow/pokerstars_mtt_8max_bbante_al
 import ggSampleCash from "../../../docs/research/samples/ggpoker_cash.txt?raw";
 import { exportGGPoker, parseGGPoker } from "./ggpoker";
 import evCashout from "./ggpoker/fixtures/ev_cashout.txt?raw";
+import mttTotalPot from "./ggpoker/fixtures/mtt_2020_total_pot_no_parts.txt?raw";
 import multiwayAllIn from "./ggpoker/fixtures/multiway_allin.txt?raw";
-import realMttTotalPot from "./ggpoker/fixtures/real_2020_mtt_total_pot_no_parts.txt?raw";
 import sidePotRake from "./ggpoker/fixtures/side_pot_rake.txt?raw";
 import { exportCaveats, gtowTested, gtowWarnings } from "./gtow";
 import type { HandRecord } from "./hand";
@@ -247,8 +247,8 @@ describe("exportCaveats", () => {
 			)?.detail,
 		).toBe(dropped?.detail);
 
-		// The 2020 GGPoker hand has lines the record doesn't keep.
-		const hand = one(realMttTotalPot, parseGGPoker);
+		// The hand in GGPoker's 2020 layout has lines the record doesn't keep.
+		const hand = one(mttTotalPot, parseGGPoker);
 		expect(exportGGPoker(hand)).not.toBe(hand.source?.rawText);
 		const notOriginal = exportCaveats(hand, "ggpoker").find(
 			(c) => c.kind === "notOriginal",

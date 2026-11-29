@@ -7,7 +7,7 @@ import psSampleCash from "../../../docs/research/samples/pokerstars_cash.txt?raw
 import { superlinear } from "../test/linear";
 import pins from "./fingerprint.pins.json";
 import { exportGGPoker, parseGGPoker } from "./ggpoker";
-import ggRealNoParts from "./ggpoker/fixtures/real_2020_mtt_total_pot_no_parts.txt?raw";
+import ggMttNoParts from "./ggpoker/fixtures/mtt_2020_total_pot_no_parts.txt?raw";
 import ggRunItTwice from "./ggpoker/fixtures/run_it_twice.txt?raw";
 import ggSidePotRake from "./ggpoker/fixtures/side_pot_rake.txt?raw";
 import {
@@ -68,7 +68,7 @@ const all: [string, HandRecord][] = [
 	["the GGPoker cash sample", gg(ggSampleCash)],
 	["run_it_twice.txt", gg(ggRunItTwice)],
 	["side_pot_rake.txt", gg(ggSidePotRake)],
-	["real_2020_mtt_total_pot_no_parts.txt", gg(ggRealNoParts)],
+	["mtt_2020_total_pot_no_parts.txt", gg(ggMttNoParts)],
 ];
 
 describe("migrate", () => {
@@ -430,7 +430,8 @@ describe("fingerprint", () => {
 	// fingerprint.pins.json holds records as they would be stored, with the
 	// fingerprint each had when fingerprints were frozen (#54): every fixture
 	// and sample hand there was then, as imported (seven of those fixtures
-	// were replaced under #70; their records stay here), and records in the
+	// were replaced under #70, and three samples and one more fixture under
+	// #84; their records stay here), and records in the
 	// forms each rule on
 	// `contentKey` writes one way. Never update a value here without the
 	// migration `contentKey` describes.
@@ -872,20 +873,20 @@ describe("GGPoker deductions", () => {
 		expect(exportGGPoker(hand)).toBe(ggSampleCash);
 		// Once the rake no longer matches, it is written as rake alone.
 		const text = exportGGPoker({ ...hand, rake: hand.rake - 1 });
-		expect(text).toMatch(/\| Rake \$0\.1 \| Jackpot \$0 \| Bingo \$0 \|/);
+		expect(text).toMatch(/\| Rake \$0\.7 \| Jackpot \$0 \| Bingo \$0 \|/);
 	});
 });
 
 describe("a GGPoker Total pot line that lists no parts (R1)", () => {
-	// The file is in GGPoker's 2020 layout ("Level2 (60/120)"), which the
+	// The file is in GGPoker's 2020 layout ("Level4 (100/200)"), which the
 	// exporter does not write, so only the Total pot line is compared.
 	it("is written back with no parts, imported or migrated", () => {
-		const hand = withoutRaw(gg(ggRealNoParts));
+		const hand = withoutRaw(gg(ggMttNoParts));
 		expect(hand.deductions).toEqual([]);
 		const text = exportGGPoker(hand);
-		expect(text.split("\n")).toContain("Total pot 588");
-		expect(ggRealNoParts.split("\n")).toContain("Total pot 588");
-		const migrated = withoutRaw(migrate(asVersion1(gg(ggRealNoParts))));
+		expect(text.split("\n")).toContain("Total pot 2,375");
+		expect(ggMttNoParts.split("\n")).toContain("Total pot 2,375");
+		const migrated = withoutRaw(migrate(asVersion1(gg(ggMttNoParts))));
 		expect(exportGGPoker(migrated)).toBe(text);
 	});
 });
@@ -905,7 +906,7 @@ describe("a table name from the other site (R2)", () => {
 
 	it("is made up for a cash hand, as before", () => {
 		expect(exportPokerStars(withoutRaw(gg(ggSampleCash))).split("\n")[1]).toBe(
-			"Table 'Replayer' 6-max Seat #4 is the button",
+			"Table 'Replayer' 6-max Seat #3 is the button",
 		);
 		expect(exportGGPoker(withoutRaw(stars(psGtowCash))).split("\n")[1]).toBe(
 			"Table 'Replayer' 6-max Seat #3 is the button",

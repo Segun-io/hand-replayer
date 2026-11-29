@@ -1,38 +1,42 @@
-Poker Hand #HD1593691261: Hold'em No Limit ($0.05/$0.1) - 2024/01/18 09:48:36
-Table 'NLHRed13' 6-max Seat #4 is the button
-Seat 1: 719055e9 ($10.34 in chips)
-Seat 2: a5fa4008 ($6.78 in chips)
-Seat 3: Hero ($10 in chips)
-Seat 4: 4edf5b64 ($11.12 in chips)
-719055e9: posts small blind $0.05
-a5fa4008: posts big blind $0.1
+Poker Hand #HD9990000201: Hold'em No Limit ($0.25/$0.5) - 2024/03/14 21:07:13
+Table 'NLHReplayer4' 6-max Seat #3 is the button
+Seat 1: d1d2d3d4 ($48.2 in chips)
+Seat 2: Hero ($50 in chips)
+Seat 3: e1e2e3e4 ($61.35 in chips)
+Seat 5: f1f2f3f4 ($22.1 in chips)
+Seat 6: a2a3a4a5 ($50.75 in chips)
+f1f2f3f4: posts small blind $0.25
+a2a3a4a5: posts big blind $0.5
 *** HOLE CARDS ***
-Dealt to 719055e9 
-Dealt to a5fa4008 
-Dealt to Hero [2c 2d]
-Dealt to 4edf5b64 
+Dealt to d1d2d3d4 
+Dealt to Hero [6s 4c]
+Dealt to e1e2e3e4 
+Dealt to f1f2f3f4 
+Dealt to a2a3a4a5 
+d1d2d3d4: folds
 Hero: folds
-4edf5b64: folds
-719055e9: raises $0.2 to $0.3
-a5fa4008: calls $0.2
-*** FLOP *** [9s Ac Ad]
-719055e9: bets $0.3
-a5fa4008: calls $0.3
-*** TURN *** [9s Ac Ad] [9d]
-719055e9: checks
-a5fa4008: bets $0.55
-719055e9: calls $0.55
-*** RIVER *** [9s Ac Ad 9d] [Kh]
-719055e9: checks
-a5fa4008: checks
-719055e9: shows [Td Kc] (Pair of Aces and Pair of Kings)
-a5fa4008: shows [2s 5s] (Pair of Aces and Pair of Nines)
+e1e2e3e4: raises $0.75 to $1.25
+f1f2f3f4: folds
+a2a3a4a5: calls $0.75
+*** FLOP *** [7c 8d Qs]
+a2a3a4a5: checks
+e1e2e3e4: bets $1.5
+a2a3a4a5: calls $1.5
+*** TURN *** [7c 8d Qs] [Jh]
+a2a3a4a5: checks
+e1e2e3e4: checks
+*** RIVER *** [7c 8d Qs Jh] [3c]
+a2a3a4a5: bets $4.25
+e1e2e3e4: calls $4.25
+a2a3a4a5: shows [Td 9d] (Queens-High Straight)
+e1e2e3e4: shows [Qh Kc] (Pair of Queens)
 *** SHOWDOWN ***
-719055e9 collected $2.19 from pot
+a2a3a4a5 collected $13.54 from pot
 *** SUMMARY ***
-Total pot $2.3 | Rake $0.11 | Jackpot $0 | Bingo $0 | Fortune $0 | Tax $0
-Board [9s Ac Ad 9d Kh]
-Seat 1: 719055e9 (small blind) showed [Td Kc] and won ($2.19) with Pair of Aces and Pair of Kings
-Seat 2: a5fa4008 (big blind) showed [2s 5s] and lost with Pair of Aces and Pair of Nines
-Seat 3: Hero folded before Flop (didn't bet)
-Seat 4: 4edf5b64 (button) folded before Flop (didn't bet)
+Total pot $14.25 | Rake $0.71 | Jackpot $0 | Bingo $0 | Fortune $0 | Tax $0
+Board [7c 8d Qs Jh 3c]
+Seat 1: d1d2d3d4 folded before Flop (didn't bet)
+Seat 2: Hero folded before Flop (didn't bet)
+Seat 3: e1e2e3e4 (button) showed [Qh Kc] and lost with Pair of Queens
+Seat 5: f1f2f3f4 (small blind) folded before Flop
+Seat 6: a2a3a4a5 (big blind) showed [Td 9d] and won ($13.54) with Queens-High Straight

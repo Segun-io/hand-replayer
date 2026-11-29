@@ -21,9 +21,9 @@ test("production replays a pasted hand, with equity from the worker", async ({
 	// The table draws, which needs the bundled font.
 	await expect(page.locator('canvas[data-ready="true"]')).toBeVisible();
 	await page.keyboard.press("ArrowRight");
-	await expect(page.locator('[data-stat="pot"]')).toHaveText("1,710");
+	await expect(page.locator('[data-stat="pot"]')).toHaveText("1,290");
 	// Equity comes back from the Web Worker, which the build bundles apart.
 	await expect(
-		page.locator('tr[data-seat="6"] [data-col="equity"]'),
+		page.locator('tr[data-seat="8"] [data-col="equity"]'),
 	).toHaveText(/^\d+(\.\d)?%$/);
 });

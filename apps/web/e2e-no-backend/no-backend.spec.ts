@@ -35,7 +35,7 @@ test("a pasted hand replays and steps with no backend, and Save & share says why
 	await expect(table).toHaveAttribute("data-step", "0");
 	await page.keyboard.press("ArrowRight");
 	await expect(table).toHaveAttribute("data-step", "1");
-	await expect(page.locator('[data-stat="pot"]')).toHaveText("1,710");
+	await expect(page.locator('[data-stat="pot"]')).toHaveText("1,290");
 
 	await page.getByRole("button", { name: "Save & share" }).click();
 	const dialog = page.getByRole("dialog", { name: "The hand wasn't saved" });
