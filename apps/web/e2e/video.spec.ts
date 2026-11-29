@@ -15,8 +15,8 @@ import {
 	Input,
 	type InputVideoTrack,
 } from "mediabunny";
-import { BACKEND } from "./backend-ready";
 import { TEST_TOKEN } from "./person-check";
+import { BACKEND } from "./servers";
 
 // The video export in Chromium, which encodes H.264 with WebCodecs (on CI's
 // Linux runner too, with its software encoder). The files are read back

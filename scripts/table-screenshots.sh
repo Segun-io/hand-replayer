@@ -75,7 +75,7 @@ docker run --rm --ipc=host --platform "$PLATFORM" \
 		if [ -n '$UPDATE' ]; then rm -f /work/$SNAPSHOTS/*-linux.png; fi
 		cd apps/web
 		status=0
-		pnpm exec playwright test table.spec.ts $UPDATE || status=\$?
+		pnpm test:e2e table.spec.ts $UPDATE || status=\$?
 		if [ -n '$UPDATE' ]; then
 			if [ \$status -eq 0 ]; then
 				rm -f /out/*-linux.png
