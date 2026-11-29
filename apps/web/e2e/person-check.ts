@@ -1,4 +1,4 @@
-import { expect, type Locator } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
  * How long a save dialog may wait for Cloudflare: the widget's token, then
@@ -21,4 +21,27 @@ export async function saveInDialog(dialog: Locator) {
 	const save = dialog.getByRole("button", { name: "Save", exact: true });
 	await expect(save).toBeEnabled({ timeout: CLOUDFLARE_WAIT });
 	await save.click();
+}
+
+/**
+ * Makes the person check fail for real: Cloudflare's script is loaded as it
+ * is, and every widget it draws gets Cloudflare's always-blocks test site
+ * key, so the check fails as a refused one does. Set it up before the save
+ * dialog opens.
+ */
+export async function failingCheck(page: Page) {
+	await page.route(
+		/^https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/,
+		async (route) => {
+			const response = await route.fetch();
+			const body = `${await response.text()}
+;(() => {
+	const turnstile = window.turnstile;
+	const render = turnstile.render.bind(turnstile);
+	turnstile.render = (element, options) =>
+		render(element, { ...options, sitekey: "2x00000000000000000000AB" });
+})();`;
+			await route.fulfill({ response, body });
+		},
+	);
 }

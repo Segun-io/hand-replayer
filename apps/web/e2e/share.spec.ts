@@ -16,7 +16,7 @@ import {
 	type WebSocketRoute,
 } from "@playwright/test";
 import { openPaste } from "./paste";
-import { CLOUDFLARE_WAIT, saveInDialog } from "./person-check";
+import { CLOUDFLARE_WAIT, failingCheck, saveInDialog } from "./person-check";
 import { BACKEND } from "./servers";
 
 // These tests save hands in this run's local Convex backend.
@@ -631,6 +631,47 @@ test("a gateway's server error says the hand may have been saved, since nothing 
 	await dialog.getByRole("button", { name: "Cancel" }).click();
 	await handStillThere(page);
 });
+
+for (const check of ["passes", "fails"] as const)
+	test(`Tab stays in the save dialog while the person check ${check} (#115's review, N21)`, async ({
+		page,
+	}) => {
+		if (check === "fails") await failingCheck(page);
+		const box = await openPaste(page);
+		await box.fill(mttText);
+		await page.getByRole("button", { name: "Replay hand" }).click();
+		await expect(table(page)).toHaveAttribute("data-step", "0");
+		await page.getByRole("button", { name: "Save & share" }).click();
+		const dialog = page.getByRole("dialog");
+		await expect(dialog.locator("[data-person-check]")).toHaveAttribute(
+			"data-person-check",
+			check === "passes" ? "passed" : "failed",
+			{ timeout: CLOUDFLARE_WAIT },
+		);
+		if (check === "fails")
+			await expect(dialog.getByRole("alert")).toContainText(
+				"The check that you're a person didn't work.",
+			);
+		// Round the dialog twice and more, a key every 100 ms: quicker than a
+		// held key repeats. (Presses closer than about 20 ms apart beat the
+		// dialog's own focus guard, in either state, as no person can.)
+		const where: boolean[] = [];
+		for (let i = 0; i < 12; i++) {
+			await page.keyboard.press(i % 4 === 3 ? "Shift+Tab" : "Tab");
+			await page.waitForTimeout(100);
+			where.push(
+				await page.evaluate(() => {
+					const at = document.activeElement;
+					return (
+						at?.closest("[role=dialog]") !== null ||
+						// Cloudflare's frame, in the widget's own closed shadow root.
+						at?.closest("[data-person-check]") !== null
+					);
+				}),
+			);
+		}
+		expect(where).toEqual(where.map(() => true));
+	});
 
 // The backend's two refusals, as `hands.ts` words them.
 const paused = [
