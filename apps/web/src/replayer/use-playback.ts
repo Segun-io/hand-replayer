@@ -1,20 +1,116 @@
 import {
 	advance,
+	type Cue,
 	realTimeAt,
+	type Sound,
+	soundCues,
 	stepAt,
 	type Timeline,
 	timelineTimeAt,
 } from "@hand-replayer/table";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export const SPEEDS = [0.5, 1, 2, 4] as const;
 export type Speed = (typeof SPEEDS)[number];
 
-interface Clock {
+export interface Clock {
 	/** Time on the timeline, in ms at normal speed. */
 	t: number;
 	/** Where the clock stops, or null when it stands still. */
 	until: number | null;
+	/**
+	 * Set while the clock's way is heard (issue #109): from Play or a step
+	 * forward until the clock is put somewhere else. Null after a jump, a
+	 * step back or a pause, which are silent.
+	 */
+	run: Run | null;
+}
+
+/**
+ * One heard stretch of the clock, from `from`. Each Play or step forward
+ * makes a new one, so the effect that plays sounds can tell a new run from
+ * the same run going on. `included` says whether a sound at exactly `from`
+ * is heard: a step forward's and a Play from the top's are, a Play from
+ * where the clock stood isn't, since that moment was heard or skipped
+ * already.
+ */
+export interface Run {
+	from: number;
+	included: boolean;
+}
+
+/** Where the sounds of a clock got to: the run, and the last moment heard. */
+export interface Heard {
+	run: Run | null;
+	upTo: number;
+}
+
+/**
+ * The cues due when the clock moves on to `clock`, having been heard up to
+ * `heard`, and where it is heard up to then. A new run is heard from its
+ * start; the same run from where it had got to, up to and with the clock's
+ * time, so a cue is heard once, on the first frame at or after its moment.
+ * A clock with no run is silent.
+ */
+export function dueCues(
+	cues: readonly Cue[],
+	heard: Heard,
+	clock: Clock,
+): { due: Cue[]; heard: Heard } {
+	const { run, t } = clock;
+	const next = { run, upTo: t };
+	if (!run) return { due: [], heard: next };
+	const fresh = run !== heard.run;
+	const due = cues.filter((c) =>
+		fresh
+			? (run.included ? c.at >= run.from : c.at > run.from) && c.at <= t
+			: c.at > heard.upTo && c.at <= t,
+	);
+	return { due, heard: next };
+}
+
+/** One sound to play, `after` ms of real time from the moment it is given. */
+export interface Voice {
+	sound: Sound;
+	after: number;
+}
+
+/**
+ * Where a replay's sounds go while sound is on (`player` in
+ * `sound/player.ts`). `play` starts each voice once; `hush` stops what was
+ * given and hasn't started yet, when the clock is paused or put somewhere
+ * else, or the replay leaves the page.
+ */
+export interface SoundSink {
+	play: (voices: Voice[]) => void;
+	hush: () => void;
+}
+
+/**
+ * The voices of cues found due together (on one frame), at `speed`. With
+ * motion each keeps its place in real time against the first of them, so
+ * cues a frame apart or less (the deal's cards at 4×, 8ms apart for nine
+ * seats) still sound one each, and as far apart as their moves; the first
+ * plays at once. Under reduced motion a step appears all at once, so its
+ * sounds do too, one of each (the flop is one `card`).
+ */
+export function voicesOf(
+	timeline: Timeline,
+	due: readonly Cue[],
+	speed: number,
+	reduced: boolean,
+): Voice[] {
+	if (!due.length) return [];
+	if (reduced)
+		return [...new Set(due.map((c) => c.sound))].map((sound) => ({
+			sound,
+			after: 0,
+		}));
+	const first = realTimeAt(timeline, due[0].at, speed);
+	return due.map((c) => ({
+		sound: c.sound,
+		after: realTimeAt(timeline, c.at, speed) - first,
+	}));
 }
 
 const reducedMotion = () =>
@@ -66,18 +162,56 @@ export function stillPlay(
  * held until the note can be read (`holdLength` in `@hand-replayer/table`),
  * at every speed.
  */
-export function usePlayback(timeline: Timeline, speed: Speed) {
+export function usePlayback(
+	timeline: Timeline,
+	speed: Speed,
+	/**
+	 * Plays the sounds of the clock's moves, when sound is on: each due
+	 * cue's sound, once (`dueCues`), in its place (`voicesOf`); and stops
+	 * what hasn't started when the clock's run changes or ends unheard.
+	 */
+	sound?: SoundSink,
+) {
 	const { frames, duration } = timeline;
 	const last = frames.length - 1;
 	const [clock, setClock] = useState<Clock>({
 		t: frames[0].settled,
 		until: null,
+		run: null,
 	});
 	const step = stepAt(timeline, clock.t);
 	// Where the clock is, for timers that start from it.
 	const here = useRef(clock.t);
 	here.current = clock.t;
 	const playing = clock.until === duration;
+
+	// The sounds: what the clock has moved over since it was last heard.
+	const cues = useMemo(() => soundCues(timeline), [timeline]);
+	const heard = useRef<Heard & { cues: readonly Cue[] }>({
+		run: null,
+		upTo: clock.t,
+		cues,
+	});
+	useEffect(() => {
+		const before = heard.current;
+		// A new timeline for the hand (the editor's next action, "Show all
+		// cards"): a run that goes on is heard from here, and a new one, such
+		// as the step forward into the editor's new action, from its start.
+		const { due, heard: next } = dueCues(
+			cues,
+			before.cues === cues ? before : { run: before.run, upTo: clock.t },
+			clock,
+		);
+		heard.current = { ...next, cues };
+		if (!sound) return;
+		// Paused, put somewhere, or a new run started: what the last run had
+		// still to play is dropped with its move. A run that finishes keeps
+		// its last sounds.
+		if (before.run && clock.run !== before.run) sound.hush();
+		if (due.length) sound.play(voicesOf(timeline, due, speed, reducedMotion()));
+	}, [clock, cues, sound, timeline, speed]);
+	// Leaving the page, or sound turned off: nothing more of it plays.
+	useEffect(() => () => sound?.hush(), [sound]);
 
 	const moving = clock.until !== null;
 	useEffect(() => {
@@ -93,8 +227,8 @@ export function usePlayback(timeline: Timeline, speed: Speed) {
 				setClock((clock) => {
 					if (clock.until === null) return clock;
 					if (at.done || at.t >= clock.until)
-						return { t: Math.min(at.t, clock.until), until: null };
-					return at.t === clock.t ? clock : { t: at.t, until: clock.until };
+						return { ...clock, t: Math.min(at.t, clock.until), until: null };
+					return at.t === clock.t ? clock : { ...clock, t: at.t };
 				});
 				if (!at.done) handle = requestAnimationFrame(tick);
 			});
@@ -116,7 +250,7 @@ export function usePlayback(timeline: Timeline, speed: Speed) {
 					advance(timeline, clock.t, delta, speed),
 					clock.until,
 				);
-				return { t, until: t >= clock.until ? null : clock.until };
+				return { ...clock, t, until: t >= clock.until ? null : clock.until };
 			});
 			handle = requestAnimationFrame(tick);
 		});
@@ -129,6 +263,7 @@ export function usePlayback(timeline: Timeline, speed: Speed) {
 			setClock({
 				t: frames[Math.min(Math.max(target, 0), last)].settled,
 				until: null,
+				run: null,
 			}),
 		[frames, last],
 	);
@@ -139,10 +274,12 @@ export function usePlayback(timeline: Timeline, speed: Speed) {
 				const at = stepAt(timeline, now.t);
 				const next = frames[at + 1];
 				// On the last step there is only its own move left to finish.
-				if (!next) return { t: frames[at].settled, until: null };
+				if (!next) return { ...now, t: frames[at].settled, until: null };
+				// The step's own sounds are heard, from its start, once.
+				const run = { from: next.start, included: true };
 				return reducedMotion()
-					? { t: next.settled, until: null }
-					: { t: next.start, until: next.settled };
+					? { t: next.settled, until: null, run }
+					: { t: next.start, until: next.settled, run };
 			}),
 		[timeline, frames],
 	);
@@ -152,6 +289,7 @@ export function usePlayback(timeline: Timeline, speed: Speed) {
 			setClock((now) => ({
 				t: frames[Math.max(stepAt(timeline, now.t) - 1, 0)].settled,
 				until: null,
+				run: null,
 			})),
 		[timeline, frames],
 	);
@@ -160,12 +298,23 @@ export function usePlayback(timeline: Timeline, speed: Speed) {
 	const toggle = useCallback(
 		() =>
 			setClock((now) => {
-				if (now.until === duration) return { t: now.t, until: null };
+				if (now.until === duration) return { t: now.t, until: null, run: null };
+				// Play from where a step forward left the clock carries that
+				// run on, so what its move still has to sound (a check's second
+				// knock) isn't hushed; after a pause or a seek there is no run.
 				if (stepAt(timeline, now.t) !== last)
-					return { t: now.t, until: duration };
-				// From the top. Under reduced motion that is the deal already
-				// settled, not the start of its move.
-				return { t: reducedMotion() ? frames[0].settled : 0, until: duration };
+					return {
+						t: now.t,
+						until: duration,
+						run: now.run ?? { from: now.t, included: false },
+					};
+				// From the top, with the deal's sounds. Under reduced motion that
+				// is the deal already settled, not the start of its move.
+				return {
+					t: reducedMotion() ? frames[0].settled : 0,
+					until: duration,
+					run: { from: 0, included: true },
+				};
 			}),
 		[timeline, frames, duration, last],
 	);

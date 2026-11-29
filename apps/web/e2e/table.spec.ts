@@ -3,6 +3,7 @@ import {
 	finalTable,
 	foldShows,
 	foldShowsLate,
+	francs,
 	headsUpCash,
 	nineHanded,
 	runTwice,
@@ -35,6 +36,8 @@ type Shot = {
 	anon?: true;
 	overlay?: true;
 	note?: string;
+	/** The width to draw at, where it isn't the shape's usual one. */
+	w?: number;
 };
 
 /** A note with a word far wider than its bubble: a link. */
@@ -53,10 +56,9 @@ const WIDTH = { wide: 960, tall: 540, square: 720 };
 
 async function open(page: Page, shot: Shot) {
 	const query = new URLSearchParams(
-		Object.entries({ ...shot, w: WIDTH[shot.shape] }).map(([k, v]) => [
-			k,
-			String(v),
-		]),
+		Object.entries({ ...shot, w: shot.w ?? WIDTH[shot.shape] }).map(
+			([k, v]) => [k, String(v)],
+		),
 	);
 	await page.goto(`/dev/table?${query}`);
 	await expect(page.locator('canvas[data-ready="true"]')).toBeVisible();
@@ -107,6 +109,9 @@ const final = buildTimeline(finalTable);
 const noWinner = buildTimeline(winnerNotRecorded);
 const twice = buildTimeline(runTwice);
 const twicePreflop = buildTimeline(runTwicePreflop);
+const swiss = buildTimeline(francs);
+/** The step that turns the francs hand's two hands over, all in on the turn. */
+const swissShowdown = swiss.frames.findIndex((f) => f.kind === "showdown");
 const folds = buildTimeline(foldShows);
 /** The step on which the small blind folds and shows. */
 const foldAndShow = stepOfAction(
@@ -208,6 +213,32 @@ const shots: [name: string, shot: Shot][] = [
 	).map(([shape, theme]): [string, Shot] => [
 		`final-table-flop-call-${shape}-${theme}`,
 		{ fixture: "final-table", step: stepOfAction(final, 17), shape, theme },
+	]),
+	// Stacks too long for an equity beside them (issue #117), with the equity
+	// on its tab behind the plate's top edge, at the width of a phone: the
+	// last step of the final table, whose winner has `21,925,000` and `100%`.
+	[
+		"final-table-pot-awarded-phone-dark-equity",
+		{
+			fixture: "final-table",
+			step: final.frames.length - 1,
+			shape: "tall",
+			theme: "dark",
+			overlay: true,
+			w: 360,
+		},
+	],
+	// Nine seats in Swiss francs, where every stack is such a one: the hands
+	// turned over on the turn with a card to come, then the pot paid.
+	...(
+		[
+			["turn-showdown", swissShowdown, "tall", "dark", 360],
+			["turn-showdown", swissShowdown, "wide", "light", undefined],
+			["pot-awarded", swiss.frames.length - 1, "tall", "light", 360],
+		] as const
+	).map(([moment, step, shape, theme, w]): [string, Shot] => [
+		`francs-${moment}-${w ? "phone" : shape}-${theme}-equity`,
+		{ fixture: "francs", step, shape, theme, overlay: true, ...(w && { w }) },
 	]),
 	// A hand that is over without the record saying who won.
 	[

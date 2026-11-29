@@ -21,7 +21,8 @@ import {
  * `settled.pins.json` was written from the timeline as it was before the
  * table's motion was changed (issue #108, from `main` at df95546), and holds a
  * digest of every settled step of every hand below, in both views of the hole
- * cards. A change to how the table moves (a tween, a hold, an easing) must
+ * cards. The `francs` fixture came later (issue #117), and its pins were
+ * added then, with every other pin left as it was. A change to how the table moves (a tween, a hold, an easing) must
  * leave every digest as it is: only the way from one step to the next is
  * motion, and where a step ends up is the hand.
  *
@@ -156,8 +157,8 @@ const pins: Record<string, Record<ShowCards, string>> = JSON.parse(
 describe("every settled step is the one pinned before the motion changed", () => {
 	it("has a pin for each hand, and a hand for each pin", () => {
 		expect(Object.keys(pins)).toEqual(Object.keys(HANDS));
-		// 9 fixtures, 24 crowded hands and the hands of 32 files.
-		expect(Object.keys(HANDS).length).toBeGreaterThanOrEqual(65);
+		// 10 fixtures, 24 crowded hands and the hands of 32 files.
+		expect(Object.keys(HANDS).length).toBeGreaterThanOrEqual(66);
 	});
 
 	it.each(Object.keys(HANDS))("%s", (id) => {

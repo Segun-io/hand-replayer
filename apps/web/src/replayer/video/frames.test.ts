@@ -1,6 +1,8 @@
+import { equity as exactEquity, type HandRecord } from "@hand-replayer/engine";
 import {
 	buildTimeline,
-	equityDecimals,
+	equityInSight,
+	plateForm,
 	playLength,
 	readingTime,
 	sceneAt,
@@ -8,14 +10,18 @@ import {
 } from "@hand-replayer/table";
 import {
 	fixtures,
+	foldShows,
+	foldShowsLate,
+	francs,
 	headsUpCash,
 	runTwice,
 	sidePotShowdown,
 } from "@hand-replayer/table/fixtures";
 import { describe, expect, it } from "vitest";
-import { leavesOutHands } from "../equity";
+import { leavesOutHands, spotAt } from "../equity";
 import { namesOf } from "../hand-text";
 import {
+	drawAt,
 	drawFrame,
 	equityRunCaption,
 	FPS,
@@ -208,8 +214,8 @@ describe("the caption band", () => {
 	});
 });
 
-/** The text a frame draws, read off a context that only records. */
-const textsOf = (plan: ReturnType<typeof videoPlan>, i: number) => {
+/** The text drawn at time `t`, read off a context that only records. */
+const textsAt = (plan: ReturnType<typeof videoPlan>, t: number) => {
 	const texts: string[] = [];
 	let font = "";
 	const ctx = new Proxy(
@@ -235,13 +241,24 @@ const textsOf = (plan: ReturnType<typeof videoPlan>, i: number) => {
 			has: () => true,
 		},
 	);
-	drawFrame(ctx as Parameters<typeof drawFrame>[0], plan, i);
+	drawAt(ctx as Parameters<typeof drawAt>[0], plan, t);
 	return texts;
 };
+/** The text frame `i` draws. */
+const textsOf = (plan: ReturnType<typeof videoPlan>, i: number) =>
+	textsAt(plan, frameTime(plan, i));
 describe("equity on a video's plates", () => {
 	// Heads-up at $1/$2: in dollars every stack of the hand has room for the
-	// decimal, in big blinds `146.25 BB` doesn't.
-	const timeline = buildTimeline(headsUpCash, { showCards: "known" });
+	// decimal, in big blinds `146.25 BB` doesn't. The villain's cards are
+	// known here, so both hands are face up with "Show all cards" and both
+	// plates may carry an equity (`equityInSight`).
+	const record: HandRecord = {
+		...headsUpCash,
+		seats: headsUpCash.seats.map((s) =>
+			s.seat === 2 ? { ...s, cards: ["Jc", "Jd"] as const } : s,
+		),
+	};
+	const timeline = buildTimeline(record, { showCards: "known" });
 	const equity = timeline.frames.map(() => ({ 1: 0.7912, 2: 0.2088 }));
 	const forms = { decimal: ["79.1%", "20.9%"], whole: ["79%", "21%"] };
 	const planIn = (units: "chips" | "bb") =>
@@ -253,10 +270,10 @@ describe("equity on a video's plates", () => {
 		);
 
 	it("is in the form the table gives the hand, as on the page", () => {
-		expect(equityDecimals(timeline, "chips")).toBe(true);
-		expect(equityDecimals(timeline, "bb")).toBe(false);
-		expect(planIn("chips").equityDecimals).toBe(true);
-		expect(planIn("bb").equityDecimals).toBe(false);
+		expect(plateForm(timeline, "chips").equity).toBe("decimal");
+		expect(plateForm(timeline, "bb").equity).toBe("whole");
+		expect(planIn("chips").plates).toEqual(plateForm(timeline, "chips"));
+		expect(planIn("bb").plates).toEqual(plateForm(timeline, "bb"));
 	});
 
 	it("is in that one form on every frame", () => {
@@ -274,6 +291,131 @@ describe("equity on a video's plates", () => {
 			// Most of the video has equity on its plates.
 			expect(seen).toBeGreaterThan(plan.frameCount / 2);
 		}
+	});
+});
+
+describe("equity on a video's plates while a hand turns over (#117, review R1)", () => {
+	// Nine-handed in Swiss francs, all in on the turn, with cards hidden until
+	// they were shown: the showdown step turns seat 4's hand up against the
+	// hero's. The equity is the step's, worked out as the export does it, and
+	// it is there from the step's start, while seat 4's cards are still face
+	// down and then turning.
+	const timeline = buildTimeline(francs);
+	const equity = timeline.frames.map((_, step) => {
+		const spot = spotAt(timeline, step);
+		if (!spot) return undefined;
+		const result = exactEquity(spot);
+		return Object.fromEntries(
+			spot.seats.map((seat, i) => [seat, result.hands[i].equity]),
+		);
+	});
+	const plan = videoPlan(timeline, options(1), namesOf(timeline, true), equity);
+	const showdown = plan.timeline.frames.find(
+		(f) => f.kind === "showdown" && equity[f.step],
+	);
+	if (!showdown) throw new Error("No showdown with equity");
+	const shares = equity[showdown.step] ?? {};
+	const percents = Object.values(shares).map((e) => `${Math.round(e * 100)}%`);
+	const at = (q: number) =>
+		showdown.start + q * (showdown.settled - showdown.start);
+
+	it("has two hands, one of them face down as the showdown starts", () => {
+		expect(plan.plates.equity).toBe("tab");
+		expect(Object.keys(shares)).toEqual(["4", "5"]);
+		expect(percents).toEqual(["5%", "95%"]);
+		const faces = (q: number) =>
+			sceneAt(plan.timeline, at(q))
+				.seats.filter((s) => s.seat === 4 || s.seat === 5)
+				.map((s) => s.cards.map((c) => c.face));
+		expect(faces(0)).toEqual([
+			[0, 0],
+			[1, 1],
+		]);
+		const middle = faces(0.7)[0][0];
+		expect(middle).toBeGreaterThan(0);
+		expect(middle).toBeLessThan(1);
+	});
+
+	it("draws no equity until both hands are face up, then both", () => {
+		for (const q of [0, 0.25, 0.5, 0.7, 0.9, 0.99]) {
+			const texts = textsAt(plan, at(q));
+			for (const text of percents)
+				expect(texts, `${text} at ${q} of the turn`).not.toContain(text);
+		}
+		for (const t of [showdown.settled, (showdown.settled + showdown.end) / 2]) {
+			const texts = textsAt(plan, t);
+			for (const text of percents) expect(texts).toContain(text);
+		}
+	});
+});
+
+describe("equity on a video's plates after a hand seen face up is mucked (#117, review R2)", () => {
+	/**
+	 * The equity of the showdown and the award, worked out as the page and the
+	 * export do it. Only those steps: they are on the river, where it is
+	 * quick, and the engine takes seconds over the steps before the flop.
+	 */
+	const equityOf = (timeline: ReturnType<typeof buildTimeline>) =>
+		timeline.frames.map((frame, step) => {
+			const spot = spotAt(timeline, step);
+			if (!spot || (frame.kind !== "showdown" && frame.kind !== "award"))
+				return undefined;
+			const result = exactEquity(spot);
+			return Object.fromEntries(
+				spot.seats.map((seat, i) => [seat, result.hands[i].equity]),
+			);
+		});
+
+	it("keeps the hero's number on the showdown and the award, with every known hand shown", () => {
+		// The hero (seat 1) against seat 3, whose hand is face up from the deal
+		// with "Show all cards" and is mucked at the showdown, leaving its seat
+		// with no cards while it is still in.
+		for (const record of [foldShows, foldShowsLate]) {
+			const timeline = buildTimeline(record, { showCards: "known" });
+			const equity = equityOf(timeline);
+			const plan = videoPlan(
+				timeline,
+				options(1),
+				namesOf(timeline, true),
+				equity,
+			);
+			for (const kind of ["showdown", "award"] as const) {
+				const frame = timeline.frames.find((f) => f.kind === kind);
+				if (!frame) throw new Error(`No ${kind}`);
+				expect(equity[frame.step]).toEqual({ 1: 1, 3: 0 });
+				for (const t of [frame.settled, (frame.settled + frame.end) / 2]) {
+					const scene = sceneAt(timeline, t);
+					expect(scene.seats.find((s) => s.seat === 3)?.cards).toEqual([]);
+					expect(
+						equityInSight(timeline, scene, equity[frame.step]),
+						`${kind} at ${t}`,
+					).toBe(equity[frame.step]);
+					expect(
+						textsAt(plan, t).filter((text) => /^100(\.0)?%$/.test(text)),
+						`${kind} at ${t}`,
+					).toHaveLength(1);
+				}
+			}
+		}
+	});
+
+	it("leaves every step's equity on its settled scenes, in every fixture and both views", () => {
+		// The seats are `spotAt`'s; the shares stand in for the engine's, which
+		// would take seconds over every fixture and decide nothing here.
+		for (const { id, record } of fixtures)
+			for (const showCards of ["shown", "known"] as const) {
+				const timeline = buildTimeline(record, { showCards });
+				for (const frame of timeline.frames) {
+					const spot = spotAt(timeline, frame.step);
+					if (!spot) continue;
+					const equity = Object.fromEntries(spot.seats.map((s) => [s, 0.5]));
+					for (const t of [frame.settled, (frame.settled + frame.end) / 2])
+						expect(
+							equityInSight(timeline, sceneAt(timeline, t), equity),
+							`${id}, ${showCards}, step ${frame.step}`,
+						).toBe(equity);
+				}
+			}
 	});
 });
 

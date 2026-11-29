@@ -49,21 +49,95 @@ export type Units = "chips" | "bb";
 export interface Overlay {
 	/** Label and value pairs for the strip above the table, such as SPR. */
 	stats?: readonly { label: string; value: string }[];
-	/** Equity by seat number, from 0 to 1. Shown on the seat's stack line. */
-	equity?: Readonly<Record<number, number | null | undefined>>;
 	/**
-	 * Whether the plates write equity to one decimal (`56.4%`) or, left out
-	 * or false, to a whole percent (`56%`). It is one answer for a whole hand,
-	 * so pass what `equityDecimals` gives for the hand's timeline and units on
-	 * every scene of it: then no step of a replay writes one form beside
-	 * another's.
+	 * Equity by seat number, from 0 to 1. Shown on the seat's plate, where
+	 * the hand's `PlateForm` puts it. Pass it through `equityInSight` with
+	 * the timeline and the scene drawn, so that no equity is drawn while a
+	 * hand it rests on is face down on the table.
 	 */
-	equityDecimals?: boolean;
+	equity?: Readonly<Record<number, number | null | undefined>>;
 	/**
 	 * Text for the note bubble. Leave it out to show the note the record has
 	 * on the current action; pass null to show none.
 	 */
 	note?: string | null;
+}
+
+/**
+ * The equity a caller may draw on `scene`, a scene of `timeline`: all of
+ * `equity` when every hand it is for has been seen and none that `scene`'s
+ * step turns face up is still face down or turning, otherwise none.
+ *
+ * A caller works equity out for a step, and a step's equity holds from the
+ * moment the step starts, while the hands the step turns over (a showdown, a
+ * fold that shows) are still face down and then turning. Drawn then, a number
+ * would tell what the cards don't show yet: the equity of the hand being
+ * turned, and the hero's new one, which moves because of it. So every plate
+ * waits until the last of those cards is face up, and then all of them show
+ * their equity at once. The hands turned up on the step are the seats whose
+ * cards are face up from it in this view (`Timeline.faceUpFrom`), folded or
+ * not: the shown cards a folded player keeps count among the dead cards from
+ * that step. A hand seen on an earlier step that has since left the table,
+ * mucked at the showdown, tells nothing new, so its number and the others'
+ * stay.
+ */
+export function equityInSight(
+	timeline: Pick<Timeline, "faceUpFrom">,
+	scene: Scene,
+	equity: Overlay["equity"],
+): Overlay["equity"] {
+	if (!equity) return undefined;
+	const seats = Object.keys(equity)
+		.map(Number)
+		.filter((seat) => typeof equity[seat] === "number");
+	return handsInSight(timeline, scene, seats) ? equity : undefined;
+}
+
+/** Whether every card of `seat` is face up on its scene. */
+const faceUp = (seat: SceneSeat) =>
+	seat.cards.length > 0 && seat.cards.every((c) => c.face >= 1);
+
+/**
+ * Whether an equity between `seats` may be shown on `scene`, by the rule of
+ * `equityInSight`: every one of them still in is seen, and no hand that
+ * `scene`'s step turns face up is still face down or turning. The page's
+ * table of players asks it too, with the seats its figures are for, so that
+ * the plates and the table show a step's equity from the same moment.
+ */
+export function handsInSight(
+	timeline: Pick<Timeline, "faceUpFrom">,
+	scene: Scene,
+	seats: readonly number[],
+): boolean {
+	const from = (seat: SceneSeat) => timeline.faceUpFrom[seat.seat] ?? null;
+	const seen = (seat: SceneSeat) => {
+		const step = from(seat);
+		return (
+			faceUp(seat) ||
+			(seat.cards.length === 0 && step !== null && step < scene.step)
+		);
+	};
+	const turning = handsTurning(timeline, scene).length > 0;
+	const named = scene.seats.filter((s) => !s.folded && seats.includes(s.seat));
+	return named.every(seen) && !turning;
+}
+
+/**
+ * The seats whose hands `scene`'s step turns face up in this view
+ * (`Timeline.faceUpFrom`) and that are not face up yet on `scene`: not yet
+ * dealt, face down or turning. While there is one, `handsInSight` holds for
+ * no equity. The list changes only when one of those hands is face up, not
+ * on every frame of a move.
+ */
+export function handsTurning(
+	timeline: Pick<Timeline, "faceUpFrom">,
+	scene: Scene,
+): number[] {
+	return scene.seats
+		.filter(
+			(s) => (timeline.faceUpFrom[s.seat] ?? null) === scene.step && !faceUp(s),
+		)
+		.map((s) => s.seat);
 }
 
 export interface RenderOptions {
@@ -76,6 +150,14 @@ export interface RenderOptions {
 	units?: Units;
 	/** Replaces player names with "Hero" and "Player 3". */
 	anonymize?: boolean;
+	/**
+	 * How the hand's plates are written: pass what `plateForm` gives for the
+	 * hand's timeline and units on every scene of it, so that no step of a
+	 * replay writes its plates another way than the step before. Left out,
+	 * `render` asks the scene alone, which is right for one picture and never
+	 * writes a decimal.
+	 */
+	plates?: PlateForm;
 	overlay?: Overlay;
 }
 
@@ -159,51 +241,94 @@ const BET_ROOM = widthOf("00,000");
 const POT_ROOM = ROOM.labelType * widthOf("MAIN 00,000  ·  SIDE 00,000", 0.06);
 
 /**
- * The least an equity written to one decimal keeps from the stack on its
- * plate, in `u`, and the widest such equity there is: the room a hand's
- * stacks are asked for (`equityDecimals`).
+ * How the plates of a hand are written, decided once for the hand, as its
+ * room for amounts is (`roomFor`): a replay keeps one arrangement from its
+ * first step to its last, in motion and standing still, and the page, an
+ * embed and a video of the same hand agree.
  */
-const EQUITY_GAP = 0.4;
-const WIDEST_EQUITY = "44.4%";
+export interface PlateForm {
+	/**
+	 * Where the equity is written, and how: beside the stack to one decimal
+	 * (`decimal`) or to a whole percent (`whole`), or, in a hand with a stack
+	 * that leaves no room beside it, to a whole percent on a tab of its own
+	 * behind the plate's top edge (`tab`).
+	 */
+	equity: "decimal" | "whole" | "tab";
+	/**
+	 * The size the stacks are set in, in `u`: the Amount level, or a smaller
+	 * one in a hand with a stack wider than the stack line itself.
+	 */
+	stack: number;
+}
 
 /**
- * Whether the plates of a hand write equity to one decimal, as the page's
- * table of players does, or to a whole percent. It is decided once for the
- * hand, as its room for amounts is (`roomFor`), so a replay keeps one form
- * from its first step to its last, in motion and standing still, and the
- * page and a video of the same hand agree.
+ * The least an equity keeps from the stack beside it, in `u`, when it is
+ * written to one decimal and to a whole percent, and the widest text of
+ * each: the room a hand's stacks are asked for (`plateForm`).
+ */
+const EQUITY_ROOM = {
+	decimal: { gap: 0.4, widest: "44.4%" },
+	whole: { gap: 0.5, widest: "100%" },
+} as const;
+
+/** The sizes a stack may be set in, largest first; the last is the floor. */
+const STACK_SIZES = [TYPE.amount, TYPE.bet, TYPE.label] as const;
+
+/**
+ * How the plates of a hand are written (`PlateForm`), from every stack the
+ * hand shows on a settled step, written in `units`.
  *
- * One decimal needs every stack the hand shows on a settled step, written
- * in `units`, to leave `EQUITY_GAP` beside the widest percentage on the
- * shortest stack line there is: the plate of a player to act, whose text
- * starts after the bar. Whose stack it is, whether that seat is to act or
- * has folded, and what the equity is don't count, so the answer depends on
- * the record and the units alone: not on the step, not on which hands are
- * face up (`showCards`), not on the equity the caller has worked out so
- * far, and not on the canvas. It may differ between chips and big blinds,
- * since the same stack is another text in each.
+ * The stack is what a viewer reads most, so it is never cut and keeps its
+ * size, and the equity gives way: it is written beside the stack to one
+ * decimal, as the page's table of players writes it, while the widest
+ * stack leaves `EQUITY_ROOM.decimal` on the shortest stack line there is
+ * (the plate of a player to act, whose text starts after the bar); else to
+ * a whole percent while it leaves `EQUITY_ROOM.whole`; else on a tab of its
+ * own, off the stack line. Only a stack wider than the whole line is set
+ * smaller: at the largest of `STACK_SIZES` at which the widest fits.
+ *
+ * Whose stack it is, whether that seat is to act or has folded, and what
+ * the equity is don't count, so the answer depends on the record and the
+ * units alone: not on the step, not on which hands are face up
+ * (`showCards`), not on the equity the caller has worked out so far, and
+ * not on the canvas. It may differ between chips and big blinds, since the
+ * same stack is another text in each.
  *
  * The widths are the font's advances (`metrics.ts`), which a canvas draws
  * at or a little under, so the room is never less than worked out here.
  */
-export function equityDecimals(
+export function plateForm(
 	hand: {
 		record: Pick<Timeline["record"], "currency" | "bb">;
 		stills: readonly { seats: Readonly<Record<number, { stack: number }>> }[];
 	},
 	units: Units = "chips",
-): boolean {
+): PlateForm {
 	const line = SIZE.plateW - 2 * SIZE.platePad - SIZE.bar;
-	const room = line - EQUITY_GAP - TYPE.bet * boldWidth(WIDEST_EQUITY);
 	const stacks = new Set(
 		hand.stills.flatMap((still) =>
 			Object.values(still.seats).map((seat) => seat.stack),
 		),
 	);
-	return [...stacks].every(
-		(stack) =>
-			TYPE.amount * boldWidth(formatAmount(stack, hand.record, units)) <= room,
+	/** The widest stack of the hand, as a share of the font size. */
+	const widest = Math.max(
+		0,
+		...[...stacks].map((stack) =>
+			boldWidth(formatAmount(stack, hand.record, units)),
+		),
 	);
+	const beside = ({ gap, widest: text }: { gap: number; widest: string }) =>
+		TYPE.amount * widest <= line - gap - TYPE.bet * boldWidth(text);
+	return {
+		equity: beside(EQUITY_ROOM.decimal)
+			? "decimal"
+			: beside(EQUITY_ROOM.whole)
+				? "whole"
+				: "tab",
+		stack:
+			STACK_SIZES.find((size) => size * widest <= line) ??
+			STACK_SIZES[STACK_SIZES.length - 1],
+	};
 }
 /** Where the middle of a plate's two lines is, in `u` below its top edge. */
 const PLATE_LINES = { name: 2.1, stack: 4.55 };
@@ -470,33 +595,66 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 		};
 	};
 
+	// How the plates are written is the hand's (`plateForm`), passed by the
+	// caller on every scene of it. A caller with one picture passes nothing:
+	// the scene's own stacks then decide, and no equity has a decimal.
+	const alone = (): PlateForm => {
+		const form = plateForm(
+			{ record: scene, stills: [{ seats: scene.seats }] },
+			options.units ?? "chips",
+		);
+		return form.equity === "decimal" ? { ...form, equity: "whole" } : form;
+	};
+	const plates = options.plates ?? alone();
 	const stackStyle = (color: string): TextStyle => ({
-		size: TYPE.amount * u,
+		size: plates.stack * u,
 		weight: 700,
 		color,
 	});
 	const equityStyle: TextStyle = {
-		size: TYPE.bet * u,
+		size: (plates.equity === "tab" ? TYPE.label : TYPE.bet) * u,
 		weight: 700,
 		color: theme.accent,
-		align: "right",
+		align: plates.equity === "tab" ? "center" : "right",
 	};
 	/** The equity a plate shows: a folded seat's is left out. */
 	const equityOf = (seat: SceneSeat) => {
 		const equity = options.overlay?.equity?.[seat.seat];
 		return typeof equity === "number" && !seat.folded ? equity : null;
 	};
-	// Equity is written in the one form the caller passes for the whole hand
-	// (`equityDecimals`): to one decimal, as the page's table of players has
-	// it, or to a whole percent. Nothing of this scene decides it.
-	const equityText = options.overlay?.equityDecimals
-		? (equity: number) => formatRatio(equity * 100, "percent")
-		: (equity: number) => `${Math.round(equity * 100)}%`;
+	// Equity is written in the hand's one form: to one decimal, as the page's
+	// table of players has it, or to a whole percent.
+	const equityText =
+		plates.equity === "decimal"
+			? (equity: number) => formatRatio(equity * 100, "percent")
+			: (equity: number) => `${Math.round(equity * 100)}%`;
 
 	const drawSeat = (seat: SceneSeat, i: number) => {
 		const slot = slotOf(i);
 		const { plate } = slot;
 		const lit = seat.toAct || seat.tag?.tone === "win";
+		const equity = equityOf(seat);
+		// The equity's tab stands behind the plate's top edge, as the hole
+		// cards do, so it is drawn before the plate: beside the cards, at the
+		// plate's end away from the dealer button's corner, and as wide as
+		// its text. Its foot is hidden behind the plate.
+		if (equity !== null && plates.equity === "tab") {
+			const text = equityText(equity);
+			const w = textWidth(ctx, text, equityStyle) + 2 * SIZE.equityPad * u;
+			const shows = SIZE.equityShow * u;
+			const box = {
+				x:
+					slot.button.x > plate.x + plate.w / 2
+						? plate.x
+						: plate.x + plate.w - w,
+				y: plate.y - shows,
+				w,
+				h: shows + 2 * radius,
+			};
+			fillRect(ctx, box, radius, theme.plate);
+			strokeRect(ctx, box, radius, theme.plateBorder, hairline);
+			drawText(ctx, text, box.x + w / 2, plate.y - shows / 2, equityStyle);
+		}
 		fillRect(ctx, { ...plate, y: plate.y + 0.3 * u }, radius, theme.shadow);
 		fillRect(ctx, plate, radius, theme.plate);
 		strokeRect(
@@ -542,14 +700,61 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 			nameY,
 			nameStyle,
 		);
-		drawText(ctx, amount(seat.stack), left, stackY, stackStyle(ink));
-		const equity = equityOf(seat);
-		if (equity !== null)
+		// The stack is never cut. One too wide for the line at the smallest
+		// size it may be set in is drawn narrower, to stay on its plate.
+		drawText(
+			ctx,
+			amount(seat.stack),
+			left,
+			stackY,
+			stackStyle(ink),
+			right - left,
+		);
+		if (equity !== null && plates.equity !== "tab")
 			drawText(ctx, equityText(equity), right, stackY, equityStyle);
 
-		// The dealer button goes under the tag: where a tag is too wide to clear
-		// it, the amount on the tag stays whole.
-		if (seat.seat === scene.buttonSeat) {
+		// Where the seat's tag hangs, and whether it leaves the dealer button
+		// in sight: under a plate that has the button on the tag's edge, the
+		// tag moves aside as far as it must to clear the button, when it then
+		// still lies in the seat's room. A tag too wide for the room beside
+		// the button stays centred under its plate, where every other tag
+		// hangs, and takes the button's place: the button is not drawn on that
+		// step, so that no part of it sticks out beside the tag.
+		const look = seat.tag ? tagBox(seat.tag) : null;
+		const tag = look && {
+			...look,
+			style: tagStyle(look.color),
+			w: textWidth(ctx, look.text, tagStyle(look.color)) + 2 * u,
+		};
+		// A win in a hand run twice starts with the mark of its run, or of
+		// both. The mark and the tag are centred under the plate together.
+		const runs = seat.tag?.runs?.join("+");
+		const mark = tagStyle(theme.text);
+		const markW = runs
+			? Math.max(SIZE.mark * u, textWidth(ctx, runs, mark) + 1.2 * u)
+			: 0;
+		let aside = 0;
+		let covered = false;
+		if (tag && seat.seat === scene.buttonSeat && slot.button.y > plate.y) {
+			const reach = (SIZE.buttonR + 0.3) * u;
+			const [from, to] = [
+				slot.tag.x - (tag.w + markW) / 2,
+				slot.tag.x + (tag.w + markW) / 2,
+			];
+			const clear =
+				slot.button.x > slot.tag.x
+					? Math.min(0, slot.button.x - reach - to)
+					: Math.max(0, slot.button.x + reach - from);
+			const slack = 0.001 * u;
+			if (
+				from + clear >= slot.room.x - slack &&
+				to + clear <= slot.room.x + slot.room.w + slack
+			)
+				aside = clear;
+			else covered = true;
+		}
+
+		if (seat.seat === scene.buttonSeat && !covered) {
 			const r = SIZE.buttonR * u;
 			ctx.beginPath();
 			ctx.arc(slot.button.x, slot.button.y, r, 0, 2 * Math.PI);
@@ -569,39 +774,8 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 			});
 		}
 
-		if (seat.tag) {
-			const { fill, color, text, outline } = tagBox(seat.tag);
-			const style = tagStyle(color);
-			const w = textWidth(ctx, text, style) + 2 * u;
-			// A win in a hand run twice starts with the mark of its run, or of
-			// both. The mark and the tag are centred under the plate together.
-			const runs = seat.tag.runs?.join("+");
-			const mark = tagStyle(theme.text);
-			const markW = runs
-				? Math.max(SIZE.mark * u, textWidth(ctx, runs, mark) + 1.2 * u)
-				: 0;
-			// Under a plate that has the dealer button on this edge, the tag
-			// moves aside as far as it must to clear the button, when it then
-			// still lies in the seat's room. A tag too wide for the room beside
-			// the button stays centred under its plate, over the button.
-			let aside = 0;
-			if (seat.seat === scene.buttonSeat && slot.button.y > plate.y) {
-				const reach = (SIZE.buttonR + 0.3) * u;
-				const [from, to] = [
-					slot.tag.x - (w + markW) / 2,
-					slot.tag.x + (w + markW) / 2,
-				];
-				const clear =
-					slot.button.x > slot.tag.x
-						? Math.min(0, slot.button.x - reach - to)
-						: Math.max(0, slot.button.x + reach - from);
-				const slack = 0.001 * u;
-				if (
-					from + clear >= slot.room.x - slack &&
-					to + clear <= slot.room.x + slot.room.w + slack
-				)
-					aside = clear;
-			}
+		if (tag) {
+			const { fill, text, outline, style, w } = tag;
 			const centre = slot.tag.x + aside + markW / 2;
 			const box = {
 				x: centre - w / 2,

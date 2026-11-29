@@ -1,6 +1,11 @@
 import { api } from "@hand-replayer/backend/api";
 import { formatAmount, type HandRecord } from "@hand-replayer/engine";
-import { sceneAt, type Timeline, type Units } from "@hand-replayer/table";
+import {
+	plateForm,
+	sceneAt,
+	type Timeline,
+	type Units,
+} from "@hand-replayer/table";
 import { Button } from "@hand-replayer/ui/components/button";
 import {
 	Dialog,
@@ -49,6 +54,7 @@ import {
 	ShareDialog,
 	useCreateHand,
 } from "@/replayer/share";
+import { player } from "@/replayer/sound/player";
 import {
 	label,
 	PauseIcon,
@@ -58,6 +64,7 @@ import {
 	TopBar,
 } from "@/replayer/ui";
 import { usePlayback } from "@/replayer/use-playback";
+import { useSoundChoice, useSoundGestures } from "@/sound";
 import { usePageTheme } from "@/theme";
 import { Actions } from "./actions";
 import { CardPicker, type PickerRequest } from "./card-picker";
@@ -242,7 +249,9 @@ export function EditorPage(props: {
 	const lastTimeline = useRef<Timeline | null>(null);
 	if (compiled.timeline) lastTimeline.current = compiled.timeline;
 	const timeline = lastTimeline.current ?? blankTimeline();
-	const playback = usePlayback(timeline, 1);
+	const [sound, setSound] = useSoundChoice();
+	useSoundGestures(sound);
+	const playback = usePlayback(timeline, 1, sound ? player : undefined);
 	const { goTo, stepForward, stepBack } = playback;
 	const names = useMemo(() => namesOf(timeline, false), [timeline]);
 	const amount = useCallback(
@@ -640,6 +649,8 @@ export function EditorPage(props: {
 					units={units}
 					onUnits={setUnits}
 					amount={amount}
+					sound={sound}
+					onSound={setSound}
 				/>
 			</main>
 
@@ -909,6 +920,9 @@ function Preview(props: {
 	units: Units;
 	onUnits: (units: Units) => void;
 	amount: (n: number) => string;
+	/** The replay's Sound switch: one stored choice for both. */
+	sound: boolean;
+	onSound: (on: boolean) => void;
 }) {
 	const { timeline, playback, names, units, amount } = props;
 	const { t, step, playing } = playback;
@@ -918,6 +932,8 @@ function Preview(props: {
 	const theme = usePageTheme();
 	const scrubberId = useId();
 	const scene = useMemo(() => sceneAt(timeline, t), [timeline, t]);
+	// As the replay writes the hand's plates (the table's `plateForm`).
+	const plates = useMemo(() => plateForm(timeline, units), [timeline, units]);
 	const rows = useMemo(
 		() => logRows(timeline, names, amount),
 		[timeline, names, amount],
@@ -944,12 +960,13 @@ function Preview(props: {
 				</div>
 			) : (
 				<Stage
+					timeline={timeline}
 					scene={scene}
 					names={names}
 					theme={theme}
 					units={units}
 					equity={NO_EQUITY}
-					equityDecimals={false}
+					plates={plates}
 					step={step}
 					description={description}
 					size="h-[min(133vw,calc(100dvh-14rem))] min-h-80 sm:h-[min(72vw,calc(100dvh-14rem))] lg:h-auto lg:min-h-0 lg:flex-1"
@@ -984,7 +1001,7 @@ function Preview(props: {
 						onChange={(event) => props.onStep(Number(event.target.value))}
 					/>
 				</div>
-				<div className="flex items-center gap-2">
+				<div className="flex flex-wrap items-center gap-x-2 gap-y-3">
 					<Button
 						variant="outline"
 						size="icon-touch"
@@ -1012,14 +1029,22 @@ function Preview(props: {
 					>
 						<StepForwardIcon />
 					</Button>
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch is the control. */}
-					<label className="ml-auto flex h-11 cursor-pointer items-center gap-2 text-sm font-semibold">
-						<Switch
-							checked={units === "bb"}
-							onCheckedChange={(on) => props.onUnits(on ? "bb" : "chips")}
-						/>
-						BB
-					</label>
+					{/* Below 640px the switches have a line of their own. */}
+					<div className="flex w-full items-center gap-4 sm:ml-auto sm:w-auto">
+						{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch is the control. */}
+						<label className="flex h-11 cursor-pointer items-center gap-2 text-sm font-semibold">
+							<Switch
+								checked={units === "bb"}
+								onCheckedChange={(on) => props.onUnits(on ? "bb" : "chips")}
+							/>
+							BB
+						</label>
+						{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch is the control. */}
+						<label className="flex h-11 cursor-pointer items-center gap-2 text-sm font-semibold">
+							<Switch checked={props.sound} onCheckedChange={props.onSound} />
+							Sound
+						</label>
+					</div>
 				</div>
 			</div>
 		</section>

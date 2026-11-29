@@ -506,6 +506,64 @@ export const foldShowsLate: HandRecord = {
 	},
 };
 
+/**
+ * Nine-handed cash hand at 1/2 Swiss francs, a currency written with its
+ * code after the amount (`236.50 CHF`), so that every stack is a long one.
+ * The hero four-bets the hijack's open with kings, bets a set on the flop
+ * and shoves the turn; the hijack calls it off with aces. Both hands are
+ * turned over on the turn, with a card to come.
+ */
+export const francs: HandRecord = {
+	version: 2,
+	schemaVersion: 2,
+	game: "NLHE",
+	tableSize: 9,
+	sb: 100,
+	bb: 200,
+	ante: 0,
+	anteType: "none",
+	currency: "CHF",
+	seats: [
+		{ seat: 1, name: "Zellweger", stack: 20080 },
+		{ seat: 2, name: "alpen_ace", stack: 41260 },
+		{ seat: 3, name: "Brunner_M", stack: 8740 },
+		{ seat: 4, name: "Tschudi", stack: 120450 },
+		{ seat: 5, name: "Rosalind", stack: 23650, cards: ["Kh", "Kd"] },
+		{ seat: 6, name: "nightferry", stack: 20000 },
+		{ seat: 7, name: "Okwuosa", stack: 31575 },
+		{ seat: 8, name: "Vandersee", stack: 19920 },
+		{ seat: 9, name: "Liesl_K", stack: 26400 },
+	],
+	buttonSeat: 7,
+	heroSeat: 5,
+	actions: [
+		post(8, "sb", 100),
+		post(9, "bb", 200),
+		pre.fold(1),
+		pre.fold(2),
+		pre.fold(3),
+		pre.raise(4, 600),
+		pre.raise(5, 2000),
+		pre.fold(6),
+		pre.fold(7),
+		pre.fold(8),
+		pre.fold(9),
+		pre.call(4, 1400),
+		flop.check(4),
+		flop.bet(5, 2500),
+		flop.call(4, 2500),
+		turn.check(4),
+		turn.bet(5, 19150),
+		turn.call(4, 19150),
+	],
+	board: { flop: ["Kc", "7d", "2s"], turn: "9h", river: "3c" },
+	showdown: [
+		{ seat: 5, type: "show", cards: ["Kh", "Kd"] },
+		{ seat: 4, type: "show", cards: ["Ac", "As"] },
+	],
+	rake: 0,
+};
+
 export interface Fixture {
 	id: string;
 	title: string;
@@ -528,6 +586,11 @@ export const fixtures: Fixture[] = [
 		id: "final-table",
 		title: "Eight-handed, stacks in the millions",
 		record: finalTable,
+	},
+	{
+		id: "francs",
+		title: "Nine-handed cash in Swiss francs, all-in on the turn",
+		record: francs,
 	},
 	{
 		id: "no-winner",

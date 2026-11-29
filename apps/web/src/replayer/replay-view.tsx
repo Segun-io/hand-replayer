@@ -7,8 +7,10 @@ import {
 } from "@hand-replayer/engine";
 import {
 	buildTimeline,
-	equityDecimals,
+	equityInSight,
 	loadTableFonts,
+	type PlateForm,
+	plateForm,
 	render,
 	type Scene,
 	sceneAt,
@@ -30,9 +32,12 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useSoundChoice, useSoundGestures } from "../sound";
 import { usePageTheme } from "../theme";
 import {
 	awaitsHands,
+	equityCell,
+	equityInSightOf,
 	equityRun,
 	equityRunText,
 	KNOWN_HANDS_ONLY,
@@ -41,8 +46,8 @@ import {
 	platesShowEquity,
 	SHOW_ALL_CARDS,
 	type StepEquity,
-	seenAt,
 	TURNS_UP_KNOWN_HANDS,
+	turningMaskOf,
 	useEquity,
 } from "./equity";
 import { ExportTextButton } from "./export-text";
@@ -57,6 +62,7 @@ import {
 	rowWords,
 	STREET_NAMES,
 } from "./hand-text";
+import { player } from "./sound/player";
 import {
 	CardFace,
 	field,
@@ -196,6 +202,7 @@ export function ReplayView(props: {
 					speed={speed}
 					onSpeed={setSpeed}
 					exportable={!props.embed}
+					embed={props.embed ?? false}
 				/>
 			) : (
 				<main className="flex flex-col gap-6 p-4 sm:p-6">
@@ -227,10 +234,14 @@ function Replay(props: {
 	onSpeed: (speed: Speed) => void;
 	/** Offers the hand-history and video exports; the embed doesn't. */
 	exportable: boolean;
+	/** The embed's sound is off at first and kept nowhere. */
+	embed: boolean;
 }) {
 	const { timeline, units, anonymize, speed, onUnits } = props;
 	const { record, frames } = timeline;
-	const playback = usePlayback(timeline, speed);
+	const [sound, setSound] = useSoundChoice(props.embed);
+	useSoundGestures(sound);
+	const playback = usePlayback(timeline, speed, sound ? player : undefined);
 	const { t, step, playing, goTo, stepForward, stepBack, toggle } = playback;
 	const frame = frames[step];
 	const last = frames.length - 1;
@@ -253,13 +264,16 @@ function Replay(props: {
 		[timeline, step],
 	);
 	const equity = useEquity(timeline, step);
-	// One form of equity on the plates for the whole hand (the table's
-	// `equityDecimals`): it changes with the units, never with the step or
-	// with which cards are shown.
-	const decimals = useMemo(
-		() => equityDecimals(timeline, units),
-		[timeline, units],
-	);
+	// The table of players shows the step's equity from the moment the
+	// plates do: a boolean, so the panel isn't drawn again on every frame.
+	const equityInSight = equityInSightOf(timeline, scene, equity);
+	// And which hands the step is still turning over, as one number, which
+	// changes only when one of them is face up.
+	const turning = turningMaskOf(timeline, scene);
+	// One way to write the plates for the whole hand (the table's
+	// `plateForm`): it changes with the units, never with the step or with
+	// which cards are shown.
+	const plates = useMemo(() => plateForm(timeline, units), [timeline, units]);
 
 	// Keys, unless the focus is somewhere that uses them itself.
 	useEffect(() => {
@@ -335,12 +349,13 @@ function Replay(props: {
 				className="flex flex-col lg:min-w-0 lg:flex-1"
 			>
 				<Stage
+					timeline={timeline}
 					scene={scene}
 					names={names}
 					theme={theme}
 					units={units}
 					equity={platesShowEquity(timeline, step) ? equity : NO_PLATE_EQUITY}
-					equityDecimals={decimals}
+					plates={plates}
 					step={step}
 					description={description}
 				/>
@@ -463,6 +478,7 @@ function Replay(props: {
 								onChange={props.onShowAll}
 								switchRef={showAllSwitch}
 							/>
+							<Toggle label="Sound" checked={sound} onChange={setSound} />
 							{props.exportable && (
 								<>
 									<ExportTextButton timeline={timeline} anonymize={anonymize} />
@@ -490,6 +506,8 @@ function Replay(props: {
 					names={names}
 					units={units}
 					equity={equity}
+					equityInSight={equityInSight}
+					turning={turning}
 					showAll={props.showAll}
 					onShowAll={showAllFromLine}
 				/>
@@ -543,23 +561,25 @@ const STAGE_SIZE =
 
 /** The canvas the table is drawn on, at the size of the box it is given. */
 export function Stage(props: {
+	/** The hand's timeline; `scene` is one of its scenes. */
+	timeline: Timeline;
 	scene: Scene;
 	names: Names;
 	theme: ThemeName;
 	units: Units;
 	equity: StepEquity;
 	/**
-	 * Whether the plates write equity to one decimal: the table's
-	 * `equityDecimals` for the hand and the units, the same on every step.
+	 * How the hand's plates are written: the table's `plateForm` for the
+	 * hand and the units, the same on every step.
 	 */
-	equityDecimals: boolean;
+	plates: PlateForm;
 	step: number;
 	description: string;
 	/** The box's size, where it isn't the replay view's. */
 	size?: string;
 }) {
-	const { scene, names, theme, units, equity } = props;
-	const decimals = props.equityDecimals;
+	const { timeline, scene, names, theme, units, equity } = props;
+	const { plates } = props;
 	const box = useRef<HTMLDivElement>(null);
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const [size, setSize] = useState({ width: 0, height: 0 });
@@ -604,7 +624,16 @@ export function Stage(props: {
 		if (element.width !== pixelW) element.width = pixelW;
 		if (element.height !== pixelH) element.height = pixelH;
 		ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-		const overlay = { equity: bySeat, equityDecimals: decimals };
+		const options = {
+			width,
+			height,
+			theme,
+			units,
+			plates,
+			// The step's equity waits for the cards it rests on to be face up:
+			// it is the step's from its start, while a showdown still turns them.
+			overlay: { equity: equityInSight(timeline, scene, bySeat) },
+		};
 		render(
 			ctx,
 			// The names are put in here, so the table and the page hide them alike.
@@ -612,14 +641,14 @@ export function Stage(props: {
 				...scene,
 				seats: scene.seats.map((s) => ({ ...s, name: names.short[s.seat] })),
 			},
-			{ width, height, theme, units, overlay },
+			options,
 		);
 		// The form the plates write equity in, for tests: one for the hand. It
 		// is read off what the renderer was given, so a picture drawn without
 		// it says so.
-		element.dataset.equityForm = overlay.equityDecimals ? "decimal" : "whole";
+		element.dataset.equityForm = options.plates.equity;
 		element.dataset.ready = "true";
-	}, [scene, names, size, theme, units, bySeat, decimals, fonts]);
+	}, [timeline, scene, names, size, theme, units, bySeat, plates, fonts]);
 
 	return (
 		<div ref={box} className={`relative ${props.size ?? STAGE_SIZE}`}>
@@ -663,6 +692,17 @@ const Panel = memo(function Panel(props: {
 	names: Names;
 	units: Units;
 	equity: StepEquity;
+	/**
+	 * Whether the scene on screen has every hand `equity` counts face up
+	 * (`equityInSightOf`), so the figures come with the plates' and not
+	 * while a showdown is still turning the cards over.
+	 */
+	equityInSight: boolean;
+	/**
+	 * The hands the step on screen turns face up that aren't face up yet
+	 * (`turningMaskOf`): their cells are empty while the column waits.
+	 */
+	turning: number;
 	/** Every known hand is face up from the deal. */
 	showAll: boolean;
 	/** Turns every known hand face up, from the line under the players. */
@@ -704,19 +744,17 @@ const Panel = memo(function Panel(props: {
 			a.seat - b.seat,
 	);
 	const spot = equity.status === "none" ? null : equity.spot;
-	const equityOf = (seat: number, folded: boolean) => {
-		if (folded) return "–";
-		// A hand that takes no part in equity. With every known hand shown that
-		// is one the record doesn't know. With cards hidden until they were
-		// shown it is every hand that is face down, known or not, and its cell
-		// is empty: "unknown" beside some of them would say who shows later.
-		if (!seenAt(timeline, props.step, seat))
-			return props.showAll ? "unknown" : "";
-		if (equity.status === "pending") return "…";
-		if (equity.status !== "ready") return "–";
-		const share = equity.bySeat[seat];
-		return share === undefined ? "–" : formatRatio(share * 100, "percent");
-	};
+	const equityOf = (seat: number, folded: boolean) =>
+		equityCell(
+			timeline,
+			props.step,
+			seat,
+			folded,
+			equity,
+			props.showAll,
+			props.equityInSight,
+			props.turning,
+		);
 	// The video says the same at the same steps (`video/frames.ts`).
 	const partial = spot !== null && leavesOutHands(timeline, props.step);
 	const ofRun = equityRun(timeline, props.step);

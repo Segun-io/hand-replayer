@@ -6,6 +6,7 @@ import {
 	fixtures,
 	foldShows,
 	foldShowsLate,
+	francs,
 	headsUpCash,
 	nineHanded,
 	runTwice,
@@ -13,8 +14,8 @@ import {
 	sidePotShowdown,
 	winnerNotRecorded,
 } from "./fixtures";
-import { layoutTable } from "./layout";
-import { layoutFor, type RenderOptions, render } from "./render";
+import { layoutTable, TYPE } from "./layout";
+import { equityInSight, layoutFor, type RenderOptions, render } from "./render";
 import { themes } from "./theme";
 import { buildTimeline, READING, readingTime, sceneAt } from "./timeline";
 
@@ -667,8 +668,8 @@ describe("overlay", () => {
 					{ label: "SPR", value: "0.4" },
 				],
 				equity: { 3: 0.0455, 4: 0.9318, 1: 0.5 },
-				equityDecimals: true,
 			},
+			plates: { equity: "decimal", stack: TYPE.amount },
 		}).texts();
 		expect(texts).toEqual(
 			expect.arrayContaining([
@@ -687,9 +688,13 @@ describe("overlay", () => {
 	});
 
 	it("writes equity in whole percents unless the caller asks for the decimal", () => {
-		const equity = { 3: 0.0455, 4: 0.9318 };
-		for (const overlay of [{ equity }, { equity, equityDecimals: false }]) {
-			const texts = draw(shoveScene, { overlay }).texts();
+		const overlay = { equity: { 3: 0.0455, 4: 0.9318 } };
+		for (const plates of [
+			undefined,
+			{ equity: "whole", stack: TYPE.amount } as const,
+			{ equity: "tab", stack: TYPE.amount } as const,
+		]) {
+			const texts = draw(shoveScene, { overlay, plates }).texts();
 			expect(texts).toEqual(expect.arrayContaining(["5%", "93%"]));
 			expect(texts.some((text) => /\.\d%$/.test(text))).toBe(false);
 		}
@@ -702,6 +707,169 @@ describe("overlay", () => {
 		expect(fills(0).slice(0, 8)).toEqual(
 			fills(shove?.settled ?? 0).slice(0, 8),
 		);
+	});
+});
+
+describe("equity in sight (#117, reviews R1 and R2)", () => {
+	type Scene = ReturnType<typeof sceneAt>;
+
+	it("is none from the start of the showdown in francs until seat 4's hand is face up", () => {
+		const timeline = buildTimeline(francs);
+		const showdown = timeline.frames.find((f) => f.kind === "showdown");
+		if (!showdown) throw new Error("No showdown");
+		const equity = { 4: 0.05, 5: 0.95 };
+		const at = (q: number) =>
+			sceneAt(
+				timeline,
+				showdown.start + q * (showdown.settled - showdown.start),
+			);
+		const faces = (scene: Scene, seat: number) =>
+			scene.seats.find((s) => s.seat === seat)?.cards.map((c) => c.face);
+		expect(faces(at(0), 4)).toEqual([0, 0]);
+		expect(faces(at(0), 5)).toEqual([1, 1]);
+		for (const q of [0, 0.3, 0.6, 0.8, 0.99])
+			expect(equityInSight(timeline, at(q), equity), `at ${q}`).toBeUndefined();
+		expect(equityInSight(timeline, at(1), equity)).toBe(equity);
+		expect(
+			equityInSight(timeline, sceneAt(timeline, showdown.end - 1), equity),
+		).toBe(equity);
+		// Drawn: neither plate has a number while the hand turns, both after.
+		const percents = (scene: Scene) =>
+			draw(scene, {
+				overlay: { equity: equityInSight(timeline, scene, equity) },
+			})
+				.texts()
+				.filter((t) => t === "5%" || t === "95%");
+		expect(percents(at(0.5))).toEqual([]);
+		expect(percents(at(1)).sort()).toEqual(["5%", "95%"]);
+	});
+
+	it("is none while the shown cards of a fold still turn over", () => {
+		const timeline = buildTimeline(foldShows);
+		const fold = timeline.frames.find((f) =>
+			f.tweens.some((tw) => tw.type === "flip" && tw.seat === 2),
+		);
+		if (!fold) throw new Error("No fold that shows");
+		// Seat 2 has folded, so it has no equity; the hero's moves when the
+		// cards it shows count as dead, so it waits for them.
+		const equity = { 1: 0.8 };
+		const between = sceneAt(timeline, (fold.start + fold.settled) / 2);
+		const kept = between.seats.find((s) => s.seat === 2)?.cards ?? [];
+		expect(kept.length).toBe(2);
+		expect(kept.every((c) => c.muted !== undefined && c.face < 1)).toBe(true);
+		expect(equityInSight(timeline, between, equity)).toBeUndefined();
+		// As the fold starts the scene still draws the seat as it was, in with
+		// its cards face down and nothing muted: the step turns them, so the
+		// hero's number waits all the same (review R2).
+		const start = sceneAt(timeline, fold.start);
+		expect(start.step).toBe(fold.step);
+		const seat2 = start.seats.find((s) => s.seat === 2);
+		expect(seat2?.folded).toBe(false);
+		expect(seat2?.cards.map((c) => [c.face, c.muted])).toEqual([
+			[0, undefined],
+			[0, undefined],
+		]);
+		expect(equityInSight(timeline, start, equity)).toBeUndefined();
+		expect(
+			equityInSight(timeline, sceneAt(timeline, fold.settled), equity),
+		).toBe(equity);
+	});
+
+	it("keeps every number on the showdown and the award after a hand seen face up is mucked (review R2)", () => {
+		// With "Show all cards" seat 3's hand is face up from the deal. It
+		// doesn't fold, so the equity is still the hero's against it, and it
+		// is mucked at the showdown: from then on its seat has no cards.
+		for (const record of [foldShows, foldShowsLate]) {
+			const timeline = buildTimeline(record, { showCards: "known" });
+			const equity = { 1: 1, 3: 0 };
+			const showdown = timeline.frames.find((f) => f.kind === "showdown");
+			const award = timeline.frames.find((f) => f.kind === "award");
+			if (!showdown || !award) throw new Error("No showdown or award");
+			expect(
+				showdown.tweens.some((tw) => tw.type === "muck" && tw.seat === 3),
+			).toBe(true);
+			for (const frame of [showdown, award])
+				for (const t of [frame.settled, (frame.settled + frame.end) / 2]) {
+					const scene = sceneAt(timeline, t);
+					const seat3 = scene.seats.find((s) => s.seat === 3);
+					expect(seat3?.folded).toBe(false);
+					expect(seat3?.cards).toEqual([]);
+					expect(
+						equityInSight(timeline, scene, equity),
+						`step ${frame.step}`,
+					).toBe(equity);
+					expect(
+						draw(scene, {
+							overlay: { equity: equityInSight(timeline, scene, equity) },
+						}).texts(),
+					).toContain("100%");
+				}
+			// While the cards leave they are still face up, and so is the number.
+			const leaving = sceneAt(
+				timeline,
+				(showdown.start + showdown.settled) / 2,
+			);
+			expect(leaving.seats.find((s) => s.seat === 3)?.cards.length).toBe(2);
+			expect(equityInSight(timeline, leaving, equity)).toBe(equity);
+		}
+	});
+
+	it("leaves a step's equity on every settled step, in every fixture and both views", () => {
+		for (const { id, record } of fixtures)
+			for (const showCards of ["shown", "known"] as const) {
+				const timeline = buildTimeline(record, { showCards });
+				for (const frame of timeline.frames) {
+					// The seats the page and the video work equity out for (the
+					// web app's `spotAt`): every hand the record knows that has
+					// been face up in this view and is still in, at least two.
+					// Read off the engine's state, not the scene, so a hand that
+					// has left the table is asked about too.
+					const state = timeline.states[frame.state];
+					const seats = state.players
+						.filter((p) => !p.folded && timeline.known[p.seat])
+						.map((p) => p.seat)
+						.filter((seat) => {
+							const from = timeline.faceUpFrom[seat];
+							return from !== null && from <= frame.step;
+						});
+					if (seats.length < 2) continue;
+					const equity = Object.fromEntries(seats.map((s) => [s, 0.5]));
+					for (const t of [frame.settled, (frame.settled + frame.end) / 2]) {
+						const scene = sceneAt(timeline, t);
+						expect(
+							equityInSight(timeline, scene, equity),
+							`${id}, ${showCards}, step ${frame.step}`,
+						).toBe(equity);
+					}
+				}
+			}
+	});
+
+	it("is none while the hands are dealt, with every known hand shown", () => {
+		// Seats 4 and 5 are known, so with "Show all cards" both are face up
+		// from the deal, and the deal's own step has their equity.
+		const timeline = buildTimeline(francs, { showCards: "known" });
+		const deal = timeline.frames[0];
+		expect(deal.kind).toBe("deal");
+		expect([timeline.faceUpFrom[4], timeline.faceUpFrom[5]]).toEqual([0, 0]);
+		const equity = { 4: 0.2, 5: 0.8 };
+		const cards = (scene: Scene) =>
+			scene.seats
+				.filter((s) => s.seat === 4 || s.seat === 5)
+				.map((s) => s.cards.length);
+		const start = sceneAt(timeline, deal.start);
+		expect(cards(start)).toEqual([0, 0]);
+		expect(equityInSight(timeline, start, equity)).toBeUndefined();
+		expect(
+			equityInSight(timeline, sceneAt(timeline, deal.settled), equity),
+		).toBe(equity);
+	});
+
+	it("passes nothing on when there is no equity", () => {
+		const scene = sceneAt(buildTimeline(francs), 0);
+		expect(
+			equityInSight(buildTimeline(francs), scene, undefined),
+		).toBeUndefined();
 	});
 });
 

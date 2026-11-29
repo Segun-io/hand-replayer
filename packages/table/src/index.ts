@@ -10,14 +10,19 @@ export {
 } from "./layout";
 export { positionNames } from "./positions";
 export {
-	equityDecimals,
+	equityInSight,
+	handsInSight,
+	handsTurning,
 	layoutFor,
 	type Overlay,
+	type PlateForm,
+	plateForm,
 	type RenderOptions,
 	render,
 	statsPerRow,
 	type Units,
 } from "./render";
+export { type Cue, SOUNDS, type Sound, soundCues } from "./sounds";
 export { graphemes } from "./text";
 export {
 	contrast,
