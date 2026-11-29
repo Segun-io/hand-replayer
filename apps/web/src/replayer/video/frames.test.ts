@@ -154,13 +154,21 @@ describe("the caption band", () => {
 		// The row is the first of two: the other is for the steps before the
 		// flop, while players whose cards aren't known are still in.
 		expect(plan.captions).toHaveLength(2);
+		// The step that pays the second run has no equity on its plates (both
+		// runs' win tags are on them), so it has no line either.
+		const last = timeline.frames.length - 1;
+		expect(timeline.frames[last]).toMatchObject({ kind: "award", run: 2 });
 		expect(plan.captions[0]).toEqual(
-			timeline.frames.map((f) => (f.run ? equityRunCaption(f.run) : null)),
+			timeline.frames.map((f) =>
+				f.run && f.step !== last ? equityRunCaption(f.run) : null,
+			),
 		);
 		expect(plan.captions[0].filter(Boolean)).toEqual([
 			...Array(3).fill("EQUITY IS FOR RUN 1"),
-			...Array(3).fill("EQUITY IS FOR RUN 2"),
+			...Array(2).fill("EQUITY IS FOR RUN 2"),
 		]);
+		expect(plan.equity[last]).toBeUndefined();
+		expect(plan.equity[last - 1]).toEqual({ 4: 0.5, 6: 0.5 });
 		// Nothing says a board is missing: the video draws both.
 		expect(plan.captions.flat().join(" ")).not.toMatch(/BOARD/);
 		expect(planOf(runTwice, 1).captions).toEqual([]);

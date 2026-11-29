@@ -18,6 +18,7 @@ import {
 	equityRunText,
 	KNOWN_HANDS_ONLY,
 	leavesOutHands,
+	platesShowEquity,
 } from "../equity";
 import type { Names } from "../hand-text";
 
@@ -100,9 +101,14 @@ export function videoPlan(
 	source: Timeline,
 	options: VideoOptions,
 	names: Names,
-	equity: VideoPlan["equity"] = [],
+	stepEquity: VideoPlan["equity"] = [],
 ): VideoPlan {
 	const timeline = videoTimeline(source, options.notes);
+	// A video's equity is on the plates only, so a step whose plates carry
+	// none (`platesShowEquity`) has none, and no line about it.
+	const equity = stepEquity.map((bySeat, step) =>
+		platesShowEquity(timeline, step) ? bySeat : undefined,
+	);
 	const { width, height } = RATIOS[options.ratio];
 	const duration = playLength(timeline, options.speed);
 	const steps = timeline.frames.map((f) => f.step);

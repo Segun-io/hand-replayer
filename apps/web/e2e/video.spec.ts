@@ -158,8 +158,19 @@ test("a saved hand with a note exports as a 9:16 H.264 MP4 of the replay's lengt
 	const { value } = (await response.json()) as { value: { publicId: string } };
 	await page.goto(`/h/${value.publicId}`);
 	await expect(table(page)).toHaveAttribute("data-step", "0");
+	// The dialog's "Show all cards" starts as the page's is: off when the
+	// page opens, on once the viewer switched it on.
+	await page.getByRole("button", { name: "Export video" }).click();
+	await expect(
+		page.getByRole("dialog").getByRole("switch", { name: "Show all cards" }),
+	).not.toBeChecked();
+	await page.keyboard.press("Escape");
+	await page.getByRole("switch", { name: "Show all cards" }).click();
 
 	const dialog = await setUp(page, "Portrait 9:16", 1);
+	await expect(
+		dialog.getByRole("switch", { name: "Show all cards" }),
+	).toBeChecked();
 	await expect(dialog.getByRole("switch", { name: "Notes" })).toBeChecked();
 	await expect(
 		dialog.getByRole("switch", { name: "Stats and equity" }),
@@ -172,6 +183,10 @@ test("a saved hand with a note exports as a 9:16 H.264 MP4 of the replay's lengt
 	await expect(plan).toContainText("1080 × 1920 · 30 fps · 0:23");
 	await dialog.getByRole("switch", { name: "Notes" }).click();
 	await expect(plan).toContainText("1080 × 1920 · 30 fps · 0:25");
+	// Which cards are face up changes no step, so the length stays.
+	await dialog.getByRole("switch", { name: "Show all cards" }).click();
+	await expect(plan).toContainText("1080 × 1920 · 30 fps · 0:25");
+	await dialog.getByRole("switch", { name: "Show all cards" }).click();
 	const video = await exportVideo(page);
 	// The replay's length at normal speed, with the note's step held for its
 	// reading time instead of an action's hold.
@@ -284,6 +299,10 @@ test("a pasted hand exports as Square 1:1, and each frame shows the moment it st
 	const dialog = await setUp(page, "Square 1:1", 4);
 	await dialog.getByRole("switch", { name: "Stats and equity" }).click();
 	await dialog.getByLabel("Theme").selectOption("dark");
+	// The video starts as the replay is: cards hidden until they were shown.
+	await expect(
+		dialog.getByRole("switch", { name: "Show all cards" }),
+	).not.toBeChecked();
 	const video = await exportVideo(page);
 	expect(video.codec).toBe("avc");
 	expect([video.width, video.height]).toEqual([1080, 1080]);
@@ -299,19 +318,25 @@ test("a pasted hand exports as Square 1:1, and each frame shows the moment it st
 				modules.map((m) => import(/* @vite-ignore */ m)),
 			);
 			const record = engine.parsePokerStars(text).hands[0];
-			const timeline = table.buildTimeline(record, { showCards: "known" });
-			const plan = frames.videoPlan(
-				timeline,
-				{
-					ratio: "1:1",
-					speed: 4,
-					units: "chips",
-					theme: "dark",
-					notes: false,
-					stats: false,
-				},
-				handText.namesOf(timeline, false),
-			);
+			// The replay's default, which the dialog was left at: cards face
+			// down until they were shown.
+			const planOf = (showCards: "shown" | "known") => {
+				const timeline = table.buildTimeline(record, { showCards });
+				return frames.videoPlan(
+					timeline,
+					{
+						ratio: "1:1",
+						speed: 4,
+						units: "chips",
+						theme: "dark",
+						notes: false,
+						stats: false,
+					},
+					handText.namesOf(timeline, false),
+				);
+			};
+			const plan = planOf("shown");
+			const { timeline } = plan;
 			// The middle of the hold of three steps far apart, and the frame
 			// that falls there when the hand plays at 4×: the frame's number
 			// comes from the replay's clock, not from the export's own mapping.
@@ -375,6 +400,10 @@ test("a pasted hand exports as Square 1:1, and each frame shows the moment it st
 				frames.drawAt(ctx, plan, t);
 				return pixels(big);
 			});
+			// The first of the three moments with every known hand face up: the
+			// villain's two cards show their faces there, before the showdown.
+			frames.drawAt(ctx, planOf("known"), times[0]);
+			const allCards = pixels(big);
 			// The share of pixels, in percent, that are off by more than a
 			// quarter of the range in some channel: the encoding's softening
 			// stays under it, a card, a chip or a figure that differs doesn't.
@@ -391,8 +420,11 @@ test("a pasted hand exports as Square 1:1, and each frame shows the moment it st
 						n++;
 				return (100 * n) / (a.length / 4);
 			};
+			const first = decoded.get(wanted[0]);
 			return {
 				wanted,
+				// The first frame against the same moment with every hand shown.
+				allCards: first ? far(first, allCards) : null,
 				// Each decoded frame against the frame drawn for its own time, and
 				// against the one drawn for the next of the three.
 				same: wanted.map((i: number, k: number) => {
@@ -428,6 +460,13 @@ test("a pasted hand exports as Square 1:1, and each frame shows the moment it st
 		expect(same).toBeLessThan(1.5);
 		expect(other).toBeGreaterThan(3);
 	}
+	// The video kept the villain's cards face down before the showdown: its
+	// frame there is the one drawn with cards hidden, and the same moment
+	// with every hand shown is further off by the two card faces.
+	console.log(
+		`Frame ${result.wanted[0]} against the same moment with every hand shown: ${result.allCards?.toFixed(2)}% of pixels off`,
+	);
+	expect(result.allCards ?? 0).toBeGreaterThan((result.same[0] ?? 0) + 0.1);
 });
 
 test("cancel stops the export, and no file is downloaded", async ({ page }) => {

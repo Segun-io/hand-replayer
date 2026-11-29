@@ -62,6 +62,21 @@ States:
 - **Long content**: names are cut with an ellipsis to fit the plate. Amounts are never cut or squeezed: a seven-figure bet (`6,295,000`) or an eight-figure pot gets its room from the layout. A note wraps to three lines; a word wider than a line, such as a link, starts a line and is broken where the line ends, so the bubble is never wider than the canvas. A note longer than three lines is shown a page of three lines at a time (`pageText`). A page that doesn't hold the rest ends with an ellipsis after the last whole word that fits beside it, and the next page starts with one and carries on from the next word; only a word wider than a line by itself is cut inside it, where its line ends. A word that fits a line by itself but not beside the ellipsis, when it would start a page's last line, isn't cut either: that page ends a line earlier and the word starts the next page. When no line of the page can take the ellipsis without cutting such a word (several of them in a row, or a page of one line), the page keeps the lines it has and ends without an ellipsis, and the next page starts with the word and no ellipsis either. Text is broken and cut only between characters as a reader sees them (grapheme clusters, `graphemes` in `text.ts`), so a Thai letter with its marks, an emoji joined from several, such as a family, or a flag is never split across lines or cut at an ellipsis. Where `Intl.Segmenter` doesn't exist (Chromium before 87, Safari before 14.1, Firefox before 125) it falls back to code points, which keeps a single emoji whole but can split a joined one. Nothing is cut to make room for an ellipsis while the rest fits, so an ellipsis always stands for text on a later page. A note that fits three lines is drawn exactly as before. The pages turn while the step stands still, each held for its share of the note's characters but at least 1 s of the note's reading time (see Motion), so a still step shows the first page, and the replay's log has the whole note. A note of only white space is not drawn and takes no time.
 - **Loading and error** don't exist in a pure draw function. Callers wait for the font before the first draw; the dev route does.
 
+## Hole cards
+
+Which hole cards are face up is a setting of the timeline (`showCards` in `buildTimeline`), with two values. It changes only which way up cards are and which step turns them: the steps, their times, the chips and the awards are the same in both, so the replay's clock, the log and a video's length don't depend on it.
+
+- **`shown`** (the default): the hand as it was seen at the table. The hero's cards are face up from the deal. Every other player's cards are face down until the step where the record shows them:
+  - **At the showdown**: a player still in whose hand the record shows (a `show` entry of its showdown) turns it over on the showdown step. When everyone left is all in before the river, that step comes as soon as the betting is over, before the rest of the board, as the players saw it; a hand run twice turns its hands over before the first run.
+  - **At a fold that shows**: a player who folds and shows (a seat with a fold and a `show` entry) turns the cards over on the fold's step, in place of sliding them to the middle, and they stay face up behind the folded plate for the rest of the hand. The plate is muted like any folded seat's, and the tag says `FOLD`. A hand that was shown stays in sight: equity counts its cards as out of the deck, and no number rests on a card that can't be seen.
+  - **Never**: a hand that was mucked, or that the record never shows, stays face down, also when the record knows its cards (a mucked hand whose cards the history's summary gave; cards entered in the editor for a player who shows nothing). A mucked hand leaves at the end, face down. A winner whose cards were never shown collects the pot with the cards face down.
+- **`known`**: every hand the record knows is face up from the deal, for study. A folded hand leaves at its fold, shown or not, as before.
+
+Two things the record can't say, and what the table does about them:
+
+- **When an all-in hand was turned over.** A PokerStars history writes every `shows` line under `*** SHOW DOWN ***`, after the board; a GGPoker history writes them as soon as the betting is over, before the cards still to come. The record keeps the shows in one list with no moment. The table turns the hands over when the betting is over, on the step it has always had for that (see Motion): that is when both sites put the cards face up on screen, it is where GGPoker's text has the lines, and it is the only way the equity of an all-in is on screen while the board runs out.
+- **When a folded player showed.** PokerStars writes the cards on the fold (`folds [As Ks]`). GGPoker lists a folded player's `shows` line after the betting, or after the last card. The record marks both the same way, so the table shows the cards at the fold for both: the fold is the one step every such hand has (a hand that ends without a showdown has no later step to put them on), and it is exact for PokerStars. For a GGPoker hand whose player folded before the last action, the cards are on screen earlier than they were at the table.
+
 ## Run twice
 
 When every player left is all in before the river, they can agree to deal the rest of the board twice and give half of each pot to the winner of each run. The record holds the second run as a second board. The table shows a hand as run twice when it went to a showdown and the second board has all five cards, which is when the engine splits the pots between the runs (`rankShowdown`); any other hand is drawn exactly as before, whatever its record holds.
@@ -138,7 +153,7 @@ Time is an input: the renderer draws whatever time it is given, so motion is the
 | --- | --- | --- | --- |
 | Deal | Hole cards slide out from the centre, one seat after another | 700ms | 500ms |
 | Blinds and antes | Chips fly from stacks to bet markers or the pot | 500ms | 700ms |
-| Action | Chips fly from the stack to the bet marker; folded cards slide to the centre and fade | 350ms | 750ms |
+| Action | Chips fly from the stack to the bet marker; folded cards slide to the centre and fade, or flip face up and stay when the player folds and shows (see Hole cards) | 350ms | 750ms |
 | Street | Bets fly to the pot, then board cards drop in one after another | 900ms | 800ms |
 | Showdown | Hole cards flip; mucked cards leave. When everyone is all in, the hands flip before the board runs out, and a mucked hand leaves in a second showdown step after it | 600ms | 1200ms |
 | Award | The pot flies to each winner's stack | 900ms | 1800ms |
@@ -162,7 +177,7 @@ Chips ease in and out (cubic); cards ease out. Numbers change when chips leave t
 
 A canvas has no hover or focus, so the states are game states.
 
-- **Seat plate**: default; to act (accent border 0.4u and an accent bar down the left edge); folded (all text muted, no cards); winner (accent border).
+- **Seat plate**: default; to act (accent border 0.4u and an accent bar down the left edge); folded (all text muted, no cards, except the face-up cards of a player who folded and showed); winner (accent border).
 - **Action tag**: one tag has a solid colour, the action of the current step: accent fill, or danger fill with white text when the action is an all-in. Earlier in the street a tag has the tag fill (muted text for a fold). An earlier all-in has the tag fill with a danger outline of 0.3u and is kept on later streets, so a player who shoved two actions ago never looks like the one who just did. Wins with the amount is accent fill. Tags clear when the next street is dealt. In a hand run twice a Wins tag has its run mark joined to its left edge, and the tags stay while the second run is dealt: the first run's winner is still marked when the second run's is.
 - **Run mark** (a hand run twice): a square of 2.8u in the tag fill with `1` or `2` in the text colour, tag level. One starts each row of the board once the rows have parted; the same mark, `1`, `2` or `1+2` (as wide as its text and 0.6u of padding each side), starts a Wins tag. It is never a solid colour: it names a run, not an action.
 - **Card**: face up (rank over suit, in the suit's colour); face down (blue back with an inner frame); empty board slot (outline). In a hand run twice the slots of both rows are outlined until their cards land.
@@ -171,12 +186,12 @@ A canvas has no hover or focus, so the states are game states.
 - **Pot tag**: "POT" label and the total, including bets on the table. A second line lists main and side pots when there are several; they always add up to the total, also while chips are moving. On the last step of a hand whose winner is not recorded, the second line says so instead.
 - **Dealer button**: light disc with a "D".
 - **Stats strip** (overlay): label over value in a row above the table, six to a row when wide and four otherwise.
-- **Equity** (overlay): a percentage in the accent colour on the right of the stack line.
+- **Equity** (overlay): a percentage in the accent colour on the right of the stack line. The caller gives it for the hands that are face up; a plate whose hand is face down has none.
 - **Note bubble** (overlay): plate surface with an accent bar on its left, in the band under the table. One page of up to three lines; a longer note turns its pages, with an ellipsis where a page is cut and where the next one carries on.
 
 ## Dev route
 
-`/dev/table`, development builds only. One column: a toolbar of native controls (fixture, shape, theme, amounts, hole cards, anonymize, overlay), the canvas, then step back, play and step forward with the scrubber under them. It uses the UI kit's tokens and button. At 390px the toolbar wraps and the canvas keeps its shape at full width; at 768px and 1440px the page is centred with a maximum width of 1200px.
+`/dev/table`, development builds only. One column: a toolbar of native controls (fixture, shape, theme, amounts, hole cards: when shown or every known hand, anonymize, overlay), the canvas, then step back, play and step forward with the scrubber under them. It uses the UI kit's tokens and button. At 390px the toolbar wraps and the canvas keeps its shape at full width; at 768px and 1440px the page is centred with a maximum width of 1200px.
 
 ## Access
 

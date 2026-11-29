@@ -1,6 +1,7 @@
 import { buildTimeline, type Timeline } from "@hand-replayer/table";
 import {
 	finalTable,
+	foldShows,
 	headsUpCash,
 	nineHanded,
 	runTwice,
@@ -28,6 +29,8 @@ type Shot = {
 	step?: number;
 	t?: number;
 	units?: "bb";
+	/** Every known hand face up from the deal; left out, cards are hidden until they were shown. */
+	cards?: "known";
 	anon?: true;
 	overlay?: true;
 	note?: string;
@@ -103,6 +106,12 @@ const final = buildTimeline(finalTable);
 const noWinner = buildTimeline(winnerNotRecorded);
 const twice = buildTimeline(runTwice);
 const twicePreflop = buildTimeline(runTwicePreflop);
+const folds = buildTimeline(foldShows);
+/** The step on which the small blind folds and shows. */
+const foldAndShow = stepOfAction(
+	folds,
+	foldShows.actions.findIndex((a) => a.type === "fold" && a.seat === 2),
+);
 /** The step of a hand run twice that pays the first run. */
 const firstAward = (timeline: Timeline) => {
 	const frame = timeline.frames.find((f) => f.kind === "award" && f.run === 1);
@@ -310,6 +319,27 @@ const shots: [name: string, shot: Shot][] = [
 			theme,
 		},
 	]),
+	// A player folds and shows: the cards are face up behind the folded
+	// plate, the two other hands still in are face down (one of them known to
+	// the record, and mucked later), and the hero's is up.
+	...(["wide", "tall"] as const).flatMap((shape) =>
+		(["dark", "light"] as const).map((theme): [string, Shot] => [
+			`fold-shows-turn-fold-${shape}-${theme}`,
+			{ fixture: "fold-shows", step: foldAndShow, shape, theme },
+		]),
+	),
+	// The same step with every known hand shown from the deal: the folded
+	// hand has left with the fold, and the hand that mucks later is face up.
+	[
+		"fold-shows-turn-fold-known-wide-light",
+		{
+			fixture: "fold-shows",
+			step: foldAndShow,
+			shape: "wide",
+			theme: "light",
+			cards: "known",
+		},
+	],
 	// Part-way through a tween: the flop bets are flying to the pot.
 	[
 		"side-pot-flop-sweep-wide-dark",

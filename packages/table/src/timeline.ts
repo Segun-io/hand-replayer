@@ -188,15 +188,40 @@ export interface Timeline {
 	stills: Still[];
 	/** Hole cards known for each seat, from the seat or from the showdown. */
 	known: Record<number, readonly [Card, Card] | null>;
+	/**
+	 * The step at which the record shows each seat's cards: the showdown step
+	 * that turns a hand over, or the fold of a seat that folds and shows. A
+	 * seat the record never shows has no entry. It is what the hand showed, so
+	 * it is the same whatever `showCards` is.
+	 */
+	shownAt: Record<number, number>;
+	/**
+	 * The first step on which each seat's cards are face up in this view, or
+	 * null when they never are. From that step on the cards have been seen, so
+	 * a number may rest on them. With `showCards` at `known` it is step 0 for
+	 * every hand the record knows; at `shown` it is step 0 for the hero and
+	 * `shownAt` for everyone else.
+	 */
+	faceUpFrom: Record<number, number | null>;
 	positions: Record<number, string>;
 }
 
+/**
+ * Which hole cards are face up, and from when:
+ * - `shown`: the hand as it was seen at the table. The hero's cards are face
+ *   up from the deal; another seat's turn up at the step where the record
+ *   shows them (`Timeline.shownAt`), and a hand that was mucked or never
+ *   shown stays face down, also when the record knows it.
+ * - `known`: every hand the record knows is face up from the deal, for study.
+ *
+ * Only the cards differ: the steps, their times, the chips and the awards are
+ * the same in both.
+ */
+export type ShowCards = "shown" | "known";
+
 export interface TimelineOptions {
-	/**
-	 * `hero` (the default) shows only the hero's hole cards until showdown.
-	 * `known` shows every hand the record knows from the deal, for study.
-	 */
-	showCards?: "hero" | "known";
+	/** `shown` when left out. */
+	showCards?: ShowCards;
 }
 
 /** Tween and hold time of each kind of step, in ms at normal speed. */
@@ -276,9 +301,14 @@ export function buildTimeline(
 	const known: Timeline["known"] = {};
 	for (const s of record.seats)
 		known[s.seat] = holeCards(record, s.seat) ?? null;
+	const all = options.showCards === "known";
 	const shownFromDeal = (seat: number) =>
+		!!known[seat] && (all || seat === record.heroSeat);
+	/** Whether the record says the seat showed its cards, and knows them. */
+	const shows = (seat: number) =>
 		!!known[seat] &&
-		(options.showCards === "known" || seat === record.heroSeat);
+		!!record.showdown?.some((e) => e.seat === seat && e.type === "show");
+	const shownAt: Timeline["shownAt"] = {};
 
 	const frames: Frame[] = [];
 	const stills: Still[] = [];
@@ -325,7 +355,9 @@ export function buildTimeline(
 			seats[p.seat] = {
 				stack: p.stack,
 				bet: p.bet,
-				cards: p.folded ? "none" : was.cards,
+				// A hand that was shown at its fold stays on the folded seat.
+				cards:
+					p.folded && !(was.folded && was.cards === "up") ? "none" : was.cards,
 				folded: p.folded,
 				allIn: p.allIn,
 				tag: was.tag && { ...was.tag, fresh: false },
@@ -502,9 +534,12 @@ export function buildTimeline(
 						next.tag = { label: "Muck", tone: "muted", fresh: true };
 						tweens.push({ type: "muck", seat, begin: flipAt, finish: 1 });
 					}
-				} else if (known[seat] && was.cards === "down") {
-					next.cards = "up";
-					tweens.push({ type: "flip", seat, begin: flipAt, finish: 1 });
+				} else if (shows(seat)) {
+					shownAt[seat] ??= frames.length;
+					if (was.cards === "down") {
+						next.cards = "up";
+						tweens.push({ type: "flip", seat, begin: flipAt, finish: 1 });
+					}
 				}
 			}
 			seats[seat] = next;
@@ -558,7 +593,20 @@ export function buildTimeline(
 			const tweens = chipMoves(before, still);
 			if (action.type === "fold") {
 				seat.tag = { label: "Fold", tone: "muted", fresh: true };
-				if (before.seats[action.seat].cards !== "none")
+				const had = before.seats[action.seat].cards;
+				if (shows(action.seat)) shownAt[action.seat] = frames.length;
+				// A player who folds and shows: the cards turn over and stay. With
+				// every known hand face up from the deal they leave, as any fold's.
+				if (shows(action.seat) && !all) {
+					seat.cards = "up";
+					if (had === "down")
+						tweens.push({
+							type: "flip",
+							seat: action.seat,
+							begin: 0,
+							finish: 1,
+						});
+				} else if (had !== "none")
 					tweens.push({ type: "muck", seat: action.seat, begin: 0, finish: 1 });
 			} else
 				seat.tag = seat.allIn
@@ -767,6 +815,13 @@ export function buildTimeline(
 		amounts,
 		stills,
 		known,
+		shownAt,
+		faceUpFrom: Object.fromEntries(
+			seatNumbers.map((seat) => [
+				seat,
+				shownFromDeal(seat) ? 0 : all ? null : (shownAt[seat] ?? null),
+			]),
+		),
 		positions: positionNames(record),
 	};
 }

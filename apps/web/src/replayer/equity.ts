@@ -24,11 +24,25 @@ export interface Spot extends EquityQuestion {
 }
 
 /**
- * The equity spot a step shows, or null when fewer than two known hands are
- * still in. Equity is between the known hands only; the known cards of
- * players who folded are out of the deck. The spot changes when a street is
- * dealt and when a known hand folds, so those are the moments it is worked
- * out again, and an all-in keeps the spot it happens in.
+ * Whether a seat's cards have been face up by `step`: on it, or on a step
+ * before it. With every known hand shown from the deal (`showCards` at
+ * `known`) that is every hand the record knows, at every step. With cards
+ * hidden until they were shown it is the hero's hand, and another seat's from
+ * the step that turned it over. No number on the page or in a video rests on
+ * a hand this is false for.
+ */
+export function seenAt(timeline: Timeline, step: number, seat: number) {
+	const from = timeline.faceUpFrom[seat];
+	return from !== null && from !== undefined && from <= step;
+}
+
+/**
+ * The equity spot a step shows, or null when fewer than two hands that have
+ * been seen (`seenAt`) are still in. Equity is between those hands only; the
+ * seen cards of players who folded are out of the deck, and a hand that is
+ * face down is used for nothing. The spot changes when a street is dealt,
+ * when a hand is turned over and when a seen hand folds, so those are the
+ * moments it is worked out again, and an all-in keeps the spot it happens in.
  *
  * In a hand run twice equity follows the run on the table. Up to the first
  * run's award it is on the first board. On the steps of the second run it is
@@ -38,7 +52,9 @@ export interface Spot extends EquityQuestion {
 export function spotAt(timeline: Timeline, step: number): Spot | null {
 	const state = timeline.states[timeline.frames[step].state];
 	const cardsOf = (seat: number) => [...(timeline.known[seat] ?? [])];
-	const known = state.players.filter((p) => timeline.known[p.seat]);
+	const known = state.players.filter(
+		(p) => timeline.known[p.seat] && seenAt(timeline, step, p.seat),
+	);
 	const live = known.filter((p) => !p.folded);
 	if (live.length < 2) return null;
 	const hands = live.map((p) => cardsOf(p.seat));
@@ -61,15 +77,49 @@ export function spotAt(timeline: Timeline, step: number): Spot | null {
 	};
 }
 
+/** Whether a player still in at `step` has a hand that hasn't been seen. */
+function unseenHandIn(timeline: Timeline, step: number): boolean {
+	const settled = sceneAt(timeline, timeline.frames[step].settled);
+	return settled.seats.some(
+		(s) => !s.folded && !seenAt(timeline, step, s.seat),
+	);
+}
+
 /**
  * Whether equity at `step` leaves out a hand that is still in because its
- * cards aren't known. The page and the video then say that equity counts
- * only the hands that are known.
+ * cards haven't been seen: the record doesn't know them, or they are face
+ * down. The page and the video then say that equity counts only the hands
+ * that are known.
  */
 export function leavesOutHands(timeline: Timeline, step: number): boolean {
-	if (!spotAt(timeline, step)) return false;
-	const settled = sceneAt(timeline, timeline.frames[step].settled);
-	return settled.seats.some((s) => !s.folded && !timeline.known[s.seat]);
+	return !!spotAt(timeline, step) && unseenHandIn(timeline, step);
+}
+
+/**
+ * With cards hidden until they were shown: whether `step` has no equity
+ * while a player still in has cards that haven't been turned over. The page
+ * then says once, under the players, why the equity column is empty. It
+ * holds whether or not the record knows those cards, so the line doesn't say
+ * who gets to a showdown.
+ */
+export function awaitsHands(timeline: Timeline, step: number): boolean {
+	return !spotAt(timeline, step) && unseenHandIn(timeline, step);
+}
+
+/** What the page says when `awaitsHands`. */
+export const NEEDS_TWO_HANDS =
+	"Equity needs two hands face up, and cards stay face down until they were shown.";
+
+/**
+ * Whether the seat plates carry equity at `step`. They don't on the step
+ * that pays the second run of a hand run twice: equity there is the second
+ * run's result, and the plates carry the win tags of both runs, so the first
+ * run's winner would read 0% beside its win. The page's table of players
+ * keeps the figures, with its line saying which run they are for.
+ */
+export function platesShowEquity(timeline: Timeline, step: number): boolean {
+	const frame = timeline.frames[step];
+	return !(timeline.runs && frame.kind === "award" && frame.run === 2);
 }
 
 /** What the page and the video say when `leavesOutHands`. */

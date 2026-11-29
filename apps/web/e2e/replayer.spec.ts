@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import {
 	equity,
+	exportPokerStars,
 	formatAmount,
 	formatRatio,
 	type HandRecord,
@@ -11,6 +12,7 @@ import {
 	stats,
 } from "@hand-replayer/engine";
 import { buildTimeline, themes } from "@hand-replayer/table";
+import { foldShows } from "@hand-replayer/table/fixtures";
 import { expect, type Page, test } from "@playwright/test";
 
 const read = (path: string) =>
@@ -44,7 +46,32 @@ only(threeWayText);
 const gg = only(ggText, parseGGPoker);
 const runTwice = only(runTwiceText, parseGGPoker);
 
+/**
+ * A four-handed cash hand, built in code, as the PokerStars text of it: one
+ * player folds and shows ("folds [As Ks]"), one mucks at the showdown with
+ * cards the summary gives, and one folds unseen.
+ */
+const foldShowsText = exportPokerStars(foldShows);
+expect(only(foldShowsText).showdown).toEqual(foldShows.showdown);
+
 const table = (page: Page) => page.locator('canvas[data-ready="true"]');
+/** The seats whose cards are face up in the table's picture, in seat order. */
+const faceUp = (page: Page) =>
+	expect.poll(async () =>
+		((await table(page).getAttribute("data-face-up")) ?? "")
+			.split(" ")
+			.filter(Boolean)
+			.map(Number),
+	);
+/** The switch that shows every hand the record knows from the deal. */
+const showAllCards = (page: Page) =>
+	page.getByRole("switch", { name: "Show all cards" });
+/** What the page says while no two hands are face up. */
+const NEEDS_TWO_HANDS =
+	"Equity needs two hands face up, and cards stay face down until they were shown.";
+/** The table's picture, as the PNG of its canvas. */
+const picture = (page: Page) =>
+	table(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
 const stat = (page: Page, id: string) => page.locator(`[data-stat="${id}"]`);
 const cell = (page: Page, seat: number, column: string) =>
 	page.locator(`tr[data-seat="${seat}"] [data-col="${column}"]`);
@@ -143,6 +170,131 @@ for (const [name, viewport] of [
 			await expect(table(page)).toHaveAccessibleName(/Pot 34\.9 BB\./);
 		});
 
+		test("cards are face down until the showdown, and the equity column is empty until then", async ({
+			page,
+		}) => {
+			// A river showdown between seats 3 and 6; the hero, seat 2, folds
+			// before the flop.
+			await replayHand(page, ggText);
+			const timeline = buildTimeline(gg);
+			const showdown = timeline.frames.findIndex((f) => f.kind === "showdown");
+			const last = timeline.frames.length - 1;
+			expect(timeline.frames[showdown - 1].street).toBe("river");
+			const goTo = async (step: number) => {
+				await page.getByRole("slider", { name: "Step" }).fill(String(step));
+				await expect(table(page)).toHaveAttribute("data-step", String(step));
+			};
+			const players = page.getByRole("region", { name: "Players" });
+			const log = page.getByRole("region", { name: "Action log" });
+			const equities = page.locator('[data-col="equity"]');
+
+			// It is the default: nothing was switched.
+			await expect(showAllCards(page)).toHaveAttribute("aria-checked", "false");
+			// Every step before the showdown: only the hero's cards are face up
+			// (until the hero folds), no player has an equity, and the cells of
+			// the two players whose cards the record knows are empty, like those
+			// of the players it doesn't know.
+			const heroFolds = timeline.frames.findIndex(
+				(f) => f.kind === "action" && gg.actions[f.actions[0]].seat === 2,
+			);
+			for (let step = 0; step < showdown; step++) {
+				await goTo(step);
+				await faceUp(page).toEqual(step < heroFolds ? [2] : []);
+				for (const seat of [1, 3, 5, 6]) {
+					const folded = timeline.states[
+						timeline.frames[step].state
+					].players.find((p) => p.seat === seat)?.folded;
+					await expect(cell(page, seat, "equity")).toHaveText(
+						folded ? "–" : "",
+					);
+				}
+				await expect(cell(page, 2, "equity")).toHaveText("–");
+				await expect(equities.filter({ hasText: /%|unknown|…/ })).toHaveCount(
+					0,
+				);
+				await expect(players.locator("[data-equity-line]")).toHaveText(
+					NEEDS_TWO_HANDS,
+				);
+				// No row names a card of a hand that hasn't been shown.
+				for (const name of [
+					"10 of diamonds",
+					"9 of diamonds",
+					"Queen of hearts",
+					"King of clubs",
+				])
+					await expect(log.getByRole("img", { name })).toHaveCount(0);
+			}
+			const before = await picture(page);
+
+			// The showdown step turns both hands over, and equity is theirs: a
+			// straight against a pair, on a board with all five cards.
+			const result = equity({
+				hands: [
+					["Qh", "Kc"],
+					["Td", "9d"],
+				],
+				board: ["7c", "8d", "Qs", "Jh", "3c"],
+			});
+			expect(result.hands.map((h) => h.equity)).toEqual([0, 1]);
+			for (const step of [showdown, last]) {
+				await goTo(step);
+				await faceUp(page).toEqual([3, 6]);
+				await expect(cell(page, 3, "equity")).toHaveText("0%");
+				await expect(cell(page, 6, "equity")).toHaveText("100%");
+				await expect(players.locator("[data-equity-line]")).toHaveCount(0);
+			}
+			// The showdown's row names the hands, in the order they were shown,
+			// and the canvas's label reads the same.
+			await goTo(showdown);
+			const row = log.getByRole("button").last();
+			await expect(row).toHaveText(
+				/^Showdown\s*a2a3a4a5 shows.*e1e2e3e4 shows/,
+			);
+			await expect(
+				row.locator("[data-hand]").nth(0).getByRole("img"),
+			).toHaveText(["10♦︎", "9♦︎"]);
+			await expect(
+				row.locator("[data-hand]").nth(1).getByRole("img"),
+			).toHaveText(["Q♥︎", "K♣︎"]);
+			await expect(table(page)).toHaveAccessibleName(
+				/Showdown: a2a3a4a5 shows 10♦︎ 9♦︎, e1e2e3e4 shows Q♥︎ K♣︎\./,
+			);
+			const atShowdown = await picture(page);
+			expect(await tooWide(page)).toEqual([]);
+
+			// Switched on, every known hand is face up from the deal, with
+			// equity from the deal, as before this option existed.
+			await showAllCards(page).click();
+			await expect(showAllCards(page)).toHaveAttribute("aria-checked", "true");
+			// The step and the picture of the showdown stay: there the two
+			// views draw the same table.
+			await expect(table(page)).toHaveAttribute("data-step", String(showdown));
+			await expect(cell(page, 6, "equity")).toHaveText("100%");
+			expect(await picture(page)).toBe(atShowdown);
+			await goTo(showdown - 1);
+			await faceUp(page).toEqual([3, 6]);
+			await expect(cell(page, 6, "equity")).toHaveText("100%");
+			// The step before the showdown is another picture with them up.
+			await expect.poll(() => picture(page)).not.toBe(before);
+			await goTo(0);
+			await faceUp(page).toEqual([2, 3, 6]);
+			await expect(cell(page, 3, "equity")).toHaveText(/^\d+(\.\d)?%$/);
+			await expect(cell(page, 1, "equity")).toHaveText("unknown");
+			await expect(players.locator("[data-equity-line]")).toHaveText(
+				"Equity counts only the hands that are known.",
+			);
+			expect(await tooWide(page)).toEqual([]);
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBeLessThanOrEqual(viewport.width);
+
+			// And off again, on the same step: face down, with no equity.
+			await showAllCards(page).click();
+			await faceUp(page).toEqual([2]);
+			await expect(cell(page, 3, "equity")).toHaveText("");
+			await expect(equities.filter({ hasText: "%" })).toHaveCount(0);
+		});
+
 		test("the stats of a step are the engine's, and M is shown in a tournament", async ({
 			page,
 		}) => {
@@ -191,6 +343,9 @@ test("equity on the flop matches the engine to within 0.1%, and is worked out in
 	page,
 }) => {
 	await replayHand(page, threeWayText);
+	// With every known hand shown, the page is what it was before cards
+	// were hidden until they were shown: equity from the deal.
+	await showAllCards(page).click();
 	const hands = { 2: ["Kh", "Kd"], 3: ["9h", "9d"], 4: ["Ah", "Ad"] } as const;
 	const seats = [2, 3, 4] as const;
 	const shown = async (seat: number) => {
@@ -232,11 +387,16 @@ test("equity on the flop matches the engine to within 0.1%, and is worked out in
 	await expect(cell(page, 1, "equity")).toHaveText("–");
 	await expect.poll(() => page.workers().length).toBe(1);
 
-	// The same on the two-handed sample hand.
+	// The same on the two-handed sample hand. A new paste opens with cards
+	// hidden again; its two players are all in before the flop, so their
+	// hands are face up by the flop without the switch.
 	await page.getByRole("button", { name: "New hand" }).click();
 	await page.getByLabel("Hand history").fill(mttText);
 	await page.getByRole("button", { name: "Replay hand" }).click();
+	await expect(showAllCards(page)).toHaveAttribute("aria-checked", "false");
+	await expect(cell(page, 5, "equity")).toHaveText("");
 	await streetTab(page, "Flop").click();
+	await faceUp(page).toEqual([5, 8]);
 	const headsUp = equity({
 		hands: [
 			["Jc", "Jd"],
@@ -353,6 +513,8 @@ test.describe("on a 360px phone", () => {
 		// The longest amounts and names the page shows.
 		await page.getByRole("switch", { name: "BB" }).click();
 		await page.getByRole("switch", { name: "Hide names" }).click();
+		await showAllCards(page).click();
+		await fits();
 		const last = await page
 			.getByRole("slider", { name: "Step" })
 			.getAttribute("max");
@@ -370,7 +532,10 @@ test.describe("on a 360px phone", () => {
 				"header button, [aria-label=Replay] button, select, input[type=range], label:has([role=switch])",
 			)
 			.all();
-		expect(controls.length).toBeGreaterThanOrEqual(12);
+		expect(controls.length).toBeGreaterThanOrEqual(13);
+		await expect(
+			page.locator("label:has([role=switch])").filter({ hasText: /./ }),
+		).toHaveText(["BB", "Hide names", "Show all cards"]);
 		for (const control of controls)
 			expect((await control.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 	});
@@ -619,6 +784,102 @@ test("a hand run twice replays both boards, with each run's winner and equity", 
 	await expect(table(page)).toHaveAttribute(
 		"data-step",
 		String(stepOf("street", "turn", 1)),
+	);
+});
+
+test("a fold that shows turns the cards over at the fold; a mucked hand the text knows stays face down", async ({
+	page,
+}) => {
+	const timeline = buildTimeline(foldShows);
+	const stepOfFold = (seat: number) =>
+		timeline.frames.findIndex((f) => {
+			const action = foldShows.actions[f.actions[0]];
+			return (
+				f.kind === "action" && action.type === "fold" && action.seat === seat
+			);
+		});
+	const fold = stepOfFold(2);
+	const showdown = timeline.frames.findIndex((f) => f.kind === "showdown");
+	const last = timeline.frames.length - 1;
+	const goTo = async (step: number) => {
+		await page.getByRole("slider", { name: "Step" }).fill(String(step));
+		await expect(table(page)).toHaveAttribute("data-step", String(step));
+	};
+	const log = page.getByRole("region", { name: "Action log" });
+	const players = page.getByRole("region", { name: "Players" });
+
+	// The hero is seat 1. Seat 2 folds on the turn and shows; seat 3 mucks at
+	// the showdown, with its cards in the summary; seat 5 folds unseen.
+	await replayHand(page, foldShowsText);
+	await goTo(fold - 1);
+	await faceUp(page).toEqual([1]);
+	await expect(log.getByRole("img", { name: "Ace of spades" })).toHaveCount(0);
+
+	// The fold: the cards are face up from this step to the end of the hand,
+	// and the row says so, with the cards.
+	await goTo(fold);
+	await faceUp(page).toEqual([1, 2]);
+	const row = log.getByRole("button").last();
+	await expect(row).toHaveText(/^Okafor folds and shows/);
+	await expect(row.getByRole("img")).toHaveText(["A♠︎", "K♠︎"]);
+	await expect(table(page)).toHaveAccessibleName(
+		/Okafor folds and shows A♠︎ K♠︎\./,
+	);
+	await expect(page.getByRole("slider", { name: "Step" })).toHaveAttribute(
+		"aria-valuetext",
+		/Okafor folds and shows A♠︎ K♠︎$/,
+	);
+	// A fold that shows nothing says only that.
+	await expect(log.getByRole("button").nth(stepOfFold(5))).toHaveText(
+		"Maro folds",
+	);
+
+	// To the end: the mucked hand never turns, though the text gave its cards
+	// ("mucked [Qd Js]"), and no number is worked out from it. The folded
+	// player's shown cards stay on the table.
+	for (let step = fold; step <= last; step++) {
+		await goTo(step);
+		await faceUp(page).toEqual([1, 2]);
+		await expect(
+			page.locator('[data-col="equity"]').filter({ hasText: /%|unknown/ }),
+		).toHaveCount(0);
+		await expect(players.locator("[data-equity-line]")).toHaveText(
+			NEEDS_TWO_HANDS,
+		);
+	}
+	for (const name of ["Queen of diamonds", "Jack of spades"])
+		await expect(log.getByRole("img", { name })).toHaveCount(0);
+	await expect(log.getByRole("button").nth(showdown)).toHaveText(
+		/^Showdown\s*Brannigan shows.*Lindqvist mucks$/,
+	);
+	// The winner collects, with the stacks the engine gives.
+	await expect(log.getByRole("button").last()).toHaveText(
+		"Brannigan wins $215.00",
+	);
+	await expect(cell(page, 1, "stack")).toHaveText("$237.00");
+
+	// With every known hand shown: all three are up from the deal with
+	// equity, the fold's cards leave with the fold as before, and the row
+	// still says what was shown.
+	await showAllCards(page).click();
+	await goTo(0);
+	await faceUp(page).toEqual([1, 2, 3]);
+	const preflop = equity({
+		hands: [
+			["9h", "9c"],
+			["As", "Ks"],
+			["Qd", "Js"],
+		],
+	});
+	for (const [i, seat] of [1, 2, 3].entries())
+		await expect(cell(page, seat, "equity")).toHaveText(
+			formatRatio(preflop.hands[i].equity * 100, "percent"),
+		);
+	await expect(cell(page, 5, "equity")).toHaveText("unknown");
+	await goTo(fold);
+	await faceUp(page).toEqual([1, 3]);
+	await expect(log.getByRole("button").last()).toHaveText(
+		/^Okafor folds and shows/,
 	);
 });
 
