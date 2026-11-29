@@ -434,7 +434,9 @@ describe("exportCaveats", () => {
 		const caveat = exportCaveats(ggMtt, "pokerstars").find(
 			(c) => c.kind === "tournamentName",
 		);
-		expect(caveat?.detail).toContain("reads back as “$5.50 USD”");
+		expect(caveat?.detail).toContain(
+			"so the text has the buy-in in its place, which reads back as “$5.50 USD”",
+		);
 		expect(caveat?.issue).toBeUndefined();
 		const freeroll = {
 			...ggMtt,
@@ -449,6 +451,21 @@ describe("exportCaveats", () => {
 		);
 		expect(exportPokerStars(freeroll)).toContain(", Freeroll Hold'em No Limit");
 		expect(noBuyIn?.detail).toContain("the text has “Freeroll” in its place");
+		// GGPoker text has "Tournament" where a buy-in would be (review of
+		// #81, N8): a name its header can't carry, with no buy-in.
+		const spaced = {
+			...ggMtt,
+			tournament: ggMtt.tournament && {
+				...ggMtt.tournament,
+				name: " Spaced ",
+				buyIn: 0,
+			},
+		};
+		expect(exportGGPoker(spaced)).toContain(", Tournament Hold'em No Limit");
+		expect(
+			exportCaveats(spaced, "ggpoker").find((c) => c.kind === "tournamentName")
+				?.detail,
+		).toContain("the text has “Tournament” in its place");
 		expect(kinds(exportCaveats(ggMtt, "ggpoker"))).not.toContain(
 			"tournamentName",
 		);

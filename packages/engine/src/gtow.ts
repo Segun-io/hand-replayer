@@ -277,7 +277,9 @@ export function exportCaveats(
 		// site's tournament name, gives way to the buy-in. What it reads back
 		// as is read from the text.
 		if (t && t.name !== "" && !namesBuyIn(t.name))
-			caveats.push(nameCaveat(t.name, readBack(text, format), "PokerStars"));
+			caveats.push(
+				nameCaveat(t.name, t.buyIn, readBack(text, format), "PokerStars"),
+			);
 	} else {
 		// #43, R3: GGPoker's split of the rake across pots isn't published. The
 		// exporter's rule (`splitRake`) was inferred from real hands, and its
@@ -292,7 +294,9 @@ export function exportCaveats(
 				basis: "tested",
 			});
 		if (t && t.name !== "" && !namesTitle(t.name))
-			caveats.push(nameCaveat(t.name, readBack(text, format), "GGPoker"));
+			caveats.push(
+				nameCaveat(t.name, t.buyIn, readBack(text, format), "GGPoker"),
+			);
 		// #43, R1: a buy-in can read back differently from GGPoker text, such
 		// as one whose name has no dollar amount (PokerStars' "$10.00+$1.00
 		// USD" reads back whole since R1). Found by reading the text back, so
@@ -394,11 +398,14 @@ function readBack(text: string, format: ExportFormat): HandRecord | undefined {
 /** A tournament name the header can't carry, and what the text has instead. */
 function nameCaveat(
 	name: string,
+	buyIn: number,
 	back: HandRecord | undefined,
 	site: string,
 ): ExportWarning {
 	const as = back?.tournament?.name;
-	const inPlace = as === "Freeroll" ? "“Freeroll”" : "the buy-in";
+	// With no buy-in the header has a word in its place ("Freeroll" in
+	// PokerStars text, "Tournament" in GGPoker text): the one read back.
+	const inPlace = buyIn > 0 || !as ? "the buy-in" : `“${as}”`;
 	return {
 		kind: "tournamentName",
 		title: "The tournament name gives way to the buy-in",

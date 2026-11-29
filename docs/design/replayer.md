@@ -208,7 +208,7 @@ Each is worked out from the record or by reading the text back with the engine's
 | PokerStars text, raked cash hand with side pots | The split of the rake across pots is an estimate that matched 7 of 10 real hands from 2010 to 2026 | #36, R13 |
 | PokerStars text, a tournament name `namesBuyIn` refuses (such as another site's name) | The buy-in, or `Freeroll` for none, is in its place, and what it reads back as | the exporter's `namesBuyIn` |
 | GGPoker text, raked cash hand with side pots | The split of the rake across pots is an estimate, a rule inferred from real hands that matched 45 of 50 of them | #43, R3 |
-| GGPoker text, a tournament name `namesTitle` refuses | The buy-in is in its place | the exporter's `namesTitle` |
+| GGPoker text, a tournament name `namesTitle` refuses | The buy-in, or `Tournament` for none, is in its place, and what it reads back as | the exporter's `namesTitle` |
 | GGPoker text, a buy-in that reads back differently | The two buy-ins | #43, R1 |
 | A hand from the other site | Same play; a cash table name is made up, a tournament table is named in the target site's form, and (PokerStars text) the rake is one figure. For GGPoker cash text from a PokerStars hand with rake, the summary lists Jackpot, Bingo, Fortune and Tax at $0 beside the Rake; read back, these add four empty parts to the hand. | the exporters' doc comments; GGPoker exporter and reading the text back |
 | Same site, names shown, original text kept | Either the original history line for line, or not: the text is written from the hand as the replayer holds it, so it can leave out lines the record doesn't keep, write other lines in its own form, or add lines | comparing the text with `source.rawText` |
