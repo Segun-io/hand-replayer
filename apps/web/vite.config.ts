@@ -47,18 +47,23 @@ function noTestSiteKey(): Plugin {
  */
 const cloudflareBuild = Boolean(process.env.WORKERS_CI);
 const cloudflareBranch = process.env.WORKERS_CI_BRANCH || "main";
-// Before Vite reads the environment, so the URL is inlined like any other.
-if (
-	cloudflareBuild &&
-	cloudflareBranch === "main" &&
-	!process.env.VITE_CONVEX_URL
-)
-	process.env.VITE_CONVEX_URL = production.convexUrl;
+let said = false;
 
 function cloudflareBuildHasProductionBackend(): Plugin {
 	return {
 		name: "cloudflare-build-has-production-backend",
+		// A build only: the dev server is left alone even with WORKERS_CI set.
 		apply: "build",
+		// Vite runs `config` before it reads the environment, so the URL set
+		// here is inlined like any other.
+		config() {
+			if (
+				cloudflareBuild &&
+				cloudflareBranch === "main" &&
+				!process.env.VITE_CONVEX_URL
+			)
+				process.env.VITE_CONVEX_URL = production.convexUrl;
+		},
 		configResolved(config) {
 			if (!cloudflareBuild) return;
 			if (cloudflareBranch !== "main")
@@ -66,11 +71,21 @@ function cloudflareBuildHasProductionBackend(): Plugin {
 					[
 						`This is Cloudflare's build of the branch "${cloudflareBranch}" (WORKERS_CI_BRANCH), and only main is built for deploying: a branch build would be deployed as a preview of unreviewed code against the production backend.`,
 						"Turn builds of other branches off in the Cloudflare dashboard: Worker hand-replayer-web › Settings › Build › Branch control. Until then this check fails on every branch; it is not a required check.",
+						"If this is the production build, the production branch is no longer called main: change the name in apps/web/vite.config.ts to match the dashboard.",
 					].join("\n"),
 				);
 			// What Vite inlines: the environment's value, or a `.env` file's.
 			const url = config.env.VITE_CONVEX_URL;
-			if (url === production.convexUrl) return;
+			if (url === production.convexUrl) {
+				// Once, so the build's log shows what Cloudflare said and what
+				// goes into the page (the config is resolved more than once).
+				if (!said)
+					config.logger.info(
+						`Cloudflare's build: WORKERS_CI_BRANCH=${process.env.WORKERS_CI_BRANCH || "(not set, taken for main)"}; VITE_CONVEX_URL=${url}`,
+					);
+				said = true;
+				return;
+			}
 			throw new Error(
 				[
 					`This is Cloudflare's build of main (WORKERS_CI is set), and VITE_CONVEX_URL is "${url}", which is not the production URL, character for character: the site would go live on another backend or none.`,
