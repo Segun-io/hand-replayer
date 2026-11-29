@@ -287,16 +287,16 @@ The sounds are named in `SOUNDS` and the moments come from `soundCues(timeline)`
 | Raise | `raise` | the step's start | one |
 | All-in (a bet, raise or call that puts the player all in) | `allIn` | the step's start | one, in place of the action's own |
 | Street | `card` | each `dealBoard` move begins: 240ms, then 90ms apart | one a card: three for a flop, one for a turn or a river; the bets going to the pot first are silent |
-| Showdown | `turn` | the first hand that turns up (a `flip`, or the cards of a player who folded and shows sliding back face up) | one; a hand mucked makes none, and a showdown step that only mucks is silent |
+| Showdown | `turn` | the moment the hands turn: once the bets still out are in the pot (40% into the step), or at the start | one, on the step where the record shows a hand, whichever way up the cards are drawn (as a step's times go by the record, so "Show all cards" changes no sound); a showdown that only mucks, such as the second one of an all-in hand, is silent |
 | Award | `award` | the first move of the pot to a winner's stack | one, however many winners |
 
 A hand run twice has the same sounds: the second run's cards are `card`s, and each run's award is an `award`. The board parting into two rows is silent.
 
 ### The sounds
 
-Levels are the peak of each sound alone, in dBFS, rendered offline from the recipe (the browser test in `apps/web/e2e/sound.spec.ts` renders each and checks its peak within 1.5 dB of this table and its length). The page plays them through one master gain at these levels; there is no volume control: the device's volume is that.
+Levels are the peak of each sound alone, in dBFS, rendered offline from the recipe at 48 kHz. The length is the most it lasts: from its start until it is under −60 dBFS for good. The browser test in `apps/web/e2e/sound.spec.ts` renders each, and checks its peak within 1.5 dB of this table and that it is silent by its length (the recipes end sooner: a `card` is under −60 dBFS after 26ms, an `award` after 277ms). The page plays them through one master gain at these levels; there is no volume control: the device's volume is that.
 
-| Sound | What it is like | How it is made | Length | Peak |
+| Sound | What it is like | How it is made | Silent by | Peak |
 | --- | --- | --- | --- | --- |
 | `card` | A card landing on felt: a short dry snap | White noise through a band-pass at 2.4 kHz (Q 0.9), 2ms attack, exponential decay | 45ms | −24 dB |
 | `turn` | A card turned over: a flick and its landing | Two high-passed (3 kHz) noise snaps of 20ms, 40ms apart, the second softer | 65ms | −24 dB |
@@ -307,7 +307,7 @@ Levels are the peak of each sound alone, in dBFS, rendered offline from the reci
 | `allIn` | A stack pushed forward | Five chip clicks over 160ms at fixed pitches, each softer, over a sine thud at 110 Hz decaying over 120ms | 220ms | −16 dB |
 | `award` | The pot raked in | Six chip clicks over 260ms at fixed pitches with falling level, over a soft low-passed (600 Hz) noise slide | 320ms | −18 dB |
 
-The noise comes from a fixed seed, so a sound is the same sample for sample every time it is made.
+The noise comes from a fixed seed, so a sound is the same every time it is made: two renders differ by less than −120 dBFS, the last bits of the browser's own arithmetic.
 
 ### When they play
 
