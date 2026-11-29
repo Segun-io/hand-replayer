@@ -1,6 +1,6 @@
-import { evaluate } from "./evaluator";
-import type { Action, Board, Card, HandRecord, Seat } from "./hand";
+import type { Action, HandRecord, Seat } from "./hand";
 import { awardPots, type State, validate } from "./rules";
+import { rankShowdown } from "./showdown";
 
 // What the PokerStars and GGPoker importers share (#43, R8): splitting a text
 // into hands, the cap on errors, the ante inferred from the posts, and
@@ -161,62 +161,22 @@ export function failValidation(
 	}
 }
 
-const boardCards = (b: Board | undefined): Card[] =>
-	b
-		? [
-				...(b.flop ?? []),
-				...(b.turn ? [b.turn] : []),
-				...(b.river ? [b.river] : []),
-			]
-		: [];
-
 /**
- * What each seat wins by the cards, read as the table's award step reads them
- * (`packages/table`'s timeline): a mucked hand loses, and a hand nobody saw
- * wins only a pot it is alone in. Undefined when the cards can't say: a pot
- * two or more players contest without all their hands known, or a board too
- * short to rank them on. No rake is taken. `split` says whether a pot was
- * shared, by a tie or between two runs of the board.
+ * What each seat wins by the cards, ranked by `rankShowdown`, the rule the
+ * table's award step uses too. Undefined when the cards can't say (see
+ * `rankShowdown`). No rake is taken. `split` says whether a pot was shared, by
+ * a tie or between two runs of the board.
  */
 export function awardsByCards(
 	hand: HandRecord,
 	final: State,
 ): { awards: Record<number, number>; split: boolean } | undefined {
-	const known = new Map<number, readonly [Card, Card]>();
-	for (const s of hand.seats) {
-		const cards =
-			s.cards ??
-			hand.showdown?.find((e) => e.seat === s.seat && e.cards)?.cards;
-		if (cards) known.set(s.seat, cards);
-	}
-	const mucked = (seat: number) =>
-		!!hand.showdown?.some((e) => e.seat === seat && e.type === "muck");
-	let contested = false;
-	for (const pot of final.pots) {
-		const left = pot.eligible.filter((seat) => !mucked(seat));
-		if (left.length > 1) contested = true;
-		if (left.length > 1 && !left.every((seat) => known.has(seat)))
-			return undefined;
-	}
-	const board = boardCards(hand.board);
-	const second = hand.secondBoard && boardCards(hand.secondBoard);
-	if (contested && (board.length < 5 || (second && second.length < 5)))
-		return undefined;
-	const rankOn = (cards: Card[]) => (seat: number) => {
-		const hole = known.get(seat);
-		if (mucked(seat)) return -1;
-		return hole && cards.length === 5 ? evaluate([...hole, ...cards]).value : 0;
-	};
+	const ranks = rankShowdown(hand, final.pots);
+	if (!ranks) return undefined;
 	const awards: Record<number, number> = {};
 	let split = false;
 	for (const pot of final.pots) {
-		const won = awardPots(
-			{ ...final, pots: [pot] },
-			{
-				rank: rankOn(board),
-				secondRank: second ? rankOn(second) : undefined,
-			},
-		);
+		const won = awardPots({ ...final, pots: [pot] }, ranks);
 		const winners = Object.entries(won).filter(([, n]) => n > 0);
 		if (winners.length > 1) split = true;
 		for (const [seat, n] of winners)

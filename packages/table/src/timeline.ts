@@ -1,9 +1,12 @@
 import {
 	awardPots,
+	boardCards,
 	type Card,
-	evaluate,
 	type HandRecord,
+	holeCards,
+	mucks,
 	type Pot,
+	rankShowdown,
 	replay,
 	type State,
 	type Street,
@@ -194,11 +197,6 @@ const POST_LABELS = {
 	ante: null,
 } as const;
 
-function boardCards(board: HandRecord["board"]): Card[] {
-	return [...(board.flop ?? []), board.turn, board.river].filter(
-		(c): c is Card => !!c,
-	);
-}
 
 /**
  * Turns a hand record into frames, one per step, with the tweens that lead
@@ -224,10 +222,7 @@ export function buildTimeline(
 	const seatNumbers = record.seats.map((s) => s.seat);
 	const known: Timeline["known"] = {};
 	for (const s of record.seats)
-		known[s.seat] =
-			s.cards ??
-			record.showdown?.find((x) => x.seat === s.seat && x.cards)?.cards ??
-			null;
+		known[s.seat] = holeCards(record, s.seat) ?? null;
 	const shownFromDeal = (seat: number) =>
 		!!known[seat] &&
 		(options.showCards === "known" || seat === record.heroSeat);
@@ -399,8 +394,7 @@ export function buildTimeline(
 		final.toAct === null &&
 		(contenders.length === 1 || final.board.length === 5);
 	const isShowdown = ended && contenders.length > 1;
-	const mucked = (seat: number) =>
-		!!record.showdown?.some((x) => x.seat === seat && x.type === "muck");
+	const mucked = (seat: number) => mucks(record, seat);
 
 	/**
 	 * `allIn` is the showdown before the board runs out, when everyone left is
@@ -501,32 +495,13 @@ export function buildTimeline(
 
 	let outcome: Outcome = { kind: "unfinished" };
 	if (ended) {
-		const board = boardCards(record.board);
-		const second = record.secondBoard ? boardCards(record.secondBoard) : [];
-		// A mucked hand loses to every other; a hand nobody saw is ranked only
-		// when it is the one hand left in its pot, where any rank wins.
-		const rankOn = (cards: Card[]) => (seat: number) => {
-			const hole = known[seat];
-			if (mucked(seat)) return -1;
-			return hole ? evaluate([...hole, ...cards]).value : 0;
-		};
-		// The record settles a pot when one player is left in it, or when the
-		// hands of all the players left in it are known.
-		const settles = final.pots.every((pot) => {
-			const left = pot.eligible.filter((seat) => !mucked(seat));
-			return (
-				left.length === 1 ||
-				(left.length > 1 && left.every((seat) => known[seat]))
-			);
-		});
+		// Which hands are ranked, and how, is the engine's `rankShowdown`, the
+		// rule the importers check a history's winners by.
+		const ranks = rankShowdown(record, final.pots);
 		let awards: Record<number, number> | null = null;
-		if (settles)
+		if (ranks)
 			try {
-				awards = awardPots(final, {
-					rank: rankOn(board),
-					secondRank: second.length === 5 ? rankOn(second) : undefined,
-					rake: record.rake,
-				});
+				awards = awardPots(final, { ...ranks, rake: record.rake });
 			} catch {
 				// A rake larger than the pot: the record can't be paid out.
 				awards = null;
