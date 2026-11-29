@@ -202,12 +202,15 @@ const SEAT_KEYS: Keys<Seat> = {
 	stack: true,
 	cards: true,
 };
-const ACTION_KEYS: Keys<Action> = {
-	seat: true,
-	street: true,
-	type: true,
-	kind: true,
-	amount: true,
+const ACTION_KEYS = {
+	post: { seat: true, street: true, type: true, kind: true, amount: true },
+	bet: { seat: true, street: true, type: true, amount: true },
+	raise: { seat: true, street: true, type: true, amount: true },
+	call: { seat: true, street: true, type: true, amount: true },
+	fold: { seat: true, street: true, type: true },
+	check: { seat: true, street: true, type: true },
+} as const satisfies {
+	[K in Action["type"]]: Keys<Extract<Action, { type: K }>>;
 };
 const BOARD_KEYS: Keys<Board> = { flop: true, turn: true, river: true };
 const SHOWDOWN_KEYS: Keys<Showdown> = { seat: true, type: true, cards: true };
@@ -234,6 +237,27 @@ function pick<T>(value: T, keys: Keys<T>): T {
 		Object.entries(value as object).filter(([key]) => Object.hasOwn(keys, key)),
 	) as T;
 }
+function pickAction(action: Action): Action {
+	switch (action.type) {
+		case "post":
+			return pick(action, ACTION_KEYS.post);
+		case "bet":
+			return pick(action, ACTION_KEYS.bet);
+		case "raise":
+			return pick(action, ACTION_KEYS.raise);
+		case "call":
+			return pick(action, ACTION_KEYS.call);
+		case "fold":
+			return pick(action, ACTION_KEYS.fold);
+		case "check":
+			return pick(action, ACTION_KEYS.check);
+		default:
+			return unreachable(action);
+	}
+}
+function unreachable(value: never): never {
+	throw new Error(`Unknown action: ${String(value)}`);
+}
 const maybe = <T>(value: T | undefined, keys: Keys<T>) =>
 	value === undefined ? undefined : pick(value, keys);
 
@@ -242,7 +266,7 @@ function known(record: HandRecord): HandRecord {
 	const kept = {
 		...pick(record, RECORD_KEYS),
 		seats: record.seats.map((s) => pick(s, SEAT_KEYS)),
-		actions: record.actions.map((a) => pick(a, ACTION_KEYS)),
+		actions: record.actions.map(pickAction),
 		board: pick(record.board, BOARD_KEYS),
 		secondBoard: maybe(record.secondBoard, BOARD_KEYS),
 		showdown: record.showdown?.map((s) => pick(s, SHOWDOWN_KEYS)),

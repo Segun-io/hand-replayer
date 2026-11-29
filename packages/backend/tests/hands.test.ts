@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import {
+	fingerprint,
 	type HandRecord,
 	migrate,
 	parseGGPoker,
@@ -588,24 +589,58 @@ describe("hands", () => {
 			...mtt,
 			source: { ...source, rawText: "x".repeat(MAX_RECORD_BYTES) },
 		};
+		vi.mocked(migrate).mockClear();
 		expect(
 			await failure(
 				t.action(api.hands.create, { turnstileToken: PASS, record: big }),
 			),
 		).toMatchObject({ code: "too_large" });
+		expect(migrate).not.toHaveBeenCalled();
 		// Measured in UTF-8 bytes, not characters.
 		const wide = {
 			...mtt,
 			source: { ...source, rawText: "é".repeat(MAX_RECORD_BYTES / 2) },
 		};
+		vi.mocked(migrate).mockClear();
 		expect(
 			await failure(
 				t.action(api.hands.create, { turnstileToken: PASS, record: wide }),
 			),
 		).toMatchObject({ code: "too_large" });
+		expect(migrate).not.toHaveBeenCalled();
 		expect(await t.run((ctx) => ctx.db.query("hands").collect())).toHaveLength(
 			0,
 		);
+	});
+
+	it("refuses an oversized update before migrate runs", async () => {
+		const t = setup();
+		const saved = await t.action(api.hands.create, {
+			turnstileToken: PASS,
+			record: mtt,
+		});
+		const current = await t.query(api.hands.get, { publicId: saved.publicId });
+		if (!current) throw new Error("The saved hand is served");
+		const source = mtt.source;
+		if (!source) throw new Error("The fixture has a source");
+		const big = {
+			...mtt,
+			source: { ...source, rawText: "x".repeat(MAX_RECORD_BYTES) },
+		};
+		vi.mocked(migrate).mockClear();
+		expect(
+			await failure(
+				t.action(api.hands.update, {
+					...saved,
+					record: big,
+					updatedAt: current.updatedAt,
+				}),
+			),
+		).toMatchObject({ code: "too_large" });
+		expect(migrate).not.toHaveBeenCalled();
+		expect(
+			(await t.query(api.hands.get, { publicId: saved.publicId }))?.record,
+		).toEqual(mtt);
 	});
 
 	it("rejects a record with more actions than a hand could have before replaying it", async () => {
@@ -651,7 +686,11 @@ describe("hands", () => {
 				...record,
 				junk: "x".repeat(1000),
 				seats: record.seats.map((s) => ({ ...s, junk: 1 })),
-				actions: record.actions.map((a) => ({ ...a, junk: 1 })),
+				actions: record.actions.map((a) => ({
+					...a,
+					junk: 1,
+					...(a.type === "call" && { kind: { deep: [{ x: "JUNK" }] } }),
+				})),
 				board: { ...record.board, junk: 1 },
 				...(record.secondBoard && {
 					secondBoard: { ...record.secondBoard, junk: 1 },
@@ -667,6 +706,8 @@ describe("hands", () => {
 				}),
 				source: { ...source, junk: 1 },
 			};
+			// The engine ignores the unexpected field; storage must remove it.
+			expect(validate(junk)).toEqual([]);
 			const { publicId } = await t.action(api.hands.create, {
 				turnstileToken: PASS,
 				record: junk,
@@ -680,6 +721,66 @@ describe("hands", () => {
 		expect(twice.showdown?.length).toBeGreaterThan(0);
 		expect(twice.deductions?.length).toBeGreaterThan(0);
 		expect(mtt.tournament).toBeDefined();
+	});
+
+	it("refuses an amount on a fold before anything is dropped", async () => {
+		// The record is validated as it was sent, and only then cleaned for
+		// storing: cleaning also takes a fold's amount away, so validating the
+		// cleaned copy would let this record in (review of #83, N2).
+		const t = setup();
+		const fold = mtt.actions.findIndex((a) => a.type === "fold");
+		expect(fold).toBeGreaterThanOrEqual(0);
+		const record = {
+			...mtt,
+			actions: mtt.actions.map((a, i) =>
+				i === fold ? { ...a, amount: 5 } : a,
+			),
+		};
+		expect(
+			await failure(
+				t.action(api.hands.create, { turnstileToken: PASS, record }),
+			),
+		).toMatchObject({ code: "invalid" });
+		expect(await t.run((ctx) => ctx.db.query("hands").collect())).toEqual([]);
+	});
+
+	it("serves a hand stored before non-post kinds were dropped and still edits it", async () => {
+		const t = setup();
+		const saved = await t.action(api.hands.create, {
+			turnstileToken: PASS,
+			record: mtt,
+		});
+		const oldRecord = {
+			...mtt,
+			actions: mtt.actions.map((a) =>
+				a.type === "call" ? { ...a, kind: { deep: [{ x: "JUNK" }] } } : a,
+			),
+		};
+		expect(fingerprint(oldRecord)).toBe(mtt.source?.fingerprint);
+		const oldBytes = bytes(oldRecord);
+		await t.run(async (ctx) => {
+			const doc = await ctx.db
+				.query("hands")
+				.withIndex("by_publicId", (q) => q.eq("publicId", saved.publicId))
+				.unique();
+			if (!doc) throw new Error("The saved hand exists");
+			await ctx.db.patch(doc._id, { record: oldRecord, bytes: oldBytes });
+			const counter = await ctx.db.query("usage").unique();
+			if (!counter) throw new Error("The usage counter exists");
+			await ctx.db.patch(counter._id, {
+				bytes: counter.bytes + oldBytes - bytes(mtt),
+			});
+		});
+		const opened = await t.query(api.hands.get, { publicId: saved.publicId });
+		expect(opened?.record).toEqual(oldRecord);
+		await t.action(api.hands.update, {
+			...saved,
+			record: oldRecord,
+			updatedAt: opened?.updatedAt,
+		});
+		expect(
+			(await t.query(api.hands.get, { publicId: saved.publicId }))?.record,
+		).toEqual(mtt);
 	});
 
 	it("saves and serves a GGPoker hand with a second board and the rake's parts", async () => {
