@@ -160,6 +160,18 @@ export function exportPokerStars(
 
 	// Actions, street by street, with uncalled bets returned as each round closes.
 	const actions = record.actions;
+	// A folded seat that shows: PokerStars writes its cards on the fold, as
+	// "folds [Th 3d]", and not again at the showdown (#72, R2).
+	const foldShown = new Map<number, readonly [Card, Card]>();
+	for (const e of record.showdown ?? []) {
+		const hole = seatInfo.get(e.seat)?.cards ?? e.cards;
+		if (
+			e.type === "show" &&
+			hole &&
+			actions.some((a) => a.seat === e.seat && a.type === "fold")
+		)
+			foldShown.set(e.seat, hole);
+	}
 	const stack = new Map(record.seats.map((s) => [s.seat, s.stack]));
 	let bets = new Map<number, number>();
 	let currentBet = 0;
@@ -255,8 +267,10 @@ export function exportPokerStars(
 						? "small blind"
 						: "big blind";
 			out.push(`${who}posts ${what} ${fmt(a.amount)}${allIn}`);
-		} else if (a.type === "fold") out.push(`${who}folds${sp}`);
-		else if (a.type === "check") out.push(`${who}checks${sp}`);
+		} else if (a.type === "fold") {
+			const shown = foldShown.get(a.seat);
+			out.push(shown ? `${who}folds [${shown.join(" ")}]` : `${who}folds${sp}`);
+		} else if (a.type === "check") out.push(`${who}checks${sp}`);
 		else if (a.type === "call") {
 			out.push(`${who}calls ${fmt(a.amount)}${pay(a.seat, a.amount, true)}`);
 			// After a short big blind, a call is the largest bet so far.
@@ -282,7 +296,7 @@ export function exportPokerStars(
 
 	// Awards: each pot to its best shown hand, less that pot's share of the
 	// rake (`potRakes`).
-	const entries = record.showdown ?? [];
+	const entries = (record.showdown ?? []).filter((e) => !foldShown.has(e.seat));
 	// One order for a player's cards everywhere they are written, the seat's
 	// when it has them, so the importer reads the same cards each time (#36).
 	const holeOf = (seat: number) =>
