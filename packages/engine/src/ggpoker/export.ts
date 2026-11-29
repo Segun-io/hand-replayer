@@ -362,7 +362,9 @@ export function exportGGPoker(
 	writeShows(true);
 
 	// Awards: each pot to its best shown hand, run by run, the first run taking
-	// the odd chip. GGPoker labels every pot "pot" and lists the main pot first.
+	// the odd chip, as in 72 of 89 real run-it-twice hands with an odd amount
+	// (the second run took it in the other 17; #43, R9). GGPoker labels every
+	// pot "pot" and lists the main pot first.
 	const boards = second ? [record.board, second] : [record.board];
 	const value = (seat: number, b: Board) => {
 		const hole = holeOf(seat);

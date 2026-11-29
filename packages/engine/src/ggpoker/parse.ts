@@ -431,7 +431,9 @@ function parseHand(rawLines: string[], firstLine: number): HandResult {
 			showdown.push({ seat, type: "muck" });
 			continue;
 		}
-		// A player may show one card; the summary then gives both.
+		// A player may show one card. The record has no place for one card, so
+		// the show is kept only when the summary gives both; in 189 of 318 such
+		// lines in real hands it gives one too, and the show is dropped (#43, R9).
 		if (/^shows \[\S\S\](?: \([^()]*\))?$/.test(rest)) continue;
 		const shows = /^shows \[(\S\S) (\S\S)\](?: \([^()]*\))?$/.exec(rest);
 		if (shows) {
