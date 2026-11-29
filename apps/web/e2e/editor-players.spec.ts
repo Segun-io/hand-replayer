@@ -522,3 +522,78 @@ test("a saved hand whose player on the button is removed: the button stays on th
 	await expect(field(page, "Hero's position")).toHaveValue("SB");
 	await expect(buttonOn).toHaveText("The button is on an empty seat.");
 });
+
+test("a player removed by mistake can be put back at 360px by keyboard, with what they did, until something else changes", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await page.goto("/new");
+	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+	const left = setup(page).locator("[data-left]");
+	const problems = page.getByRole("region", { name: "Hand so far" });
+	// A name as long as a name can be, for the player after under the gun.
+	const long = "Maximiliana Featherstonehaugh-Cholmondeley";
+	expect(long.length).toBeGreaterThanOrEqual(40);
+	await field(page, "Hero's position").selectOption("CO");
+	await field(page, "Name of the HJ").fill(long);
+	const hj = long.slice(0, 40);
+	await expect(field(page, "Name of the HJ")).toHaveValue(hj);
+	const before = await shown(page);
+	expect(before.map((row) => row.position)).toEqual([
+		"CO",
+		"BTN",
+		"SB",
+		"BB",
+		"UTG",
+		"HJ",
+	]);
+
+	// Under the gun folds and the hijack calls.
+	await tab(page, "Actions").click();
+	await act(page, "Fold");
+	await expect(next(page)).toHaveText(`To actHJ${hj}`);
+	await act(page, "Call $1.00");
+	await expect(next(page)).toHaveText("To actCOPlayer 1");
+
+	// The hijack is removed: their call is a problem, and the Setup tab
+	// offers to put them back, with the focus on the offer.
+	await tab(page, "Setup").click();
+	await expect(left).toHaveCount(0);
+	const remove = setup(page).getByRole("button", { name: `Remove ${hj}` });
+	await press(page, remove);
+	expect((await shown(page)).map((row) => row.name)).toEqual(
+		before.slice(0, 5).map((row) => row.name),
+	);
+	await expect(left).toContainText(`${hj} left the table.`);
+	const putBack = left.getByRole("button", { name: `Put ${hj} back` });
+	await expect(putBack).toBeFocused();
+	expect(await tooWide(page)).toEqual([]);
+	await tab(page, "Actions").click();
+	await expect(problems).toContainText(
+		`${hj} calls. This player is no longer at the table.`,
+	);
+
+	// Put back: the hand is the one before, the call with it, and the focus
+	// is on the player's name.
+	await tab(page, "Setup").click();
+	await press(page, putBack);
+	expect(await shown(page)).toEqual(before);
+	await expect(left).toHaveCount(0);
+	await expect(field(page, "Name of the HJ")).toBeFocused();
+	await expect(field(page, "Hero's position")).toHaveValue("CO");
+	await tab(page, "Actions").click();
+	await expect(problems).not.toContainText("no longer at the table");
+	await expect(next(page)).toHaveText("To actCOPlayer 1");
+
+	// Removed again, and then something else is changed: the offer goes,
+	// since the hand is no longer the one the player left.
+	await tab(page, "Setup").click();
+	await press(page, remove);
+	await expect(putBack).toBeVisible();
+	await field(page, "Name of the hero").fill("Hero");
+	await expect(left).toHaveCount(0);
+	expect((await shown(page)).map((row) => row.name)).toEqual([
+		"Hero",
+		...before.slice(1, 5).map((row) => row.name),
+	]);
+});

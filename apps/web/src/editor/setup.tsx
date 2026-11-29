@@ -1,6 +1,6 @@
 import { type Card, formatAmount } from "@hand-replayer/engine";
 import { Button } from "@hand-replayer/ui/components/button";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cardText } from "@/replayer/hand-text";
 import { CardFace, field, label } from "@/replayer/ui";
 import type { PickerRequest } from "./card-picker";
@@ -136,6 +136,28 @@ export function Setup(props: {
 	const buttonOn = draft.seats.find((s) => s.seat === draft.buttonSeat);
 	const button = buttonPlace(draft, compiled.positions);
 	const empty = draft.tableSize - draft.seats.length;
+	// The player a row's remove button just took from the table, with the hand
+	// as it was before. They can be put back while nothing has changed since:
+	// the hand is then exactly the one before, whatever the removal moved.
+	const [removed, setRemoved] = useState<{
+		before: Draft;
+		after: Draft;
+		who: string;
+		seat: number;
+	} | null>(null);
+	const left = removed?.after === draft ? removed : null;
+	// Where the focus goes once the page has what was asked for: the row's
+	// remove button and "Put … back" are each gone when they are pressed.
+	const [focus, setFocus] = useState<string | null>(null);
+	const putBack = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (!focus) return;
+		(focus === "put-back"
+			? putBack.current
+			: document.getElementById(focus)
+		)?.focus();
+		setFocus(null);
+	}, [focus]);
 	const { posts } = compiled;
 	// Which "More settings" are open: the page's to know, and no part of the
 	// hand, so opening one changes no draft.
@@ -473,7 +495,13 @@ export function Setup(props: {
 											headsUp ? "A hand needs two players" : `Remove ${who}`
 										}
 										disabled={headsUp}
-										onClick={() => change((d) => removePlayer(d, number))}
+										onClick={() => {
+											const after = removePlayer(draft, number);
+											if (after === draft) return;
+											setRemoved({ before: draft, after, who, seat: number });
+											change(() => after);
+											setFocus("put-back");
+										}}
 									>
 										<svg
 											aria-hidden="true"
@@ -521,6 +549,30 @@ export function Setup(props: {
 							);
 						})}
 					</ul>
+					{left && (
+						<div
+							data-left
+							className="flex flex-wrap items-center gap-x-2 border-t border-border py-1"
+						>
+							<span className="min-w-0 flex-1 basis-40 text-[15px] leading-[1.4] break-words text-muted-foreground">
+								{sentence(left.who)} left the table.
+							</span>
+							<Button
+								ref={putBack}
+								type="button"
+								variant="ghost"
+								size="touch"
+								className="h-auto min-h-11 max-w-full py-2 text-left whitespace-normal"
+								onClick={() => {
+									change((d) => (d === left.after ? left.before : d));
+									setRemoved(null);
+									setFocus(placeId(`seat-${left.seat}-name`));
+								}}
+							>
+								<span className="min-w-0 break-words">Put {left.who} back</span>
+							</Button>
+						</div>
+					)}
 					{empty > 0 && (
 						<div
 							data-empty-seats={empty}
@@ -735,6 +787,10 @@ export function Setup(props: {
 		</form>
 	);
 }
+
+/** Words that start a sentence: "the BB" is "The BB". */
+const sentence = (words: string) =>
+	`${words.slice(0, 1).toUpperCase()}${words.slice(1)}`;
 
 /** A list in words: "the big blind", "the ante and the button". */
 const list = (items: readonly string[]) =>
