@@ -222,6 +222,31 @@ describe("exportPokerStars", () => {
 		]);
 	});
 
+	it("doesn't call a kicker lower against a hand that was mucked", () => {
+		// The hero mucks three Eights with an ace kicker, above the button's queen
+		// kicker, and a full house wins: only a shown hand makes a kicker lower.
+		const text = edit(
+			sampleCash,
+			["Dealt to HRdoc_Kit [Qh Jh]", "Dealt to HRdoc_Kit [As 8s]"],
+			[
+				"HRdoc_Lark: shows [As 8s] (three of a kind, Eights)",
+				"HRdoc_Lark: shows [Kd Kh] (a full house, Kings full of Eights)",
+			],
+			[
+				" (three of a kind, Eights - lower kicker)",
+				" (three of a kind, Eights)",
+			],
+			[
+				"showed [As 8s] and won ($6.15) with three of a kind, Eights",
+				"showed [Kd Kh] and won ($6.15) with a full house, Kings full of Eights",
+			],
+			["HRdoc_Kit mucked [Qh Jh]", "HRdoc_Kit mucked [As 8s]"],
+		);
+		expect(exportPokerStars(parseOne(text)).split("\n")).toContain(
+			"HRdoc_Nell: shows [8d Qc] (three of a kind, Eights)",
+		);
+	});
+
 	it("drops only the sitting-out seat, which the hand record has no place for", () => {
 		expect(exportPokerStars(parseOne(deadBlind))).toBe(
 			deadBlind.replace(
