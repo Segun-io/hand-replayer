@@ -320,7 +320,9 @@ describe("a page's last line", () => {
 					if (word.length <= 30) expect(onLines, text).toContain(word);
 			}
 		}
-	});
+		// 3,000 notes is a lot of work, not a speed check: it took 8 s on CI's
+		// runner, past vitest's default 5 s, so it has its own limit.
+	}, 120_000);
 
 	it("still cuts a word wider than a line where the line ends", () => {
 		const text = `aaaa bbbb ${"x".repeat(70)} done`;
