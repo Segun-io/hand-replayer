@@ -137,9 +137,13 @@ function parseHand(rawLines: string[], firstLine: number): HandResult {
 	let i = 2;
 	for (; i < lines.length && lines[i].startsWith("Seat "); i++) {
 		if (i - 2 >= seatLimit(tableSize)) {
+			// A table line with no size gives no "N-max" to name (review of
+			// #76, N9).
 			fail(
 				i,
-				`More than ${seatLimit(tableSize)} seat lines for a ${tableSize}-max table`,
+				table[2]
+					? `More than ${seatLimit(tableSize)} seat lines for a ${tableSize}-max table`
+					: `More than ${seatLimit(tableSize)} seat lines; a hand record holds ${tableSize} seats`,
 			);
 			return done();
 		}

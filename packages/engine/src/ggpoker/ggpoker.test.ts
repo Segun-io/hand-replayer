@@ -229,6 +229,25 @@ describe("parseGGPoker", () => {
 					"The summary says Hero won $5, but the collected lines give $0",
 			},
 		]);
+		// A seat the summary says lost, with an EV Cashout, is not let off when
+		// the collected lines pay it (review of #76, N7). Here the board makes
+		// Hero's three Queens win.
+		const paid = evCashout
+			.replaceAll("[Qh 9c 4d] [8s]", "[Qh 9c 4d] [3s]")
+			.replace("[Qh 9c 4d 8s] [2c]", "[Qh 9c 4d 3s] [2c]")
+			.replace("Board [Qh 9c 4d 8s 2c]", "Board [Qh 9c 4d 3s 2c]")
+			.replace("2b3c4d5e collected $9.72", "Hero collected $9.72")
+			.replace(
+				"won ($9.72) with Queens-High Straight",
+				"lost with Queen-High",
+			);
+		expect(rejected(paid)).toEqual([
+			{
+				line: lineOf(paid, "*** SUMMARY ***"),
+				message:
+					"The summary says Hero won $0, but the collected lines give $9.72",
+			},
+		]);
 	});
 
 	it("reads a big blind ante and a straddle", () => {
@@ -1002,10 +1021,54 @@ describe("exportGGPoker", () => {
 		expect(splitRake(pots, 35, [{ kind: "rake", amount: 30 }])).toEqual([
 			25, 10,
 		]);
-		// A pot never gives more than it holds.
+		// A capped rake whose parts add up to 15 of 20: all 20 is Rake, scaled
+		// from 20 and 10 cents to 13 and 7. Used as listed, the 5 cent fee would
+		// come from the largest pot first, giving 15 and 5 (review of #76, N7).
 		expect(
-			splitRake([{ amount: 3, eligible: [] }, ...pots], 600, undefined),
-		).toEqual([3, 400, 197]);
+			splitRake(pots, 20, [
+				{ kind: "rake", amount: 10 },
+				{ kind: "jackpot", amount: 5 },
+			]),
+		).toEqual([13, 7]);
+	});
+
+	it("never has a pot give less than nothing or more than it holds", () => {
+		const shares = (amounts: number[], rake: number, jackpot = 0) =>
+			splitRake(
+				amounts.map((amount) => ({ amount, eligible: [] })),
+				rake + jackpot,
+				jackpot
+					? [
+							{ kind: "rake", amount: rake },
+							{ kind: "jackpot", amount: jackpot },
+						]
+					: undefined,
+			);
+		expect(shares([3, 400, 200], 600)).toEqual([3, 400, 197]);
+		// Review of #76, N2: each pot's 1 cent scaled by a half rounds back up
+		// to 1, and the largest pot was left to give -1.
+		expect(shares([20, 20, 20, 20], 2)).toEqual([0, 1, 1, 0]);
+		expect(shares([20, 20, 20, 20, 20], 2, 1)).toEqual([0, 1, 1, 1, 0]);
+		// The same over many made-up pots, rakes and fees (a fixed sequence, so
+		// a failure repeats): every share is between 0 and its pot, and they
+		// add up to the deductions.
+		let n = 4321;
+		const next = (below: number) => {
+			n = (n * 1103515245 + 12345) % 2147483648;
+			return n % below;
+		};
+		for (let i = 0; i < 500; i++) {
+			const pots = Array.from({ length: 1 + next(6) }, () => 1 + next(3000));
+			const total = pots.reduce((sum, p) => sum + p, 0);
+			const all = next(Math.min(total, 400) + 1);
+			const jackpot = next(2) ? next(all + 1) : 0;
+			const split = shares(pots, all - jackpot, jackpot);
+			expect(split.reduce((sum, r) => sum + r, 0)).toBe(all);
+			split.forEach((r, k) => {
+				expect(r).toBeGreaterThanOrEqual(0);
+				expect(r).toBeLessThanOrEqual(pots[k]);
+			});
+		}
 	});
 
 	it("writes the level without the ante", () => {
@@ -1301,6 +1364,20 @@ describe("between GGPoker and PokerStars", () => {
 			expect(parseOne(exportGGPoker(hand)).tournament?.buyIn).toBe(buyIn);
 		},
 	);
+
+	it.each([
+		// Only a name that is all buy-in is added up (review of #76, N7);
+		// anything else gives its first dollar amount, as before.
+		["$10+$1", 1100],
+		["Bounty $10+$1", 1000],
+		["$10+$1 Turbo", 1000],
+	])("reads the buy-in of a GGPoker tournament named %s", (name, buyIn) => {
+		const [hand] = parsePokerStars(psGtowMtt).hands;
+		const text = exportGGPoker(hand);
+		expect(text).toContain("$10.00+$1.00 USD");
+		const renamed = text.replaceAll("$10.00+$1.00 USD", name);
+		expect(parseOne(renamed).tournament?.buyIn).toBe(buyIn);
+	});
 });
 
 describe("amounts and words", () => {

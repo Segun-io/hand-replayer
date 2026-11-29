@@ -432,8 +432,10 @@ function parseHand(rawLines: string[], firstLine: number): HandResult {
 			continue;
 		}
 		// A player may show one card. The record has no place for one card, so
-		// the show is kept only when the summary gives both; in 189 of 318 such
-		// lines in real hands it gives one too, and the show is dropped (#43, R9).
+		// the show is kept only when the summary gives both. Of 318 such lines in
+		// 49,511 real GGPoker hands that import (cash and tournament, counted
+		// once per hand id), the summary gives both cards in 129, one card in 19
+		// and none in 170, so the show is dropped in 189 (#43, R9).
 		if (/^shows \[\S\S\](?: \([^()]*\))?$/.test(rest)) continue;
 		const shows = /^shows \[(\S\S) (\S\S)\](?: \([^()]*\))?$/.exec(rest);
 		if (shows) {

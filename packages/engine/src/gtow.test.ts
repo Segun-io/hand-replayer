@@ -355,7 +355,10 @@ describe("exportCaveats", () => {
 
 	it("notes an EV Cashout the record can't keep (#43)", () => {
 		const hand = one(evCashout, parseGGPoker);
-		expect(kinds(exportCaveats(hand, "ggpoker"))).toContain("evCashout");
+		const caveat = exportCaveats(hand, "ggpoker").find(
+			(c) => c.kind === "evCashout",
+		);
+		expect(caveat?.issue).toBe(74);
 		expect(exportGGPoker(hand)).not.toContain("EV Cashout");
 	});
 });

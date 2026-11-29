@@ -543,20 +543,20 @@ describe("what the text states is checked against the replay (R4)", () => {
 	});
 
 	it("rejects collected lines that pay a hand the cards say lost (#43, R2)", () => {
-		// Two pair wins; this history pays the pair of fours. The hand is raked,
-		// so only who is paid is compared, not how much.
-		const text = sampleCash
-			.replace("zelittle collected $0.27", "Rihan2 collected $0.27")
-			.replace("and won ($0.27) with two pair", "and lost with two pair")
+		// The mucked hand is paid. The hand is raked, so only who is paid is
+		// compared, not how much.
+		const text = headsUp
+			.replace("HRfix_Oli collected $10.50", "HRfix_Hero collected $10.50")
 			.replace(
-				"and lost with a pair of Fours",
-				"and won ($0.27) with a pair of Fours",
-			);
+				"showed [As 9c] and won ($10.50) with a pair of Aces",
+				"showed [As 9c] and lost with a pair of Aces",
+			)
+			.replace("mucked [8s 8d]", "mucked [8s 8d] and won ($10.50)");
 		expect(rejected(text)).toEqual([
 			{
-				line: lineOf(text, "Rihan2 collected"),
+				line: lineOf(text, "HRfix_Hero collected"),
 				message:
-					"The collected lines pay Rihan2, but the cards give the pot to zelittle",
+					"The collected lines pay HRfix_Hero, but the cards give the pot to HRfix_Oli",
 			},
 		]);
 		// The side pot's winner paid the main pot too.
@@ -571,6 +571,99 @@ describe("what the text states is checked against the replay (R4)", () => {
 					"The collected lines pay HRfix_Cal, but the cards give the pot to HRfix_Bo, HRfix_Cal",
 			},
 		]);
+	});
+
+	// Three guards keep the winner check from refusing a correct history
+	// (review of #76, N1). Each test below is refused when its guard is taken
+	// out of `awardsByCards` or `failWrongWinners` in parse-shared.ts.
+	it("takes a shared pot's odd chips as the text gives them", () => {
+		// A real GGPoker pot of $0.38 shared three ways paid $0.14, $0.12 and
+		// $0.12, where the engine gives $0.13, $0.13 and $0.12. Text written for
+		// this test, with no rake. Guard: the amounts of a shared pot are not
+		// compared (`result.split`).
+		const text = [
+			"PokerStars Hand #999000000190:  Hold'em No Limit ($0.01/$0.02 USD) - 2026/11/22 16:45:09 ET",
+			"Table 'Replayer N1' 4-max Seat #1 is the button",
+			"Seat 1: HRfix_Dot ($2 in chips) ",
+			"Seat 2: HRfix_Sam ($2 in chips) ",
+			"Seat 3: HRfix_Bea ($2 in chips) ",
+			"Seat 4: HRfix_Ada ($2 in chips) ",
+			"HRfix_Sam: posts small blind $0.01",
+			"HRfix_Bea: posts big blind $0.02",
+			"*** HOLE CARDS ***",
+			"HRfix_Ada: raises $0.10 to $0.12",
+			"HRfix_Dot: calls $0.12",
+			"HRfix_Sam: calls $0.11",
+			"HRfix_Bea: folds ",
+			"*** FLOP *** [Ts Jd Qc]",
+			"HRfix_Sam: checks ",
+			"HRfix_Ada: checks ",
+			"HRfix_Dot: checks ",
+			"*** TURN *** [Ts Jd Qc] [Kh]",
+			"HRfix_Sam: checks ",
+			"HRfix_Ada: checks ",
+			"HRfix_Dot: checks ",
+			"*** RIVER *** [Ts Jd Qc Kh] [Ad]",
+			"HRfix_Sam: checks ",
+			"HRfix_Ada: checks ",
+			"HRfix_Dot: checks ",
+			"*** SHOW DOWN ***",
+			"HRfix_Sam: shows [6s 7s] (a straight, Ten to Ace)",
+			"HRfix_Ada: shows [2c 3c] (a straight, Ten to Ace)",
+			"HRfix_Dot: shows [4h 5h] (a straight, Ten to Ace)",
+			"HRfix_Sam collected $0.14 from pot",
+			"HRfix_Ada collected $0.12 from pot",
+			"HRfix_Dot collected $0.12 from pot",
+			"*** SUMMARY ***",
+			"Total pot $0.38 | Rake $0 ",
+			"Board [Ts Jd Qc Kh Ad]",
+			"Seat 1: HRfix_Dot (button) showed [4h 5h] and won ($0.12) with a straight, Ten to Ace",
+			"Seat 2: HRfix_Sam (small blind) showed [6s 7s] and won ($0.14) with a straight, Ten to Ace",
+			"Seat 3: HRfix_Bea (big blind) folded before Flop",
+			"Seat 4: HRfix_Ada showed [2c 3c] and won ($0.12) with a straight, Ten to Ace",
+			"",
+		].join("\n");
+		expect(parseOne(text).rake).toBe(0);
+	});
+
+	it("doesn't judge a contested pot when a hand in it isn't known", () => {
+		// The loser shows and the winner's cards aren't in the text. Guard: a
+		// pot two players contest without both hands known isn't judged
+		// (`left.every(known)`); else the shown pair beats a hand ranked 0.
+		const text = headsUp
+			.replace(
+				"HRfix_Oli: shows [As 9c] (a pair of Aces)\nHRfix_Hero: mucks hand \n",
+				"HRfix_Hero: shows [8s 8d] (a pair of Eights)\n",
+			)
+			.replace(
+				"showed [As 9c] and won ($10.50) with a pair of Aces",
+				"collected ($10.50)",
+			)
+			.replace("mucked [8s 8d]", "showed [8s 8d] and lost with a pair of Eights");
+		expect(parseOne(text).showdown).toEqual([
+			{ seat: 2, type: "show", cards: ["8s", "8d"] },
+		]);
+	});
+
+	it("lets the last hand win without showing when the other mucks", () => {
+		// Guard: a mucked hand ranks below one nobody saw (-1, not 0); else the
+		// pot is shared between them.
+		const text = headsUp
+			.replace("HRfix_Oli: shows [As 9c] (a pair of Aces)\n", "")
+			.replace(
+				"showed [As 9c] and won ($10.50) with a pair of Aces",
+				"collected ($10.50)",
+			);
+		expect(parseOne(text).showdown).toEqual([{ seat: 2, type: "muck" }]);
+	});
+
+	it("lets a mucked hand lose even when its cards would have won", () => {
+		// Guard: a mucked hand is not ranked at all (`mucked` in
+		// `awardsByCards`); else the mucked set of sevens wins the pot.
+		const text = headsUp
+			.replace("Dealt to HRfix_Hero [8s 8d]", "Dealt to HRfix_Hero [7s 7h]")
+			.replace("mucked [8s 8d]", "mucked [7s 7h]");
+		expect(parseOne(text).seats[1].cards).toEqual(["7s", "7h"]);
 	});
 
 	it("checks each pot's collected amount when there is no rake", () => {
@@ -633,6 +726,16 @@ describe("smaller review findings", () => {
 		const big = [header, table.replace("6-max", "99999-max"), ...seats];
 		expect(parsePokerStars(big.join("\n")).errors).toEqual([
 			{ line: 13, message: "More than 10 seat lines for a 99999-max table" },
+		]);
+		// A 2005 table line gives no size; the hand is stored as 9 seats, and
+		// the error doesn't name a size the text didn't give (review of #76, N9).
+		const sizeless = [header, table.replace(" 6-max", ""), ...seats];
+		expect(sizeless[1]).not.toMatch(/-max/);
+		expect(parsePokerStars(sizeless.join("\n")).errors).toEqual([
+			{
+				line: 12,
+				message: "More than 9 seat lines; a hand record holds 9 seats",
+			},
 		]);
 	});
 
