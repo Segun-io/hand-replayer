@@ -354,6 +354,106 @@ for (const [name, viewport] of [
 			await expect(table(page)).toHaveAttribute("data-step", "0");
 		});
 
+		test("the equity column waits for the showdown's cards to turn over, as the plates do (#125)", async ({
+			page,
+		}) => {
+			// The river showdown between seats 3 and 6 turns both hands over
+			// in its move. A step's equity holds from the step's start, so the
+			// column had their numbers while the cards were still face down.
+			await replayHand(page, ggText);
+			const timeline = buildTimeline(gg);
+			const showdown = timeline.frames.findIndex((f) => f.kind === "showdown");
+			expect(timeline.faceUpFrom[3]).toBe(showdown);
+			expect(timeline.faceUpFrom[6]).toBe(showdown);
+			const goTo = async (step: number) => {
+				await page.getByRole("slider", { name: "Step" }).fill(String(step));
+				await expect(table(page)).toHaveAttribute("data-step", String(step));
+			};
+			// The showdown's equity is worked out first, so the move below
+			// doesn't wait on the worker.
+			await goTo(showdown);
+			await expect(cell(page, 6, "equity")).toHaveText("100%");
+			await goTo(showdown - 1);
+			await expect(cell(page, 6, "equity")).toHaveText("");
+
+			// Every state of the page from here on: the step, whether it has
+			// settled, the hands face up in the picture and the column's cells,
+			// read whenever the canvas or the players' table changes.
+			await page.evaluate(() => {
+				type Seen = {
+					step: string;
+					settled: string;
+					faceUp: string;
+					cells: Record<string, string>;
+				};
+				const seen: Seen[] = [];
+				const canvas = document.querySelector("canvas[data-step]");
+				const players = document.querySelector('[aria-label="Players"]');
+				if (!canvas || !players) throw new Error("No table or players");
+				const note = () =>
+					seen.push({
+						step: canvas.getAttribute("data-step") ?? "",
+						settled: canvas.getAttribute("data-settled") ?? "",
+						faceUp: canvas.getAttribute("data-face-up") ?? "",
+						cells: Object.fromEntries(
+							[...players.querySelectorAll("tr[data-seat]")].map((row) => [
+								row.getAttribute("data-seat"),
+								row.querySelector('[data-col="equity"]')?.textContent ?? "",
+							]),
+						),
+					});
+				const observer = new MutationObserver(note);
+				observer.observe(canvas, { attributes: true });
+				observer.observe(players, {
+					subtree: true,
+					childList: true,
+					characterData: true,
+				});
+				(window as unknown as { seen: Seen[] }).seen = seen;
+			});
+			// At half speed, so the move is drawn over many frames.
+			await page.getByLabel("Speed").selectOption("0.5");
+			await page.getByRole("button", { name: "Step forward" }).click();
+			await expect(table(page)).toHaveAttribute("data-step", String(showdown));
+			await expect(table(page)).toHaveAttribute("data-settled", "true");
+			await faceUp(page).toEqual([3, 6]);
+			await expect(cell(page, 3, "equity")).toHaveText("0%");
+			await expect(cell(page, 6, "equity")).toHaveText("100%");
+			const seen = await page.evaluate(
+				() =>
+					(
+						window as unknown as {
+							seen: {
+								step: string;
+								settled: string;
+								faceUp: string;
+								cells: Record<string, string>;
+							}[];
+						}
+					).seen,
+			);
+			const ofShowdown = seen.filter((s) => s.step === String(showdown));
+			const turning = ofShowdown.filter((s) => s.faceUp !== "3 6");
+			// The move was seen from its start and in its middle.
+			expect(turning.length).toBeGreaterThanOrEqual(2);
+			expect(turning[0].faceUp).toBe("");
+			expect(turning[0].settled).toBe("false");
+			// While a hand is face down or turning, no cell has a figure: the
+			// two hands being turned have empty cells, as face-down hands do.
+			for (const s of turning) {
+				expect(s.cells, JSON.stringify(s)).toMatchObject({ 3: "", 6: "" });
+				expect(Object.values(s.cells).join(" ")).not.toMatch(/%|…/);
+			}
+			// Once both are up, the plates' numbers, up to the step settled.
+			const up = ofShowdown.filter((s) => s.faceUp === "3 6");
+			expect(up.length).toBeGreaterThan(0);
+			for (const s of up)
+				expect(s.cells, JSON.stringify(s)).toMatchObject({
+					3: "0%",
+					6: "100%",
+				});
+		});
+
 		test("the stats of a step are the engine's, and M is shown in a tournament", async ({
 			page,
 		}) => {

@@ -87,6 +87,24 @@ export function equityInSight(
 	equity: Overlay["equity"],
 ): Overlay["equity"] {
 	if (!equity) return undefined;
+	const seats = Object.keys(equity)
+		.map(Number)
+		.filter((seat) => typeof equity[seat] === "number");
+	return handsInSight(timeline, scene, seats) ? equity : undefined;
+}
+
+/**
+ * Whether an equity between `seats` may be shown on `scene`, by the rule of
+ * `equityInSight`: every one of them still in is seen, and no hand that
+ * `scene`'s step turns face up is still face down or turning. The page's
+ * table of players asks it too, with the seats its figures are for, so that
+ * the plates and the table show a step's equity from the same moment.
+ */
+export function handsInSight(
+	timeline: Pick<Timeline, "faceUpFrom">,
+	scene: Scene,
+	seats: readonly number[],
+): boolean {
 	const from = (seat: SceneSeat) => timeline.faceUpFrom[seat.seat] ?? null;
 	const faceUp = (seat: SceneSeat) =>
 		seat.cards.length > 0 && seat.cards.every((c) => c.face >= 1);
@@ -98,10 +116,8 @@ export function equityInSight(
 		);
 	};
 	const turning = scene.seats.some((s) => from(s) === scene.step && !faceUp(s));
-	const named = scene.seats.filter(
-		(s) => !s.folded && typeof equity[s.seat] === "number",
-	);
-	return named.every(seen) && !turning ? equity : undefined;
+	const named = scene.seats.filter((s) => !s.folded && seats.includes(s.seat));
+	return named.every(seen) && !turning;
 }
 
 export interface RenderOptions {

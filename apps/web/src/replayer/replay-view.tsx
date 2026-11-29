@@ -36,6 +36,8 @@ import { useSoundChoice, useSoundGestures } from "../sound";
 import { usePageTheme } from "../theme";
 import {
 	awaitsHands,
+	equityCell,
+	equityInSightOf,
 	equityRun,
 	equityRunText,
 	KNOWN_HANDS_ONLY,
@@ -44,7 +46,6 @@ import {
 	platesShowEquity,
 	SHOW_ALL_CARDS,
 	type StepEquity,
-	seenAt,
 	TURNS_UP_KNOWN_HANDS,
 	useEquity,
 } from "./equity";
@@ -261,6 +262,9 @@ function Replay(props: {
 		[timeline, step],
 	);
 	const equity = useEquity(timeline, step);
+	// The table of players shows the step's equity from the moment the
+	// plates do: a boolean, so the panel isn't drawn again on every frame.
+	const equityInSight = equityInSightOf(timeline, scene, equity);
 	// One way to write the plates for the whole hand (the table's
 	// `plateForm`): it changes with the units, never with the step or with
 	// which cards are shown.
@@ -497,6 +501,7 @@ function Replay(props: {
 					names={names}
 					units={units}
 					equity={equity}
+					equityInSight={equityInSight}
 					showAll={props.showAll}
 					onShowAll={showAllFromLine}
 				/>
@@ -681,6 +686,12 @@ const Panel = memo(function Panel(props: {
 	names: Names;
 	units: Units;
 	equity: StepEquity;
+	/**
+	 * Whether the scene on screen has every hand `equity` counts face up
+	 * (`equityInSightOf`), so the figures come with the plates' and not
+	 * while a showdown is still turning the cards over.
+	 */
+	equityInSight: boolean;
 	/** Every known hand is face up from the deal. */
 	showAll: boolean;
 	/** Turns every known hand face up, from the line under the players. */
@@ -722,19 +733,16 @@ const Panel = memo(function Panel(props: {
 			a.seat - b.seat,
 	);
 	const spot = equity.status === "none" ? null : equity.spot;
-	const equityOf = (seat: number, folded: boolean) => {
-		if (folded) return "–";
-		// A hand that takes no part in equity. With every known hand shown that
-		// is one the record doesn't know. With cards hidden until they were
-		// shown it is every hand that is face down, known or not, and its cell
-		// is empty: "unknown" beside some of them would say who shows later.
-		if (!seenAt(timeline, props.step, seat))
-			return props.showAll ? "unknown" : "";
-		if (equity.status === "pending") return "…";
-		if (equity.status !== "ready") return "–";
-		const share = equity.bySeat[seat];
-		return share === undefined ? "–" : formatRatio(share * 100, "percent");
-	};
+	const equityOf = (seat: number, folded: boolean) =>
+		equityCell(
+			timeline,
+			props.step,
+			seat,
+			folded,
+			equity,
+			props.showAll,
+			props.equityInSight,
+		);
 	// The video says the same at the same steps (`video/frames.ts`).
 	const partial = spot !== null && leavesOutHands(timeline, props.step);
 	const ofRun = equityRun(timeline, props.step);
