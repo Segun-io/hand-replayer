@@ -48,7 +48,7 @@ function cloudflareBuildHasProductionBackend(): Plugin {
 			if (url === production.convexUrl) return;
 			throw new Error(
 				[
-					`This is Cloudflare's build (WORKERS_CI is set), and VITE_CONVEX_URL is ${url ? `"${url}"` : "not set"}: the site would go live without its backend.`,
+					`This is Cloudflare's build (WORKERS_CI is set), and VITE_CONVEX_URL is ${url ? `"${url}", which is not the production URL, character for character: the site would go live on another backend or none.` : "not set: the site would go live without its backend."}`,
 					`Set VITE_CONVEX_URL=${production.convexUrl} for the build, in the Cloudflare dashboard: Worker hand-replayer-web › Settings › Build, either in the build command (VITE_CONVEX_URL=${production.convexUrl} pnpm build) or under "Build variables and secrets" there.`,
 					"The Worker's own Settings › Variables and Secrets are for the running Worker and don't reach the build.",
 				].join("\n"),

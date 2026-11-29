@@ -272,6 +272,8 @@ export function EditorPage(props: {
 	const saveNew = async (record: HandRecord, turnstileToken: string) => {
 		setSaving(true);
 		try {
+			// Never reached: without a backend the dialog that calls this is
+			// not opened (see where `creating` is set). It narrows the type.
 			if (!createHand) throw new Error(NO_BACKEND);
 			const publicId = await createHand(record, turnstileToken);
 			const copied = await copy(absolute(handPath(publicId)));

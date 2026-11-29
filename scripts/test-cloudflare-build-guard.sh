@@ -9,7 +9,10 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 production="$(node -p "require('$root/apps/web/production.json').convexUrl")"
 out="$(mktemp)"
-trap 'rm -f "$out"' EXIT
+# The last build here has the production URL in it and is not one to keep:
+# it goes when the script ends, and the next build (`pnpm verify` builds again
+# after this) makes its own.
+trap 'rm -f "$out"; rm -rf "$root/apps/web/dist"' EXIT
 failures=0
 
 build() {
@@ -24,7 +27,7 @@ fail() {
 if build; then
   fail "a Cloudflare build without VITE_CONVEX_URL succeeded"
 elif ! grep -q 'VITE_CONVEX_URL is not set' "$out" || ! grep -q "Settings › Build" "$out"; then
-  fail "a Cloudflare build without VITE_CONVEX_URL failed without naming it and where to set it"
+  fail "a Cloudflare build without VITE_CONVEX_URL failed without naming it and where to set it (a VITE_CONVEX_URL in apps/web/.env or .env.local counts as set: this script clears only the shell's)"
 else
   echo "ok: no VITE_CONVEX_URL is refused, and the message says what to set where"
 fi
@@ -45,6 +48,4 @@ else
   echo "ok: the production VITE_CONVEX_URL builds, and the page's code has it"
 fi
 
-# The build with the production URL is not one to keep: the next build replaces
-# it (`pnpm verify` builds again after this).
 exit "$failures"
