@@ -85,8 +85,6 @@ export function ReplayView(props: {
 	actions: ReactNode;
 	/** For another site's iframe: the replay alone, with no top bar. */
 	embed?: boolean;
-	/** The wordmark links to the home page. */
-	home?: boolean;
 	/**
 	 * Whether names start hidden; a saved hand opens with them hidden. Hiding
 	 * names also hides the hand and tournament numbers.
@@ -171,7 +169,7 @@ export function ReplayView(props: {
 	return (
 		<div className="flex min-h-dvh flex-col lg:h-dvh">
 			{!props.embed && (
-				<TopBar home={props.home}>
+				<TopBar>
 					<div className="hidden min-w-0 flex-1 items-baseline gap-3 text-[15px] leading-[1.4] lg:flex">
 						<h1 className="shrink-0 font-bold">{title}</h1>
 						<p className="truncate text-muted-foreground">{detail}</p>

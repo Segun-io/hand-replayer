@@ -8,6 +8,7 @@ import {
 	parsePokerStars,
 } from "@hand-replayer/engine";
 import { expect, type Page, test } from "@playwright/test";
+import { openPaste } from "./paste";
 
 const read = (path: string) =>
 	readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
@@ -49,9 +50,7 @@ const played = (h: HandRecord) => {
 };
 
 async function replayHand(page: Page, text: string) {
-	await page.goto("/");
-	const box = page.getByLabel("Hand history");
-	await expect(box).toHaveAttribute("data-ready", "true");
+	const box = await openPaste(page);
 	await box.fill(text);
 	await page.getByRole("button", { name: "Replay hand" }).click();
 	await expect(page.locator('canvas[data-ready="true"]')).toHaveAttribute(

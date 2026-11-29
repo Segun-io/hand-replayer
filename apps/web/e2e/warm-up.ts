@@ -12,6 +12,7 @@ type Route = [path: string, alive: (page: Page) => Promise<void>];
 // (E2E_NO_BACKEND), and open only /dev/table.
 const ROUTES: Route[] = [
 	["/", (page) => page.locator('[data-ready="true"]').waitFor()],
+	["/replay", (page) => page.locator('[data-ready="true"]').waitFor()],
 	["/new", (page) => page.locator('[data-editor-ready="true"]').waitFor()],
 	["/dev/table", (page) => page.locator('canvas[data-ready="true"]').waitFor()],
 ];

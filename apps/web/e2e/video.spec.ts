@@ -15,6 +15,7 @@ import {
 	Input,
 	type InputVideoTrack,
 } from "mediabunny";
+import { openPaste } from "./paste";
 import { TEST_TOKEN } from "./person-check";
 import { BACKEND } from "./servers";
 
@@ -52,9 +53,7 @@ const lengthAt = (record: HandRecord, speed: number) =>
 	buildTimeline(record, { showCards: "known" }).duration / speed / 1000;
 
 async function pasteHand(page: Page, text: string) {
-	await page.goto("/");
-	const box = page.getByLabel("Hand history");
-	await expect(box).toHaveAttribute("data-ready", "true");
+	const box = await openPaste(page);
 	await box.fill(text);
 	await page.getByRole("button", { name: "Replay hand" }).click();
 	await expect(table(page)).toHaveAttribute("data-step", "0");
