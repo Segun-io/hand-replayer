@@ -38,6 +38,8 @@ run_case() {
   local response
   response="$(jq -cn --argjson b "$bytes" '{status:"success",value:{bytes:$b,ceiling:100,percentage:($b)}}')"
   if [[ "$name" == error ]]; then response='{"status":"error","errorMessage":"offline"}'; fi
+  # Convex's own JSON, which writes whole numbers as floats.
+  if [[ "$name" == floats* ]]; then response='{"status":"success","value":{"bytes":0.0,"ceiling":209715200.0,"percentage":0.0}}'; fi
   if CURL_RESPONSE="$response" ISSUES="$issues" COMMENTS="$comments" GH_LOG="$tmp/gh.log" PATH="$tmp/bin:$PATH" \
       CONVEX_URL="$convex_url" GH_REPO=owner/repo THRESHOLD="$threshold" DRY_RUN="$dry_run" \
       bash "$tmp/run.sh" >"$tmp/out" 2>&1; then result=ok; else result=error; fi
@@ -102,3 +104,8 @@ run_case threshold_over_100 81 150 '[]' '[]' error none
 run_case threshold_negative 81 -5 '[]' '[]' error none
 run_case threshold_not_a_number 81 high '[]' '[]' error none
 run_case no_convex_url 81 80 '[]' '[]' error none false ''
+# Byte counts are printed whole, in the log line and in the issue's text.
+run_case floats_below 0 80 '[]' '[]' ok none
+grep -Fq '(0/209715200 bytes)' "$tmp/out" || { cat "$tmp/out"; echo "floats_below: byte counts not printed whole" >&2; exit 1; }
+run_case floats_dry_run 0 0 '[]' '[]' ok none true
+grep -Fq '**0 of 209715200 bytes**' "$tmp/out" || { cat "$tmp/out"; echo "floats_dry_run: byte counts not printed whole" >&2; exit 1; }

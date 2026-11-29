@@ -33,7 +33,12 @@ function canonical(value: unknown): string {
  * ("Save anyway" gets out of it). Nothing worse can come of a miss.
  */
 export function sentKey(record: HandRecord): string {
-	return canonical(migrate(JSON.parse(JSON.stringify(record))));
+	return canonical(asStored(record));
+}
+
+/** The record as the backend stores it, but for `known()` (see `sentKey`). */
+export function asStored(record: HandRecord): HandRecord {
+	return migrate(JSON.parse(JSON.stringify(record)));
 }
 
 /** Whether a record from `hands:get` is the one sent, given its `sentKey`. */

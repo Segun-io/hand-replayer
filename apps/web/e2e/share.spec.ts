@@ -8,7 +8,13 @@ import {
 	replay,
 } from "@hand-replayer/engine";
 import { buildTimeline } from "@hand-replayer/table";
-import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
+import {
+	expect,
+	type Page,
+	type Route,
+	test,
+	type WebSocketRoute,
+} from "@playwright/test";
 import { CLOUDFLARE_WAIT, saveInDialog } from "./person-check";
 import { BACKEND } from "./servers";
 
@@ -364,6 +370,120 @@ test("the share dialog says what anyone with the link gets", async ({
 	);
 });
 
+/** What lets the page, on another port, read an answer made up here. */
+const CORS = {
+	"access-control-allow-origin": "*",
+	"access-control-allow-headers": "*",
+	"access-control-allow-methods": "POST",
+};
+
+/**
+ * Hands every call to `hands:create` (a new hand is saved over HTTP, not the
+ * page's live connection) to `handle` instead of the backend, and returns
+ * how many there were.
+ */
+async function routeCreate(
+	page: Page,
+	handle: (route: Route) => Promise<void> | void,
+) {
+	const calls = { count: 0 };
+	await page.route(`${BACKEND}/api/action`, (route) => {
+		const request = route.request();
+		if (request.method() === "OPTIONS")
+			return route.fulfill({ status: 204, headers: CORS });
+		if (request.postDataJSON()?.path !== "hands:create")
+			return route.continue();
+		calls.count++;
+		return handle(route);
+	});
+	return calls;
+}
+
+/** Pastes the hand, replays it and opens the save dialog with its check passed. */
+async function openSaveDialog(page: Page) {
+	await page.goto("/");
+	const box = page.getByLabel("Hand history");
+	await expect(box).toHaveAttribute("data-ready", "true");
+	await box.fill(mttText);
+	await page.getByRole("button", { name: "Replay hand" }).click();
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await page.getByRole("button", { name: "Save & share" }).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toHaveAccessibleName("Save this hand");
+	const save = dialog.getByRole("button", { name: "Save", exact: true });
+	await expect(save).toBeEnabled({ timeout: CLOUDFLARE_WAIT });
+	return { dialog, save };
+}
+
+/** The dialog is closed, and the hand is still on screen and still replays. */
+async function handStillThere(page: Page) {
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await page.getByRole("button", { name: "Step forward" }).click();
+	await expect(table(page)).toHaveAttribute("data-step", "1");
+	await expect(
+		page.getByRole("button", { name: "Save & share" }),
+	).toBeEnabled();
+}
+
+test("with the network cut after the dialog opens, Save says the hand wasn't saved, and the dialog closes on the hand", async ({
+	page,
+	context,
+}) => {
+	const calls = await routeCreate(page, (route) => route.continue());
+	const { dialog, save } = await openSaveDialog(page);
+	await context.setOffline(true);
+	await save.click();
+	// At once: nothing is sent while the browser is offline.
+	await expect(dialog).toHaveAccessibleName("The hand wasn't saved", {
+		timeout: 1000,
+	});
+	await expect(dialog.getByRole("alert")).toHaveText(
+		"You're offline, so the hand wasn't saved. Save again once you're connected.",
+	);
+	expect(calls.count).toBe(0);
+	// The check's token was never spent, so Save is ready again.
+	await expect(save).toBeEnabled();
+	await dialog.getByRole("button", { name: "Cancel" }).click();
+	await context.setOffline(false);
+	await handStillThere(page);
+});
+
+test("a save that gets no answer gives up at its time limit, says the hand may have been saved, and doesn't save again by itself", async ({
+	page,
+}) => {
+	// The time limit is 20 s (SAVE_TIME_LIMIT).
+	test.setTimeout(90_000);
+	// The call reaches no backend, and no answer ever comes.
+	const calls = await routeCreate(page, () => new Promise<void>(() => {}));
+	const { dialog, save } = await openSaveDialog(page);
+	const sent = Date.now();
+	await save.click();
+	// The dialog stays until the save ends: Cancel and the X do nothing yet.
+	await expect(dialog.getByRole("button", { name: "Saving…" })).toBeDisabled();
+	await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+	await expect(dialog).toHaveAccessibleName("The hand may have been saved", {
+		timeout: 30_000,
+	});
+	const waited = Date.now() - sent;
+	expect(waited).toBeGreaterThanOrEqual(19_000);
+	expect(waited).toBeLessThan(30_000);
+	await expect(dialog.getByRole("alert")).toHaveText(
+		"No answer came from the server, so this page can't tell whether the hand was saved. If it was, it has a link this page never got, and this browser can't edit or delete it. Saving again makes a second copy if the first one went through.",
+	);
+	// A token is good for one attempt: a new check runs for the next one,
+	// which only the person starts.
+	await expect(save).toBeEnabled({ timeout: CLOUDFLARE_WAIT });
+	expect(calls.count).toBe(1);
+	expect(
+		await page.evaluate(() => localStorage.getItem("hand-replayer.editTokens")),
+	).toBeNull();
+	await dialog.getByRole("button", { name: "Cancel" }).click();
+	await handStillThere(page);
+	expect(calls.count).toBe(1);
+	await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 // The backend's two refusals, as `hands.ts` words them.
 const paused = [
 	{
@@ -382,19 +502,20 @@ for (const refusal of paused)
 	test(`when saving is paused (${refusal.code}), the page says so and the replay goes on`, async ({
 		page,
 	}) => {
-		await routeConvex(page, {
-			answer: (message) =>
-				message.type === "Action" && message.udfPath === "hands:create"
-					? {
-							type: "ActionResponse",
-							requestId: message.requestId,
-							success: false,
-							result: refusal.message,
-							logLines: [],
-							errorData: refusal,
-						}
-					: undefined,
-		});
+		await routeCreate(page, (route) =>
+			route.fulfill({
+				// What the backend answers a refused call with.
+				status: 560,
+				headers: CORS,
+				contentType: "application/json",
+				body: JSON.stringify({
+					status: "error",
+					errorMessage: refusal.message,
+					errorData: refusal,
+					logLines: [],
+				}),
+			}),
+		);
 		await page.goto("/");
 		const box = page.getByLabel("Hand history");
 		await expect(box).toHaveAttribute("data-ready", "true");
