@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { openStart } from "../e2e/paste";
 
 // The app with no backend (playwright.no-backend.config.ts): what needs
 // Convex is refused with a reason, and nothing else is lost.
@@ -21,13 +22,18 @@ function errorsOf(page: Page) {
 	return errors;
 }
 
-test("a pasted hand replays and steps with no backend, and Save & share says why it can't save", async ({
+test("the start screen's replay way works with no backend: a pasted hand replays and steps, and Save & share says why it can't save", async ({
 	page,
 }) => {
 	const errors = errorsOf(page);
-	await page.goto("/");
-	const box = page.getByLabel("Hand history");
+	// From the start screen, as a visitor comes in.
+	await openStart(page);
+	await expect(page.getByRole("link", { name: "Build a hand" })).toBeVisible();
+	await page.getByRole("link", { name: "Replay a hand history" }).click();
+	// By its whole label: the link just pressed is named "Replay a hand history".
+	const box = page.getByLabel("Hand history", { exact: true });
 	await expect(box).toHaveAttribute("data-ready", "true");
+	await expect(page).toHaveURL(/\/replay$/);
 	await box.fill(hand);
 	await page.getByRole("button", { name: "Replay hand" }).click();
 
@@ -48,12 +54,14 @@ test("a pasted hand replays and steps with no backend, and Save & share says why
 	expect(errors).toEqual([]);
 });
 
-test("a hand is built in the editor with no backend, and Save & share says why it can't save", async ({
+test("the start screen's build way works with no backend: a hand is built in the editor, and Save & share says why it can't save", async ({
 	page,
 }) => {
 	const errors = errorsOf(page);
-	await page.goto("/new");
+	await openStart(page);
+	await page.getByRole("link", { name: "Build a hand" }).click();
 	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+	await expect(page).toHaveURL(/\/new$/);
 	await page.getByRole("tab", { name: "Actions" }).click();
 	const composer = page.getByRole("region", { name: "Next" });
 	// Everyone folds to the big blind: a whole hand.

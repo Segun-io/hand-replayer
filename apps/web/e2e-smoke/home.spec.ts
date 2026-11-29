@@ -6,14 +6,24 @@ const hand = readFileSync(
 	"utf8",
 );
 
-test("production replays a pasted hand, with equity from the worker", async ({
+test("production opens on the two ways to start, and replays a pasted hand with equity from the worker", async ({
 	page,
 }) => {
+	// The start screen: both ways are offered, and "replay" opens the paste
+	// view. The choices are links, so they work before the script is alive.
 	await page.goto("/");
+	await expect(
+		page.getByRole("heading", { name: "Two ways to start" }),
+	).toBeVisible();
+	await expect(
+		page.getByRole("link", { name: "Build a hand" }),
+	).toHaveAttribute("href", "/new");
+	await page.getByRole("link", { name: "Replay a hand history" }).click();
 	await expect(
 		page.getByRole("heading", { name: "Paste a hand. Watch it back." }),
 	).toBeVisible();
-	const box = page.getByLabel("Hand history");
+	// By its whole label: the link just pressed is named "Replay a hand history".
+	const box = page.getByLabel("Hand history", { exact: true });
 	await expect(box).toHaveAttribute("data-ready", "true");
 	await box.fill(hand);
 	await page.getByRole("button", { name: "Replay hand" }).click();

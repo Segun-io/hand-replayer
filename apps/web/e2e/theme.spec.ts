@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { type HandRecord, parsePokerStars } from "@hand-replayer/engine";
 import { type ThemeName, themes } from "@hand-replayer/table";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { openPaste, openStart } from "./paste";
 import { CLOUDFLARE_WAIT, TEST_TOKEN } from "./person-check";
 import { BACKEND } from "./servers";
 
@@ -90,14 +91,6 @@ const blockScriptFiles = (page: Page) =>
 			? route.abort()
 			: route.continue(),
 	);
-
-/** Opens the paste view and waits until its script has come alive. */
-async function openPaste(page: Page) {
-	await page.goto("/");
-	const box = page.getByLabel("Hand history");
-	await expect(box).toHaveAttribute("data-ready", "true");
-	return box;
-}
 
 async function replayHand(page: Page) {
 	const box = await openPaste(page);
@@ -274,7 +267,7 @@ test("with storage blocked the control still works for the visit", async ({
 	expect(errors).toEqual([]);
 });
 
-test("the choice applies on /, /new, a saved hand, its editor and their dialogs", async ({
+test("the choice applies on /, /replay, /new, a saved hand, its editor and their dialogs", async ({
 	context,
 	page,
 }) => {
@@ -283,11 +276,11 @@ test("the choice applies on /, /new, a saved hand, its editor and their dialogs"
 	const saved = `/h/${hand.publicId}`;
 
 	const everyPage = async (theme: ThemeName) => {
-		await page.goto("/");
-		await expect(page.getByLabel("Hand history")).toHaveAttribute(
-			"data-ready",
-			"true",
-		);
+		await openStart(page);
+		await expectTheme(page, theme);
+		await expect(switchTo(page, other(theme))).toBeVisible();
+
+		await openPaste(page);
 		await expectTheme(page, theme);
 		await expect(switchTo(page, other(theme))).toBeVisible();
 
@@ -435,12 +428,10 @@ test("the video export's theme starts at the page's, and the person check is dra
 test("the control is reached with Tab, shows its focus, and works from the keyboard", async ({
 	page,
 }) => {
-	await page.goto("/");
-	await expect(page.getByLabel("Hand history")).toHaveAttribute(
-		"data-ready",
-		"true",
-	);
-	// The first stop on the paste view, whose wordmark is no link.
+	await openStart(page);
+	// The second stop on every page: the wordmark's link comes first.
+	await page.keyboard.press("Tab");
+	await expect(page.getByRole("link", { name: "Hand Replayer" })).toBeFocused();
 	await page.keyboard.press("Tab");
 	await expect(switchTo(page, "light")).toBeFocused();
 	const outline = () =>
@@ -510,7 +501,13 @@ test.describe("at 360px", () => {
 						(part) => !part.parentElement?.closest("a, button, span, h1, p"),
 					)
 					.map((part) => {
-						const box = part.getBoundingClientRect();
+						// The wordmark is measured by its text: its link's box is
+						// 8px wider on each side, for the focus outline.
+						const range = document.createRange();
+						range.selectNodeContents(part);
+						const box = (
+							part.matches("a[href='/']") ? range : part
+						).getBoundingClientRect();
 						return {
 							text: part.hasAttribute("data-theme-control")
 								? "the theme control"
@@ -571,14 +568,13 @@ test.describe("at 360px", () => {
 			if (last) expect(theme.left - last.right).toBeGreaterThanOrEqual(-0.5);
 		};
 
-		await page.goto("/");
-		await expect(page.getByLabel("Hand history")).toHaveAttribute(
-			"data-ready",
-			"true",
-		);
+		await openStart(page);
 		await fits([]);
 
-		await page.getByLabel("Hand history").fill(mttText);
+		const box = await openPaste(page);
+		await fits([]);
+
+		await box.fill(mttText);
 		await page.getByRole("button", { name: "Replay hand" }).click();
 		await expect(table(page)).toHaveAttribute("data-step", "0");
 		await fits(["New hand", "Save & shareShare"]);

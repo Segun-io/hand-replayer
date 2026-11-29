@@ -7,6 +7,7 @@ import {
 	type Page,
 	test,
 } from "@playwright/test";
+import { openPaste, startScreen } from "./paste";
 import { CLOUDFLARE_WAIT, saveInDialog, TEST_TOKEN } from "./person-check";
 import { BACKEND } from "./servers";
 
@@ -529,9 +530,9 @@ test("undo takes back the last thing, and a hand that ends by folds awards the p
 
 test("leaving with unsaved changes asks first", async ({ page }) => {
 	await openEditor(page);
-	// Untouched, the page just leaves.
+	// Untouched, the page just leaves: the wordmark goes to the start screen.
 	await page.getByRole("link", { name: "Hand Replayer" }).click();
-	await expect(page.getByLabel("Hand history")).toBeVisible();
+	await expect(startScreen(page)).toBeVisible();
 	await page.getByRole("link", { name: "Build a hand" }).click();
 	await expect(tab(page, "Setup")).toBeVisible();
 
@@ -543,7 +544,8 @@ test("leaving with unsaved changes asks first", async ({ page }) => {
 	await expect(seatName(page, 2)).toHaveValue("Somebody");
 	await page.getByRole("link", { name: "Hand Replayer" }).click();
 	await dialog.getByRole("button", { name: "Leave" }).click();
-	await expect(page.getByLabel("Hand history")).toBeVisible();
+	await expect(startScreen(page)).toBeVisible();
+	await expect(page).toHaveURL(/\/$/);
 });
 
 test("a saved hand can be edited only in the browser that saved it", async ({
@@ -722,9 +724,7 @@ test("the unit a stack or a bet is typed in never changes the chips", async ({
 test("an imported hand keeps its own blinds through an edit, and gets them back after a change that replaces them", async ({
 	page,
 }) => {
-	await page.goto("/");
-	const box = page.getByLabel("Hand history");
-	await expect(box).toHaveAttribute("data-ready", "true");
+	const box = await openPaste(page);
 	await box.fill(straddleFromButton);
 	await page.getByRole("button", { name: "Replay hand" }).click();
 	await expect(table(page)).toHaveAttribute("data-step", "0");
@@ -2530,7 +2530,7 @@ test("coming back with the Back button to an editor where nothing was changed op
 		const socket = await throughSocket(page);
 		await openSaved(page, path);
 		await page.getByRole("link", { name: "Hand Replayer" }).click();
-		await expect(page.getByLabel("Hand history")).toBeVisible();
+		await expect(startScreen(page)).toBeVisible();
 		// The page has the hand in its cache, and hears of the next save only
 		// later: a slow connection, or one that is down for a while.
 		socket.hold();
@@ -2730,9 +2730,7 @@ test.describe("at 360px", () => {
 test("a saved hand run twice shows both runs in the editor, and only the first board's streets can be changed", async ({
 	page,
 }) => {
-	await page.goto("/");
-	const box = page.getByLabel("Hand history");
-	await expect(box).toHaveAttribute("data-ready", "true");
+	const box = await openPaste(page);
 	await box.fill(runTwice);
 	await page.getByRole("button", { name: "Replay hand" }).click();
 	await expect(table(page)).toHaveAttribute("data-step", "0");

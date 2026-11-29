@@ -520,7 +520,7 @@ export function EditorPage(props: {
 
 	return (
 		<div data-editor-ready={alive} className="flex min-h-dvh flex-col lg:h-dvh">
-			<TopBar home>
+			<TopBar>
 				{/* Below 1024px the bar has no room for the title, which stays for screen readers. */}
 				<div className="flex min-w-0 flex-1 items-baseline gap-3 text-[15px] leading-[1.4]">
 					<h1 className="shrink-0 font-bold max-lg:sr-only">{title}</h1>

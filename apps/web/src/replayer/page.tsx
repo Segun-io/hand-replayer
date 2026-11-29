@@ -42,10 +42,11 @@ function afterATurn(task: () => void) {
 }
 
 /**
- * The replayer: paste a hand history and watch it back. Nothing is saved;
- * the hands live in this component, so a reload starts again from an empty
- * paste box. The replay is its own entry in the browser's history, at the
- * same address, so going back from it returns to the paste view.
+ * The replayer, at `/replay`: paste a hand history and watch it back.
+ * Nothing is saved; the hands live in this component, so a reload starts
+ * again from an empty paste box. The replay is its own entry in the
+ * browser's history, at the same address, so going back from it returns to
+ * the paste view.
  */
 export default function ReplayerPage() {
 	const [text, setText] = useState("");
@@ -64,7 +65,7 @@ export default function ReplayerPage() {
 	// make it a paste entry, so that going back never lands on it as a replay
 	// of some other hand.
 	useEffect(() => {
-		if (onReplayEntry && !loaded) navigate({ to: "/", replace: true });
+		if (onReplayEntry && !loaded) navigate({ to: "/replay", replace: true });
 	}, [onReplayEntry, loaded, navigate]);
 
 	// Each view starts at its top: the replay opens on the table, not at the
@@ -100,7 +101,7 @@ export default function ReplayerPage() {
 		[history],
 	);
 
-	const openReplay = () => navigate({ to: "/", state: { replay: true } });
+	const openReplay = () => navigate({ to: "/replay", state: { replay: true } });
 	// A replay entry is always opened from a paste entry, which is under it.
 	const openPaste = () => history.back();
 
