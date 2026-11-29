@@ -33,7 +33,7 @@ One page with two parts: the **preview** (the table and its transport) and the *
 | Width | Arrangement |
 | --- | --- |
 | Phone (360–639px) | One column that scrolls. Top bar (48px). Three tabs: Setup, Actions, Preview. One tab's content at a time, with 16px gutters. Actions is the log in its own scroll box (16rem, and 28rem while a row's editor is open in it) and the composer under it. Preview is the table at the replay view's phone size, then its status line, scrubber and transport. |
-| Tablet (640–1023px) | The same column, with 24px gutters. The log's box is 24rem. A seat is one row. |
+| Tablet (640–1023px) | The same column, with 24px gutters. The log's box is 24rem. A player is one row. |
 | Desktop (1024px and up) | Exactly one screen tall; the page does not scroll. Top bar (56px) with the page's title in it. Left: the preview, filling the height, with the scrubber and one row of transport under the table. Right: the panel, 440px wide (480px from 1280px), with two tabs (Setup, Actions; the preview is always on screen). Setup scrolls inside the panel. In Actions the log takes the height that is left and scrolls inside, and the composer stays at the bottom. |
 
 States:
@@ -69,10 +69,10 @@ The setup asks first for what every hand needs and keeps the rest one press away
 
 1. *Game*: cash game or tournament. It comes first because it decides what follows: whether there is a Tournament section, a currency and a rake.
 2. *Tournament* (tournaments only): the name, which is optional, and "More settings".
-3. *Players*: seats at the table, the button, the hero, "Stacks in", and the seats.
+3. *Players*: seats at the table, the hero's position, the hero, "Stacks in", and the players, the hero first.
 4. *Blinds*: the currency (cash games), the small and the big blind, and "More settings".
 
-"Seats at the table" is in Players, because it is the number of rows right under it and nothing else in the form reads it. The currency is in Blinds, right above the two amounts it is the unit of, and the line that says how amounts are written (cents after a point) is under them; a tournament has no currency, so its Blinds section starts with the two blinds. The Players section is one block with nothing of the game inside it, so that a change to how seats are asked for (issue #105) changes that block and moves nothing.
+"Seats at the table" is in Players, because it is the number of players the section starts with and nothing else in the form reads it. The currency is in Blinds, right above the two amounts it is the unit of, and the line that says how amounts are written (cents after a point) is under them; a tournament has no currency, so its Blinds section starts with the two blinds. The Players section is one block with nothing of the game inside it; how it asks for the players is the next section.
 
 **"More settings".** One word for both disclosures, and the same everywhere: "More settings", not "Advanced", since an ante in a tournament is ordinary, only less often needed than the blinds. The one in Blinds holds the ante and its amount, the straddle, and for a cash game the rake. The one in Tournament holds the buy-in, the level, the players left and the payouts.
 
@@ -88,6 +88,73 @@ The setup asks first for what every hand needs and keeps the rest one press away
 - **The amount is exact, or rounded in sight.** Twice an amount is always exact. Half of an odd amount (25 chips, $0.05) is not a whole chip or cent, and it is rounded down (12, $0.02), as odd big blinds are played in chips (1/3, 2/5, 12/25) and in cents ($0.02/$0.05); the line under the field says it was rounded. Only an odd number of chips or cents is rounded: a big blind of $3 fills $1.50 and one of $0.25 fills $0.12, and either can be typed over. Half of the smallest amount (1 chip, $0.01) is nothing, so the small blind stays empty and its problem says why: "The big blind is too small to halve, so the small blind wasn't filled in. Enter the small blind." The amounts are worked out in chips or cents, in the unit of the two fields; switching the currency or the kind of game keeps the amount and the mark.
 - **It is marked as filled in**: the field has a dashed edge, and a muted line under it, which is its description and a status a screen reader hears, says "Filled in: twice the small blind.", "Filled in: half the big blind." or "Filled in: half the big blind, rounded down." The mark goes when the field is typed into, which makes the blind the user's.
 - **Filling in is the same change as typing that amount.** A new hand's blinds are posted for the new amounts; a loaded hand whose own posts are kept gets the usual ones, with the same notice and the same way back, as when the blind is typed; the actions already entered are checked again by the engine either way. The editor decides nothing here: a small blind that is not half the big blind is as good as any other, and the engine says whether the two fit.
+
+## Players: the hero's position, not seat numbers
+
+The owner's words (issue #105): "lets not ask for seat number, center player, ask his position and infer seat number (hero is always centered)". So the Players section starts from the hero, asks for the hero's **position**, names every player by position, and neither shows nor asks for a seat number anywhere. The record still has seat numbers and a button seat, as the engine needs them: they are worked out, and for a loaded hand they are kept.
+
+**What the table does.** The table already draws the hero at the bottom centre whatever the hero's seat number, at every number of players: `render` (`packages/table/src/render.ts`) takes the seats in seat order, gives the hero's the first slot, which is the bottom centre, and the others the slots after it clockwise. With no hero the lowest seat number is at the bottom centre. So the hero's seat number is free to choose, and nothing in `packages/table` changes.
+
+**What is asked.** After "Seats at the table":
+
+- **Hero's position**: the positions there are for the number of players in the hand, in the order they act before the flop (`UTG`, `UTG+1`, `UTG+2`, `LJ`, `HJ`, `CO`, `BTN`, `SB`, `BB`; heads-up `SB (button)` and `BB`). The names are the table's own (`positionNames`), so the form, the table and the log say the same. A new hand's hero is on the button.
+- **Hero**: who the hero is, by name, or "No hero". A new hand's hero is its first player.
+- Under the two, one muted line says what was worked out: "The button is on Player 2.", or "The hero is on the button."
+- Then **one row per player, the hero's first** and the others in the order they sit, clockwise from the hero, which is the order the table draws them in from the bottom centre. A row starts with the player's position (`CO`), the hero's with the `HERO` tag under it, then the name, the stack, the cards and the remove button. There is no row for an empty seat: when the table has more seats than players, one line after the rows says how many ("2 empty seats") and has "Add player".
+
+**With no hero** there is nobody whose position to ask for, so the first select asks the direct question instead: **Button**, with the players by name. The rows start from the player the table draws at the bottom centre, the one in the lowest seat.
+
+**The positions.** For each number of players, clockwise from the button (`positionNames`; heads-up the button is the small blind):
+
+| Players | Clockwise from the button |
+| --- | --- |
+| 2 | SB (the button), BB |
+| 3 | BTN, SB, BB |
+| 4 | BTN, SB, BB, CO |
+| 5 | BTN, SB, BB, UTG, CO |
+| 6 | BTN, SB, BB, UTG, HJ, CO |
+| 7 | BTN, SB, BB, UTG, LJ, HJ, CO |
+| 8 | BTN, SB, BB, UTG, UTG+1, LJ, HJ, CO |
+| 9 | BTN, SB, BB, UTG, UTG+1, UTG+2, LJ, HJ, CO |
+
+**The rule for a hand built here** (`model.ts`). Its players are *seated in order*: the hero in seat 1, the next player clockwise in seat 2, and so on to seat *n* for *n* players; the seats after *n*, up to "Seats at the table", are empty. The button is on the seat that gives the hero the position chosen: when that position is *k* places clockwise from the button (0 for the button itself), the button is *k* players before the hero, which is seat ((*n* − *k*) mod *n*) + 1. Changing the hero's position therefore moves the button and nothing else: no player's seat, name, stack or cards.
+
+- **2 players, hero SB (button)**: *k* = 0, the button is seat 1. Seat 1 hero SB, seat 2 BB. **Hero BB**: *k* = 1, the button is seat 2. Seat 1 hero BB, seat 2 SB.
+- **6 players, hero CO**: *k* = 5, the button is seat ((6 − 5) mod 6) + 1 = 2. Seat 1 hero CO, 2 BTN, 3 SB, 4 BB, 5 UTG, 6 HJ. The blinds are posted from seats 3 and 4.
+- **9 players, hero UTG+1**: *k* = 4, the button is seat 6. Seat 1 hero UTG+1, 2 UTG+2, 3 LJ, 4 HJ, 5 CO, 6 BTN, 7 SB, 8 BB, 9 UTG.
+- **A 9-seat table with 5 players, hero BB**: *k* = 2, the button is seat ((5 − 2) mod 5) + 1 = 4. Seat 1 hero BB, 2 UTG, 3 CO, 4 BTN, 5 SB; seats 6 to 9 are empty. The exported text says `9-max Seat #4 is the button` and has `Seat 1:` to `Seat 5:`.
+
+Seat 1 for the hero is the least surprising in exported text (the hero's is the first `Seat` line) and makes the hero's position a matter of the button alone. Which numbers the players get matters to nothing else: the engine reads the order round the table and the button, never a gap; the exporters write the numbers as they are (`Seat N:` lines and "Seat #N is the button"), and both importers read them back, so a hand built here and exported as PokerStars or GGPoker text imports back with the same seats, button and hero (unit-tested for 2 to 9 players, every position, and tables with seats to spare).
+
+**A loaded hand keeps its own seats.** A hand that was imported or saved has seat numbers, gaps and a button already. Opening it shows it as above (by position, from the hero) and changes nothing in the record: opened and saved with nothing changed it is the identical record, with the same fingerprint. An edit changes only what was edited:
+
+| Edit | Seats and button |
+| --- | --- |
+| A name, a stack, cards, a note, "Stacks in", the blinds and everything behind "More settings" | Nothing. |
+| The hero's position (or "Button" with no hero) | The button moves to another player's seat. No seat number changes. |
+| Who the hero is, or "No hero" | Only the hero. The rows start from the new hero. (A hand seated in order is seated in order again: see below.) |
+| "Add player" | The new player takes an empty seat: going round from the hero's right, the seat after the first player who has an empty seat after them. Nobody else moves. In a hand seated in order that is seat *n* + 1, the last row. |
+| Removing a player | That seat is empty. Nobody else moves. (A hand seated in order closes the gap: see below.) |
+| More "Seats at the table" | A player is added for each seat added, each as "Add player" does. |
+| Fewer "Seats at the table" | While there are more players than seats, the last player in the rows leaves. Then, only if a player sits in a seat the table no longer has, **the players are seated in order again**. |
+
+**The edits that renumber seats** are these three and no others:
+
+1. Fewer "Seats at the table" than the highest seat a player is in: everyone is seated in order again, the hero in seat 1 (a 9-seat table with players in seats 2, 4, 5, 7 and 9 and the hero in 5, made 6 seats: 5 → 1, 7 → 2, 9 → 3, 2 → 4, 4 → 5).
+2. Removing a player from a hand seated in order: the players after them move down a seat, so the hand stays seated in order.
+3. Choosing another hero in a hand seated in order: the seats turn so that the new hero is in seat 1.
+
+A hand is seated in order when its players are in seats 1 to *n* and its hero, if it has one, is in seat 1. Every hand built here is, and stays so through every edit; a loaded hand that happens to be (one built here and saved, say) is treated the same.
+
+**Renumbering follows the players, not the numbers.** Everything in the hand that names a seat moves with its player: the actions, the forced posts (the editor's own are written again for the new seats; a loaded hand's own, kept "as they were posted", are the same posts by the same players under their new numbers), the showdown entries, the button and the hero. A note is on an action, by the action's place in the hand, and stays on it. Nothing is deleted. "Put them back as they were" (below, "A hand the editor wouldn't build") still puts the table back exactly: every player in the seat the loaded hand had them in, with its table size, button and posts.
+
+**The hero's position stays what it says.** It is the field, and the button is worked out from it. So when a player is added or removed, the hero keeps the position while the new number of players has it, and the button moves to keep it (six players with the hero UTG, one removed: the hero is still UTG). When the new number has no such position (HJ with five players), the button stays with the player who has it, and the select shows the position that gives the hero. A heads-up hero on the button is on the button of a three-player hand, and back. With no hero the field is the button's player, and it stays with that player. When the player with the button is the one removed, the button passes to the next player.
+
+**Actions already entered** stay with their players. They were entered by player, so moving the button (a new position for the hero) renumbers nothing and deletes nothing: the blinds are posted from the new seats, and the engine checks the actions again. Those that can no longer happen (the first to act is now somebody else) stay listed as problems with "Remove from here", as after any change to the setup ("Action with a problem"). A player who is removed takes nothing with them either: their actions stay listed, named ("Player 3 raises to $3", "This player is no longer at the table."), and a player added later is a new player, who doesn't inherit them.
+
+**No seat number is shown**, also for a loaded hand. The form reads none and offers no edit that takes one, so a number beside the position would be a thing to look at with nothing to do about it, and the owner asked for it to go. A loaded hand's numbers are not lost: they are in its record, and "Export text" on the saved hand's page writes them.
+
+**A hand whose blinds were posted another way** (a dead blind, a dead button) names its players as it was played, so the hero's position can be one the list hasn't got; it is then in the select as it is, marked "as posted". Choosing a position posts the blinds the usual way, with the notice and the way back.
 
 ## Type, spacing, colour
 
@@ -125,7 +192,7 @@ Every control keeps the replayer's states: focus is the 2px accent outline, disa
 - **Setup form**, in sections with label-level titles, in the order of "Setup: what is asked first":
   - *Game*: Cash or Tournament.
   - *Tournament* (tournaments only): the name ("Optional"), then "More settings" with the buy-in, the level, the players left and the payouts (a list separated by commas).
-  - *Players*: seats at the table (2–9) over the whole width, then the button and the hero as two selects; "Stacks in" chips or BB, with a hint that switching changes no stack; then one row per seat of the table: the seat number with its position (label level, `1 BTN`), the name, the stack, the two cards (a button showing two card faces or two empty slots, which opens the card picker), and a remove button (an ×, "Empty seat 3"). When the stack field's big blinds are not exactly the stack, a muted line under the row says the stack ("Exactly 12,345 chips."), and the field is described by it. The hero's row has a `HERO` tag. An empty seat is one muted line with "Add player". On a phone a row wraps to two lines: name and remove, then stack and cards. The rows are labelled by column heads from 640px; below that by each field's placeholder, and always by its name for a screen reader ("Stack of Player 3").
+  - *Players*: seats at the table (2–9) over the whole width; then the hero's position and the hero as two selects ("Button" in place of the first with no hero), and under them the muted line that says where the button is; "Stacks in" chips or BB, with a hint that switching changes no stack; then one row per player, the hero's first and the others clockwise from the hero ("Players: the hero's position, not seat numbers"): the position (label level, `CO`), the name, the stack, the two cards (a button showing two card faces or two empty slots, which opens the card picker), and a remove button (an ×, "Remove Player 3"), which is disabled while only two players are left. When the stack field's big blinds are not exactly the stack, a muted line under the row says the stack ("Exactly 12,345 chips."), and the field is described by it. The hero's row has a `HERO` tag under the position. After the rows, while the table has more seats than players, one muted line says how many seats are empty and has "Add player" (ghost). On a phone a row wraps to two lines: name and remove, then stack and cards. The rows are labelled by column heads from 640px (Position, Name, Stack, Cards); below that by each field's placeholder, and always by its name for a screen reader ("Name of the hero", "Name of the BTN", "Stack of Player 3", "Cards of Player 3: not set").
   - *Blinds*: for a cash game the currency over the whole width; the small blind and the big blind side by side, each filled in from the other while nobody typed it (above); for a currency, a hint that says how amounts are written (cents after a point, a comma only for thousands); then "More settings" with the ante (No ante, Big blind ante, Everyone antes) and its amount, the straddle (empty for none, posted by the seat after the big blind), and for a cash game the rake, which has to fit in the pot, also in the pot so far of a hand that isn't finished. A loaded hand whose blinds and antes are not the usual ones ends the section with the notice about them: muted body text with a bold first clause, and under it one outline button ("Put them back as they were", or "Post them the usual way" beside a problem). A big blind ante is posted before the blinds, as PokerStars and GGPoker write it; a short big blind pays the ante first.
   - "Continue to the actions" (outline) ends the form.
 - **More settings**: a disclosure. Its row is a button over the whole width, at least 44px tall, with no edge of its own (ghost: the raised fill on hover, the 2px accent outline on focus): a chevron that points right when closed and down when open, the words "More settings" at control level, and under them, while it is closed, the line that says what it holds at body level (muted for the names of the settings, the text colour for "Set: …"), which wraps and is never cut. The button has `aria-expanded` and `aria-controls`, its name says which one it is ("More settings for the blinds", "More settings for the tournament"; "More settings" is what shows), and the line is its description. Open, its fields follow under it in the form's two columns, 12px below. Enter and Space open and close it; the focus stays on the button. Held open by a problem, the button is `aria-disabled`: the chevron and the words are at 50% opacity, the line says "Stays open while a setting here has a problem." at full strength, and a press does nothing. Nothing moves when it opens.
