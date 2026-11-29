@@ -63,7 +63,7 @@ Three rules, which the model (`model.ts`) keeps and the form shows:
 
 ### Currencies
 
-A cash game is in one of these, in the select's order (issue #106), or in chips. Every currency is held in cents (two decimals), so switching between two of them, or to chips and back, changes no amount and no typed text: only the mark written beside it. The list and the marks are the engine's (`CASH_CURRENCIES` and `currencyMark` beside `formatAmount` in `packages/engine/src/stats.ts`), so the table, the stats, the log, the video and this select write each currency the same way.
+A cash game is in one of these, in the select's order (issue #106), or in chips. Every currency is held in cents (two decimals), so switching between two of them changes no amount and no typed text: only the mark written beside it. A switch to chips and back changes no amount either, but the text comes back written out in full, with two decimals and no thousands mark (`14.5` as `14.50`, `1,000.5` as `1000.50`), as it did before this list grew. The list and the marks are the engine's (`CASH_CURRENCIES` and `currencyMark` beside `formatAmount` in `packages/engine/src/stats.ts`), so the table, the stats, the log, the video and this select write each currency the same way.
 
 | Option | Code | An amount is written |
 |---|---|---|

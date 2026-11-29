@@ -266,14 +266,16 @@ describe("each currency a cash game offers (#106)", () => {
 		},
 	);
 	it.each(cases.filter(([, , written]) => !written))(
-		"refuses %s as %s text with the exporter's message, and says nothing of GTO Wizard",
+		"refuses %s as %s text with the exporter's message, and has no caveat for it",
 		(currency, format) => {
 			const record = inCurrency(currency);
 			expect(() => EXPORT[format](record)).toThrow(
 				`${SITES[format]} export does not support the currency ${currency}`,
 			);
-			// The page shows the message in place of the text: no caveat, and
-			// no GTO Wizard sentence (it is shown only with text).
+			// The page shows the message in place of the text, with no caveat.
+			// It shows no GTO Wizard sentence either, because it shows those
+			// only with text; `gtowTested` itself still answers for such a hand
+			// and isn't asked here.
 			expect(exportCaveats(record, format)).toEqual([]);
 		},
 	);
