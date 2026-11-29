@@ -93,7 +93,8 @@ function asSummary(value: unknown): Summary | undefined {
 	>;
 	if (
 		typeof title !== "string" ||
-		title.trim() === "" ||
+		// The title as it is kept, so one cut to its length is never blank.
+		title.slice(0, MAX_TITLE).trim() === "" ||
 		typeof detail !== "string" ||
 		!isTime(savedAt) ||
 		!isTime(checkedAt)

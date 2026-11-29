@@ -126,6 +126,11 @@ function Section({ url, hands }: { url: string; hands: SavedHand[] }) {
 	// What was last done to a row, in words, for a screen reader (the status
 	// line under the list).
 	const [said, setSaid] = useState("");
+	// The rows as they are now, for a delete that comes back after the list
+	// changed under it (another tab forgot a hand meanwhile): its count is
+	// of the rows left then, not of the rows when it was asked.
+	const latest = useRef(hands);
+	latest.current = hands;
 	// The hand the delete dialog is about, where its row stood, and its name.
 	const [deleting, setDeleting] = useState<{
 		hand: SavedHand;
@@ -205,7 +210,7 @@ function Section({ url, hands }: { url: string; hands: SavedHand[] }) {
 					// reads; this says that the row before it went, and how many
 					// are left, so two deletes in a row never say the same thing.
 					onGone={(deleted) => {
-						const left = hands.filter(
+						const left = latest.current.filter(
 							(h) => h.publicId !== deleting.hand.publicId,
 						).length;
 						setSaid(

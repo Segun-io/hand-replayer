@@ -342,6 +342,19 @@ describe("storage that can't be used", () => {
 		expect(() => new Date(8.64e15 + 2).toISOString()).toThrow(RangeError);
 		expect(() => dates.format(1e300)).toThrow(RangeError);
 	});
+
+	it("never keeps a title that is blank once cut to its length", () => {
+		const tokens = JSON.stringify({ [A]: tokenOf(A) });
+		const at = (title: string) =>
+			savedHandsIn(
+				tokens,
+				JSON.stringify({
+					[A]: { title, detail: "", savedAt: 0, checkedAt: 0 },
+				}),
+			)[0].summary;
+		expect(at(`${" ".repeat(80)}t`)).toBeUndefined();
+		expect(at(`${" ".repeat(79)}t`)?.title.trim()).toBe("t");
+	});
 });
 
 describe("keys named like what every object has", () => {
