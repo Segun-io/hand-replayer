@@ -998,7 +998,7 @@ async function openUntouched(page: Page, path: string) {
 
 /** The notice that a save whose answer was lost went through. */
 const savedEarlier = (page: Page) =>
-	page.getByRole("status").filter({ hasText: "Your earlier save" });
+	page.locator('[aria-live="polite"][data-saved-earlier]');
 
 /** The rows of the hand so far: one fewer once an action is taken back. */
 const actionRows = (page: Page) => log(page).locator("ol > li");

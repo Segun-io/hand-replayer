@@ -773,12 +773,12 @@ function ElsewhereNotice(props: {
 /**
  * Says that a save whose answer was lost did go through, once the page sees
  * the hand stored with its record, while the page stays because it is in use.
- * The status region is always there, so a screen reader hears what appears
- * in it.
+ * The live region is always there, so a screen reader hears what appears
+ * in it, politely, as a status.
  */
 function SavedEarlierNotice({ shown }: { shown: boolean }) {
 	return (
-		<div role="status">
+		<div aria-live="polite" data-saved-earlier>
 			{shown && (
 				<div className="mx-4 mt-3 border-l-4 border-primary bg-card px-3 py-2 text-[15px] leading-[1.4] sm:mx-6 lg:mx-4">
 					<p>
