@@ -3,6 +3,8 @@ import {
 	finalTable,
 	headsUpCash,
 	nineHanded,
+	runTwice,
+	runTwicePreflop,
 	sidePotShowdown,
 	winnerNotRecorded,
 } from "@hand-replayer/table/fixtures";
@@ -99,6 +101,14 @@ const nine = buildTimeline(nineHanded);
 const headsUp = buildTimeline(headsUpCash);
 const final = buildTimeline(finalTable);
 const noWinner = buildTimeline(winnerNotRecorded);
+const twice = buildTimeline(runTwice);
+const twicePreflop = buildTimeline(runTwicePreflop);
+/** The step of a hand run twice that pays the first run. */
+const firstAward = (timeline: Timeline) => {
+	const frame = timeline.frames.find((f) => f.kind === "award" && f.run === 1);
+	if (!frame) throw new Error("No award for the first run");
+	return frame;
+};
 const flopStreet = sidePot.frames[stepOfKind(sidePot, "street", "flop")];
 
 /** The five moments of the six-handed fixture the issue asks for. */
@@ -223,6 +233,83 @@ const shots: [name: string, shot: Shot][] = [
 			note: CLUSTER_NOTE,
 		},
 	],
+	// A hand run twice from the turn, at its last step: the flop both runs
+	// share once, a row for each run, and a different winner on each.
+	...(["wide", "tall"] as const).flatMap((shape) =>
+		(["dark", "light"] as const).map((theme): [string, Shot] => [
+			`run-twice-both-boards-${shape}-${theme}`,
+			{
+				fixture: "run-twice",
+				step: twice.frames.length - 1,
+				shape,
+				theme,
+			},
+		]),
+	),
+	// The same hand before the players are all in: one row, in a centre block
+	// that already has room for two, with the bets, the pot and a note.
+	[
+		"run-twice-flop-call-wide-dark",
+		{
+			fixture: "run-twice",
+			step: stepOfAction(twice, 12),
+			shape: "wide",
+			theme: "dark",
+		},
+	],
+	// The first run paid and the second not yet dealt: its row is empty and
+	// its half of the pot is still in the middle.
+	[
+		"run-twice-first-run-paid-tall-light",
+		{
+			fixture: "run-twice",
+			step: firstAward(twice).step,
+			shape: "tall",
+			theme: "light",
+		},
+	],
+	// Part-way through the step that turns the hands over: the empty slots
+	// are parting into two rows and the run marks are fading in.
+	[
+		"run-twice-rows-parting-wide-light",
+		{
+			fixture: "run-twice",
+			t: (() => {
+				const parting = twice.frames.find((f) =>
+					f.tweens.some((tw) => tw.type === "fork"),
+				);
+				if (!parting) throw new Error("No step parts the rows");
+				return Math.round((parting.start + parting.settled) / 2);
+			})(),
+			shape: "wide",
+			theme: "light",
+		},
+	],
+	// Nine seats and a whole board run twice: two full rows, the pots left
+	// after the first run, then a player who won on both runs.
+	[
+		"run-twice-preflop-first-run-paid-square-dark",
+		{
+			fixture: "run-twice-preflop",
+			step: firstAward(twicePreflop).step,
+			shape: "square",
+			theme: "dark",
+		},
+	],
+	...(
+		[
+			["tall", "dark"],
+			["wide", "light"],
+		] as const
+	).map(([shape, theme]): [string, Shot] => [
+		`run-twice-preflop-both-boards-${shape}-${theme}`,
+		{
+			fixture: "run-twice-preflop",
+			step: twicePreflop.frames.length - 1,
+			shape,
+			theme,
+		},
+	]),
 	// Part-way through a tween: the flop bets are flying to the pot.
 	[
 		"side-pot-flop-sweep-wide-dark",

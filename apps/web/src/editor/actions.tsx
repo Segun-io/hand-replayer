@@ -265,7 +265,10 @@ function Row(props: ActionsProps & { row: LogRow; index: number | null }) {
 	const current = row.step === props.step;
 	const heading = row.kind === "deal" || row.kind === "street";
 	const open = index !== null && props.selected === index;
-	const street = row.kind === "street" ? (row.street as DealtStreet) : null;
+	// A street of the second run isn't the editor's to change: the second
+	// board is kept as it was, or dropped (see the notice in the composer).
+	const street =
+		row.kind === "street" && row.run !== 2 ? (row.street as DealtStreet) : null;
 	return (
 		<li
 			className={

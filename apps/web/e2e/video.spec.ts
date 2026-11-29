@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { type HandRecord, parsePokerStars } from "@hand-replayer/engine";
+import {
+	type HandRecord,
+	parseGGPoker,
+	parsePokerStars,
+} from "@hand-replayer/engine";
 import { buildTimeline } from "@hand-replayer/table";
 import { expect, type Page, test } from "@playwright/test";
 import {
@@ -27,6 +31,11 @@ const read = (path: string) =>
 /** A nine-handed tournament hand: all in before the flop, two hands shown. */
 const mttText = read("docs/research/samples/pokerstars_mtt.txt");
 const mtt: HandRecord = parsePokerStars(mttText).hands[0];
+/** A GGPoker hand run twice from the turn, with a different winner on each board. */
+const runTwiceText = read(
+	"packages/engine/src/ggpoker/fixtures/run_it_twice.txt",
+);
+const runTwice: HandRecord = parseGGPoker(runTwiceText).hands[0];
 const NOTE = "Shove or fold at ten big blinds.";
 /**
  * The note's step stands still for its reading time, 1 s and 50 ms for each
@@ -236,6 +245,34 @@ for (const [ratio, size] of [["Landscape 16:9", [1920, 1080]]] as const) {
 		);
 	});
 }
+
+test("a hand run twice exports both runs: the video is as long as the timeline with the second run", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await pasteHand(page, runTwiceText);
+	const dialog = await setUp(page, "Landscape 16:9", 4);
+	// The dialog says the video has both boards, and nothing about a missing one.
+	await expect(dialog).toContainText("Run twice. The video shows both boards.");
+	await expect(dialog).not.toContainText("first board only");
+	// The length is the timeline's, and the timeline has the second run's
+	// steps: three more than the same hand with one board, 6.1 s at 1×.
+	const timeline = buildTimeline(runTwice, { showCards: "known" });
+	const { secondBoard: _, ...oneBoard } = runTwice;
+	const once = buildTimeline(oneBoard, { showCards: "known" });
+	expect(timeline.frames.filter((f) => f.run === 2)).toHaveLength(3);
+	expect(timeline.frames.length - once.frames.length).toBe(3);
+	expect(timeline.duration - once.duration).toBe(6100);
+	const seconds = lengthAt(runTwice, 4);
+	await expect(dialog.locator("[data-video-plan]")).toContainText(
+		`1920 × 1080 · 30 fps · 0:${String(Math.round(seconds)).padStart(2, "0")}`,
+	);
+	const video = await exportVideo(page);
+	expect(video.codec).toBe("avc");
+	expect([video.width, video.height]).toEqual([1920, 1080]);
+	expect(video.frames).toBe(Math.ceil(seconds * 30));
+	expect(video.frames).toBeGreaterThan(Math.ceil(lengthAt(oneBoard, 4) * 30));
+});
 
 test("a pasted hand exports as Square 1:1, and each frame shows the moment it stands for", async ({
 	page,

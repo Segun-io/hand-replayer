@@ -28,6 +28,7 @@ import {
 	READING,
 	readingTime,
 	type Scene,
+	type SceneBoardCard,
 	type SceneSeat,
 	type Tag,
 } from "./timeline";
@@ -140,6 +141,7 @@ export function layoutFor(scene: Scene, options: RenderOptions): TableLayout {
 		statRows: Math.ceil(stats / statsPerRow(options.width, options.height)),
 		note: scene.hasNotes || typeof options.overlay?.note === "string",
 		...roomFor(scene, options.units ?? "chips"),
+		...(scene.runs && { runs: { shared: scene.runs.shared } }),
 	});
 }
 
@@ -233,12 +235,11 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 		layout.seats[(index - first + scene.seats.length) % scene.seats.length];
 	const slotBySeat = new Map(scene.seats.map((s, i) => [s.seat, slotOf(i)]));
 
-	// The board.
-	for (const [i, slot] of layout.board.entries()) {
-		const card = scene.board[i];
+	// The board: a slot's outline until its card has landed, then the card.
+	const boardSlot = (slot: Rect, card: SceneBoardCard | undefined) => {
 		if (!card || card.alpha < 1)
 			strokeRect(ctx, slot, slot.w * 0.11, theme.feltLine, 0.18 * u);
-		if (!card) continue;
+		if (!card) return;
 		ctx.globalAlpha = card.alpha;
 		drawCard(
 			ctx,
@@ -249,7 +250,48 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 			u,
 		);
 		ctx.globalAlpha = 1;
-	}
+	};
+	/** The tag level, which the run marks are set in too. */
+	const tagStyle = (color: string): TextStyle => ({
+		size: 2 * u,
+		weight: 700,
+		color,
+		tracking: 0.04,
+		align: "center",
+	});
+	if (scene.runs && layout.runs) {
+		// A hand run twice. The cards both runs share are drawn once, where
+		// they were dealt; the slots after them are one row until the hands
+		// are turned over, and then a row for each run with its mark.
+		const { shared, fork } = scene.runs;
+		const { row, marks } = layout.runs;
+		const parted = (slot: Rect): Rect => ({
+			...slot,
+			y: row + (slot.y - row) * fork,
+		});
+		for (const [i, slot] of layout.board.entries())
+			boardSlot(parted(slot), scene.board[i]);
+		if (fork > 0) {
+			for (const [i, slot] of layout.runs.board.entries())
+				if (i >= shared) boardSlot(parted(slot), scene.runs.board[i - shared]);
+			ctx.globalAlpha = fork;
+			// The marks fade in where they stand, clear of the shared cards
+			// and of the slots while those part.
+			for (const [k, box] of marks.entries()) {
+				fillRect(ctx, box, radius, theme.tag);
+				drawText(
+					ctx,
+					String(k + 1),
+					box.x + box.w / 2,
+					box.y + box.h / 2,
+					tagStyle(theme.text),
+				);
+			}
+			ctx.globalAlpha = 1;
+		}
+	} else
+		for (const [i, slot] of layout.board.entries())
+			boardSlot(slot, scene.board[i]);
 
 	// The pot tag: the total, and main and side pots under it when there are several.
 	const chipR = SIZE.chipR * u;
@@ -392,24 +434,33 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 
 		if (seat.tag) {
 			const { fill, color, text, outline } = tagBox(seat.tag);
-			const style: TextStyle = {
-				size: 2 * u,
-				weight: 700,
-				color,
-				tracking: 0.04,
-				align: "center",
-			};
+			const style = tagStyle(color);
 			const w = textWidth(ctx, text, style) + 2 * u;
+			// A win in a hand run twice starts with the mark of its run, or of
+			// both. The mark and the tag are centred under the plate together.
+			const runs = seat.tag.runs?.join("+");
+			const mark = tagStyle(theme.text);
+			const markW = runs
+				? Math.max(SIZE.mark * u, textWidth(ctx, runs, mark) + 1.2 * u)
+				: 0;
+			const centre = slot.tag.x + markW / 2;
 			const box = {
-				x: slot.tag.x - w / 2,
+				x: centre - w / 2,
 				y: slot.tag.y - (SIZE.tagH * u) / 2,
 				w,
 				h: SIZE.tagH * u,
 			};
+			if (runs) {
+				// It reaches under the tag's rounded corners, so the two are one.
+				const under = { ...box, x: box.x - markW, w: markW + radius };
+				fillRect(ctx, under, radius, theme.tag);
+				strokeRect(ctx, under, radius, theme.plate, hairline);
+				drawText(ctx, runs, box.x - markW / 2, slot.tag.y, mark);
+			}
 			fillRect(ctx, box, radius, fill);
 			if (outline) strokeRect(ctx, box, radius, outline, 0.3 * u);
 			else strokeRect(ctx, box, radius, theme.plate, hairline);
-			drawText(ctx, text, slot.tag.x, slot.tag.y, style);
+			drawText(ctx, text, centre, slot.tag.y, style);
 		}
 
 		if (seat.seat === scene.buttonSeat) {

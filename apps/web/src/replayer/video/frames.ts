@@ -13,7 +13,12 @@ import {
 	type Units,
 	withoutNotes,
 } from "@hand-replayer/table";
-import { KNOWN_HANDS_ONLY, leavesOutHands } from "../equity";
+import {
+	equityRun,
+	equityRunText,
+	KNOWN_HANDS_ONLY,
+	leavesOutHands,
+} from "../equity";
 import type { Names } from "../hand-text";
 
 /** The shapes a video is made in, each 1080 pixels on its short side. */
@@ -58,17 +63,8 @@ export interface VideoPlan {
 	captions: readonly Caption[];
 }
 
-export interface Caption {
-	text: string;
-	/** Whether the line is shown at each step. */
-	at: readonly boolean[];
-}
-
-/**
- * The table draws one board (issue #39). A video of a hand run twice says
- * so in every frame, because it shows a winner for each board over one.
- */
-export const RUN_TWICE_CAPTION = "RUN TWICE · ONLY THE FIRST BOARD IS SHOWN";
+/** One row of the band: the line it shows at each step, or null for none. */
+export type Caption = readonly (string | null)[];
 
 /**
  * The page's line under the players, at the steps where it shows it: the
@@ -79,6 +75,13 @@ export const KNOWN_HANDS_CAPTION = KNOWN_HANDS_ONLY.replace(
 	/\.$/,
 	"",
 ).toUpperCase();
+
+/**
+ * The page's line under the players in a hand run twice, at the steps where
+ * it shows it: which run the percentages on the plates are for.
+ */
+export const equityRunCaption = (run: 1 | 2) =>
+	equityRunText(run).replace(/\.$/, "").toUpperCase();
 
 /**
  * The timeline a video plays. With Notes off no note is drawn, so no step is
@@ -104,13 +107,19 @@ export function videoPlan(
 	const duration = playLength(timeline, options.speed);
 	const steps = timeline.frames.map((f) => f.step);
 	const captions: Caption[] = [];
-	if (timeline.record.secondBoard)
-		captions.push({ text: RUN_TWICE_CAPTION, at: steps.map(() => true) });
-	const knownOnly = steps.map(
-		(step) => options.stats && !!equity[step] && leavesOutHands(timeline, step),
-	);
-	if (knownOnly.some(Boolean))
-		captions.push({ text: KNOWN_HANDS_CAPTION, at: knownOnly });
+	const row = (line: (step: number) => string | null) => {
+		const caption = steps.map((step) =>
+			options.stats && equity[step] ? line(step) : null,
+		);
+		if (caption.some(Boolean)) captions.push(caption);
+	};
+	// A hand run twice: which run the percentages are for. One row holds
+	// both runs' lines, since a step belongs to one run at most.
+	row((step) => {
+		const run = equityRun(timeline, step);
+		return run && equityRunCaption(run);
+	});
+	row((step) => (leavesOutHands(timeline, step) ? KNOWN_HANDS_CAPTION : null));
 	return {
 		timeline,
 		options,
@@ -219,14 +228,16 @@ export function drawAt(ctx: Ctx2D, plan: VideoPlan, t: number) {
 	ctx.textAlign = "center";
 	ctx.textBaseline = "middle";
 	ctx.fillStyle = theme.text;
-	for (const [k, caption] of plan.captions.entries())
-		if (caption.at[step])
+	for (const [k, caption] of plan.captions.entries()) {
+		const text = caption[step];
+		if (text)
 			ctx.fillText(
-				caption.text,
+				text,
 				width / 2,
 				height - band + (k + 0.5) * row,
 				width * 0.94,
 			);
+	}
 	ctx.letterSpacing = "0px";
 }
 
