@@ -385,10 +385,18 @@ describe("the plate's stack line", () => {
 		expect(labels).toContain("UTG+2");
 		for (const label of labels) {
 			const position = TYPE.label * textWidthEm(label, 600, 0.06);
-			const before = (20 - 2 * 1.5 - 1 - position) / 2.5;
-			const now =
-				(SIZE.plateW - 2 * SIZE.platePad - SIZE.nameGap - position) / TYPE.name;
-			expect(now, label).toBeGreaterThanOrEqual(before);
+			// On any plate, and on the plate of the player to act, whose text
+			// starts after the bar (0.9u before).
+			for (const [barBefore, barNow] of [
+				[0, 0],
+				[0.9, SIZE.bar],
+			]) {
+				const before = (20 - 2 * 1.5 - barBefore - 1 - position) / 2.5;
+				const now =
+					(SIZE.plateW - 2 * SIZE.platePad - barNow - SIZE.nameGap - position) /
+					TYPE.name;
+				expect(now, label).toBeGreaterThanOrEqual(before);
+			}
 		}
 	});
 

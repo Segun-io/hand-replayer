@@ -157,7 +157,7 @@ The sizes are `TYPE` in `layout.ts`. "Sizes" above says what each was and why no
 
 ## Spacing
 
-One scale, in `u`: **0.5** (gap between hole cards, drop of the tag below the plate), **1** (inside padding of tags, gap between the rooms of a seat and of its bet marker), **0.7** (between a name and its position), **1.1** (plate padding left and right), **1.5** (note padding top and bottom, margin from a seat's room to the canvas edge), **2.5** (note padding left and right).
+One scale, in `u`: **0.5** (gap between hole cards, drop of the tag below the plate), **0.7** (between a name and its position), **1** (inside padding of tags, gap between the rooms of a seat and of its bet marker), **1.1** (plate padding left and right), **1.5** (note padding top and bottom, margin from a seat's room to the canvas edge), **2.5** (note padding left and right).
 
 Between parts there is more than the scale's steps, because each is drawn in the middle of a larger room: a plate is 0.75u inside its seat's room on each side, and a seat's footprint 0.65u inside it above and below, so two neighbouring plates are at least 1.9u apart where they were 0.4u, and a plate is 2.25u from the canvas edge.
 
