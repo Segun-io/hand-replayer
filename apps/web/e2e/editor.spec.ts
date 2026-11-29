@@ -2215,12 +2215,10 @@ test("a page in use stays where it is when it hears that its lost save went thro
 		asked.push(dialog.type());
 		void dialog.dismiss();
 	});
-	const navigation = page.waitForNavigation({
-		waitUntil: "domcontentloaded",
-		timeout: 10_000,
-	});
-	await page.reload({ waitUntil: "commit", timeout: 10_000 });
-	await navigation;
+	// The original timeout was waiting for the reload's `load` event (all
+	// subresources), not a beforeunload prompt. This editor needs only the new
+	// document's DOM before we check it is ready.
+	await page.reload({ waitUntil: "domcontentloaded", timeout: 10_000 });
 	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
 	expect(asked).toEqual([]);
 	expect(await storedAt(page, publicId)).toBeGreaterThan(at);

@@ -109,10 +109,11 @@ export default defineConfig({
 	plugins: [
 		cloudflare({
 			viteEnvironment: { name: "ssr" },
-			// scripts/e2e.mjs sets E2E_WEB_URL for the server it starts. Those
-			// servers need no debugger, and the plugin would pick the first free
-			// port from 9229, the same one for every run that starts together.
-			...(process.env.E2E_WEB_URL ? { inspectorPort: false as const } : {}),
+			// The e2e and built-smoke servers need no debugger. The plugin
+			// otherwise picks the first free port from 9229, shared by runs.
+			...(process.env.E2E_WEB_URL || process.env.SMOKE_BUILT
+				? { inspectorPort: false as const }
+				: {}),
 		}),
 		tailwindcss(),
 		tanstackStart(),

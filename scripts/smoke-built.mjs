@@ -9,6 +9,21 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const WEB = join(ROOT, "apps/web");
 const POSIX = process.platform !== "win32";
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+let shuttingDown = false;
+let tests;
+let preview;
+
+async function shutdown(signal) {
+	if (shuttingDown) return;
+	shuttingDown = true;
+	await stop(tests);
+	await stop(preview);
+	process.exit(signal ? 128 + ({ SIGINT: 2, SIGTERM: 15, SIGHUP: 1 }[signal]) : (process.exitCode ?? 0));
+}
+
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+	process.on(signal, () => { void shutdown(signal); });
+}
 
 async function freePort() {
 	return new Promise((resolve, reject) => {
@@ -35,29 +50,36 @@ async function ready(url, server) {
 }
 
 async function stop(child) {
-	if (!child || child.exitCode !== null) return;
+	if (!child) return;
 	try {
 		if (POSIX) process.kill(-child.pid, "SIGTERM");
 		else child.kill("SIGTERM");
 	} catch {}
-	await Promise.race([
-		new Promise((done) => child.once("exit", done)),
-	sleep(5_000).then(() => {
-		try {
-			if (POSIX) process.kill(-child.pid, "SIGKILL");
-			else child.kill("SIGKILL");
-		} catch {}
-	}),
-	]);
+	if (child.exitCode !== null) return;
+	await new Promise((done) => {
+		const timer = setTimeout(() => {
+			try {
+				if (POSIX) process.kill(-child.pid, "SIGKILL");
+				else child.kill("SIGKILL");
+			} catch {}
+			done();
+		}, 5_000);
+		child.once("exit", () => {
+			clearTimeout(timer);
+			done();
+		});
+	});
 }
 
 const port = await freePort();
 const url = `http://127.0.0.1:${port}`;
-const preview = spawn(
-	process.execPath,
-	[join(WEB, "node_modules/vite/bin/vite.js"), "preview", "--host", "127.0.0.1", "--port", String(port), "--strictPort"],
-	{ cwd: WEB, stdio: "inherit", detached: POSIX },
-);
+preview = process.env.SMOKE_BUILT_TEST_MODE === "hold"
+	? spawn(process.execPath, ["-e", `require("node:fs").appendFileSync(process.env.SMOKE_BUILT_TEST_PIDS, process.pid + "\\n"); setInterval(() => {}, 1000)`], { stdio: "ignore", detached: POSIX })
+	: spawn(
+			process.execPath,
+			[join(WEB, "node_modules/vite/bin/vite.js"), "preview", "--host", "127.0.0.1", "--port", String(port), "--strictPort"],
+			{ cwd: WEB, stdio: "inherit", detached: POSIX, env: { ...process.env, SMOKE_BUILT: "1" } },
+		);
 const smoke = () =>
 	spawn(
 		process.execPath,
@@ -65,16 +87,19 @@ const smoke = () =>
 		{ cwd: WEB, stdio: "inherit", env: { ...process.env, SMOKE_URL: url }, detached: POSIX },
 	);
 
-let tests;
 try {
-	await ready(url, preview);
-	tests = smoke();
+	if (process.env.SMOKE_BUILT_TEST_MODE !== "hold") await ready(url, preview);
+	tests = process.env.SMOKE_BUILT_TEST_MODE === "hold"
+		? spawn(process.execPath, ["-e", `require("node:fs").appendFileSync(process.env.SMOKE_BUILT_TEST_PIDS, process.pid + "\\n"); setInterval(() => {}, 1000)`], { stdio: "ignore", detached: POSIX })
+		: smoke();
 	const code = await new Promise((resolve) => tests.once("exit", (status) => resolve(status ?? 1)));
 	process.exitCode = code;
 } catch (error) {
 	console.error(error.message);
 	process.exitCode = 1;
 } finally {
-	await stop(tests);
-	await stop(preview);
+	if (!shuttingDown) {
+		await stop(tests);
+		await stop(preview);
+	}
 }

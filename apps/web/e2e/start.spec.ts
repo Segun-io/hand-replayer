@@ -550,7 +550,7 @@ test.describe("at 360px", () => {
 
 // The top bar's focus outline (docs/design/replayer.md, "Top bar"): whole at
 // every width, and drawn the same way for every control in the bar.
-test("every control in the top bar shows its whole focus outline, the same way on every page, at 360px, 768px and 1440px", async ({
+test("every control in the top bar shows its whole focus outline on every page at 360px, 768px, 1024px and 1440px in dark and light themes", async ({
 	page,
 	context,
 }) => {

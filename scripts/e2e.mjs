@@ -16,8 +16,9 @@
 //   dashboard is up (START_LOCK_PORT). The web server and the tests don't
 //   wait for it.
 // - Each server, and the tests, run in a process group of their own, led by
-//   this script run as `--lead`. Only that leader signals the group, and only
-//   while it is alive, so the group is still this run's. A leader stops its
+//   this script run as `--lead`. The runner and cleanup guardian signal these
+//   groups; the guardian checks for a member that still names this run folder
+//   before signaling, to avoid acting on a reused group id. A leader stops its
 //   group when its command ends or when the pipe from this script closes,
 //   which happens however this script ends, even by SIGKILL.
 //
@@ -134,18 +135,18 @@ function requirePs() {
 
 /**
  * Copies what `convex dev` reads from packages/backend into the run's folder:
- * the functions and package.json. node_modules is a link to the checkout's,
- * so the functions are bundled with the checkout's own dependencies.
+ * the functions, package.json, and convex.json when present. node_modules is
+ * a link to the checkout's, so functions use its own dependencies.
  */
-function copyBackend(folder) {
+export function copyBackend(folder, source = BACKEND) {
 	const copy = join(folder, "backend");
 	mkdirSync(copy);
-	cpSync(join(BACKEND, "convex"), join(copy, "convex"), { recursive: true });
-	cpSync(join(BACKEND, "package.json"), join(copy, "package.json"));
-	const convexJson = join(BACKEND, "convex.json");
+	cpSync(join(source, "convex"), join(copy, "convex"), { recursive: true });
+	cpSync(join(source, "package.json"), join(copy, "package.json"));
+	const convexJson = join(source, "convex.json");
 	if (existsSync(convexJson)) cpSync(convexJson, join(copy, "convex.json"));
 	symlinkSync(
-		join(BACKEND, "node_modules"),
+		join(source, "node_modules"),
 		join(copy, "node_modules"),
 		POSIX ? "dir" : "junction",
 	);
@@ -258,7 +259,7 @@ async function tidyAfter(group, folder) {
 function startGroup(name, command, args, { cwd, env, backend = false, inherit = false }) {
 	const child = spawn(
 		process.execPath,
-		[SELF, "--lead", backend ? "backend" : "-", command, ...args],
+		[SELF, "--lead", backend ? "backend" : "-", env?.E2E_RUN_FOLDER ?? "", command, ...args],
 		{
 			cwd,
 			env,
@@ -304,12 +305,16 @@ function printOutput(server) {
 }
 
 /** Waits until `ready()` is true, or the server exits, or time runs out. */
-async function waitFor(server, ready, timeoutMessage) {
+export function serverExitMessage(server, phase = "") {
+	return `${server.name} exited (${server.exited})${phase ? ` ${phase}` : ""}.`;
+}
+
+export async function waitFor(server, ready, timeoutMessage) {
 	const deadline = Date.now() + TIMEOUT;
 	for (;;) {
-		if (server.exited) throw new Error(`${server.name} exited (${server.exited}).`);
+		if (server.exited) throw new Error(serverExitMessage(server));
 		if (await ready()) {
-			if (server.exited) throw new Error(`${server.name} exited (${server.exited}).`);
+			if (server.exited) throw new Error(serverExitMessage(server));
 			return;
 		}
 		if (Date.now() > deadline) throw new Error(timeoutMessage);
@@ -317,7 +322,7 @@ async function waitFor(server, ready, timeoutMessage) {
 	}
 }
 
-async function main(args) {
+export async function main(args) {
 	try {
 		requirePs();
 	} catch (error) {
@@ -498,10 +503,15 @@ async function main(args) {
 		tests.done.then((code) => ({ code })),
 		Promise.race(servers.map((server) => server.done.then(() => ({ server })))),
 	]);
-	const code = "code" in first ? first.code : 1;
-	if (code !== 0) for (const server of servers) printOutput(server);
+	let code = "code" in first ? first.code : 1;
 	const died = ("server" in first ? first.server : undefined) ?? servers.find((server) => server.exited);
-	await stop(died && code === 0 ? fail(`${died.name} exited during the tests.`) : code);
+	if (died) {
+		const message = serverExitMessage(died, "during the tests");
+		if (code === 0) code = fail(message);
+		else console.error(`\n${message}`);
+	}
+	if (code !== 0) for (const server of servers) printOutput(server);
+	await stop(code);
 }
 
 async function stopProcessGroup(group) {
@@ -604,12 +614,12 @@ async function servesFunctions(url) {
 }
 
 if (process.argv[2] === "--lead") {
-	lead(process.argv[3] === "backend", process.argv[4], process.argv.slice(5));
+	lead(process.argv[3] === "backend", process.argv[5], process.argv.slice(6));
 } else if (process.argv[2] === "--tidy") {
 	await tidyAfter(Number(process.argv[3]), process.argv[4]);
 } else if (process.argv[2] === "--cleanup") {
 	await cleanupAfterRunner(Number(process.argv[3]), process.argv[4]);
-} else {
+} else if (process.argv[1] && realpathSync(process.argv[1]) === SELF) {
 	await main(process.argv.slice(2));
 }
 
@@ -617,14 +627,18 @@ async function cleanupAfterRunner(runner, folder) {
 	while (alive(runner)) await sleep(250);
 	let groups = [];
 	try { groups = readFileSync(join(folder, "groups"), "utf8").trim().split(/\s+/).map(Number).filter(Number.isFinite); } catch {}
-	for (const group of groups) {
-		try { process.kill(-group, "SIGTERM"); } catch {}
-	}
+	const ownsGroup = (group) => {
+		const ps = spawnSync("ps", ["-axo", "pid=,pgid=,command="], { encoding: "utf8" });
+		if (ps.status !== 0) return false;
+		return ps.stdout.split("\n").some((line) => {
+			const match = line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
+			return match && Number(match[2]) === group && match[3].includes(folder);
+		});
+	};
+	for (const group of groups) if (ownsGroup(group)) { try { process.kill(-group, "SIGTERM"); } catch {} }
 	const deadline = Date.now() + 5_000;
-	while (Date.now() < deadline && groups.some((group) => alive(group))) await sleep(100);
-	for (const group of groups) {
-		try { process.kill(-group, "SIGKILL"); } catch {}
-	}
+	while (Date.now() < deadline && groups.some(ownsGroup)) await sleep(100);
+	for (const group of groups) if (ownsGroup(group)) { try { process.kill(-group, "SIGKILL"); } catch {} }
 	await sleep(300);
 	removeRunFolder(folder);
 }
