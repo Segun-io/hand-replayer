@@ -237,10 +237,7 @@ describe("parseGGPoker", () => {
 			.replace("[Qh 9c 4d 8s] [2c]", "[Qh 9c 4d 3s] [2c]")
 			.replace("Board [Qh 9c 4d 8s 2c]", "Board [Qh 9c 4d 3s 2c]")
 			.replace("2b3c4d5e collected $9.72", "Hero collected $9.72")
-			.replace(
-				"won ($9.72) with Queens-High Straight",
-				"lost with Queen-High",
-			);
+			.replace("won ($9.72) with Queens-High Straight", "lost with Queen-High");
 		expect(rejected(paid)).toEqual([
 			{
 				line: lineOf(paid, "*** SUMMARY ***"),

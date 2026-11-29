@@ -639,7 +639,10 @@ describe("what the text states is checked against the replay (R4)", () => {
 				"showed [As 9c] and won ($10.50) with a pair of Aces",
 				"collected ($10.50)",
 			)
-			.replace("mucked [8s 8d]", "showed [8s 8d] and lost with a pair of Eights");
+			.replace(
+				"mucked [8s 8d]",
+				"showed [8s 8d] and lost with a pair of Eights",
+			);
 		expect(parseOne(text).showdown).toEqual([
 			{ seat: 2, type: "show", cards: ["8s", "8d"] },
 		]);
