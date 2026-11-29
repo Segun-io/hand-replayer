@@ -305,25 +305,31 @@ describe("exportCaveats", () => {
 	});
 
 	it("notes a buy-in that reads back differently from GGPoker text (#43)", () => {
-		const caveats = exportCaveats(psMtt, "ggpoker");
+		// A name with no dollar amount in it: GGPoker text reads the buy-in
+		// from the name.
+		const named = {
+			...psMtt,
+			tournament: psMtt.tournament && {
+				...psMtt.tournament,
+				name: "Sunday Special",
+			},
+		};
+		const caveats = exportCaveats(named, "ggpoker");
 		expect(kinds(caveats)).toEqual(["handNumber", "buyInFee", "crossSite"]);
 		const caveat = caveats[1];
 		expect(caveat.issue).toBe(43);
 		expect(caveat.detail).toBe(
-			"Read back, this text gives a buy-in of $10.00 where the hand has $11.00.",
+			"Read back, this text gives a buy-in of $0.00 where the hand has $11.00.",
 		);
 		// What the caveat says happens does happen.
-		const back = one(exportGGPoker(psMtt), parseGGPoker);
-		expect(back.tournament?.buyIn).toBe(1000);
-		// A buy-in with no fee reads back as it was, so nothing is said.
-		const noFee = {
-			...psMtt,
-			tournament: psMtt.tournament && {
-				...psMtt.tournament,
-				name: "$11.00 USD",
-			},
-		};
-		expect(kinds(exportCaveats(noFee, "ggpoker"))).not.toContain("buyInFee");
+		const back = one(exportGGPoker(named), parseGGPoker);
+		expect(back.tournament?.buyIn).toBe(0);
+		// A buy-in of several parts reads back whole (#43, R1), so nothing is said.
+		expect(psMtt.tournament?.name).toBe("$10.00+$1.00 USD");
+		expect(kinds(exportCaveats(psMtt, "ggpoker"))).not.toContain("buyInFee");
+		expect(one(exportGGPoker(psMtt), parseGGPoker).tournament?.buyIn).toBe(
+			1100,
+		);
 	});
 
 	it("notes a tournament name PokerStars text can't carry, and what it reads back as", () => {

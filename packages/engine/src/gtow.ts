@@ -288,9 +288,10 @@ export function exportCaveats(
 			});
 		if (t && t.name !== "" && !namesTitle(t.name))
 			caveats.push(nameCaveat(t.name, readBack(text, format), "GGPoker"));
-		// #43, R1: some buy-ins, such as PokerStars' "$10.00+$1.00 USD", read
-		// back from GGPoker text without the fee. Found by reading the text
-		// back, so it shows only when it happens.
+		// #43, R1: a buy-in can read back differently from GGPoker text, such
+		// as one whose name has no dollar amount (PokerStars' "$10.00+$1.00
+		// USD" reads back whole since R1). Found by reading the text back, so
+		// it shows only when it happens.
 		const buyIn = readBack(text, format)?.tournament?.buyIn;
 		if (t && buyIn !== undefined && buyIn !== t.buyIn)
 			caveats.push({
