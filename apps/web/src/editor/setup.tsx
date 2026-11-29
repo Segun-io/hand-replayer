@@ -125,7 +125,13 @@ export function Setup(props: {
 	const choices = positionChoices(draft.seats.length);
 	const positions = choices.some((c) => c.value === position)
 		? choices
-		: [{ value: position, label: `${position} (as posted)` }, ...choices];
+		: [
+				{
+					value: position,
+					label: position ? `${position} (as posted)` : "Not named",
+				},
+				...choices,
+			];
 	const buttonOn = draft.seats.find((s) => s.seat === draft.buttonSeat);
 	const empty = draft.tableSize - draft.seats.length;
 	const { posts } = compiled;
@@ -302,9 +308,11 @@ export function Setup(props: {
 					/>
 				</div>
 				{hero && (
+					// Said again when it changes, as a field's hint is; not a
+					// `status`, which the preview's and the notice's messages are.
 					<p
 						data-button-on
-						role="status"
+						aria-live="polite"
 						className="text-[15px] leading-[1.4] text-muted-foreground"
 					>
 						{draft.buttonSeat === anchor

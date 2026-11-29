@@ -99,7 +99,7 @@ The owner's words (issue #105): "lets not ask for seat number, center player, as
 
 - **Hero's position**: the positions there are for the number of players in the hand, in the order they act before the flop (`UTG`, `UTG+1`, `UTG+2`, `LJ`, `HJ`, `CO`, `BTN`, `SB`, `BB`; heads-up `SB (button)` and `BB`). The names are the table's own (`positionNames`), so the form, the table and the log say the same. A new hand's hero is on the button.
 - **Hero**: who the hero is, by name, or "No hero". A new hand's hero is its first player.
-- Under the two, one muted line says what was worked out: "The button is on Player 2.", or "The hero is on the button."
+- Under the two, one muted line says what was worked out: "The button is on Player 2.", or "The hero is on the button." It is a polite live region, so a screen reader hears where the button went when the position changes.
 - Then **one row per player, the hero's first** and the others in the order they sit, clockwise from the hero, which is the order the table draws them in from the bottom centre. A row starts with the player's position (`CO`), the hero's with the `HERO` tag under it, then the name, the stack, the cards and the remove button. There is no row for an empty seat: when the table has more seats than players, one line after the rows says how many ("2 empty seats") and has "Add player".
 
 **With no hero** there is nobody whose position to ask for, so the first select asks the direct question instead: **Button**, with the players by name. The rows start from the player the table draws at the bottom centre, the one in the lowest seat.
