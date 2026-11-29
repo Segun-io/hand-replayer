@@ -324,6 +324,35 @@ describe("the sounds usePlayback plays", () => {
 		expect(hushes.length).toBe(5);
 	});
 
+	it("carries a step forward's run on when Play is pressed after it, without hushing what it still has to sound", () => {
+		const timeline = buildTimeline(nineHanded);
+		const check = soundCues(timeline).find((c) => c.sound === "check");
+		if (!check) throw new Error("the fixture has no check");
+		const { s, heard, hushes } = sink();
+		const view = mount(timeline, 4, s);
+		view.press((a) => a.goTo(check.step - 1));
+		const before = hushes.length;
+		// Into the check at 4×: its move settles in a few frames, long before
+		// its second knock would sound.
+		view.press((a) => a.stepForward());
+		for (let i = 0; i < 3; i++) frame(FRAME);
+		const checks = heard.filter((h) => h.sound === "check").length;
+		expect(checks).toBeGreaterThan(0);
+		view.press((a) => a.toggle());
+		expect(hushes.length).toBe(before);
+		// Play goes on from there, and plays nothing of the check twice.
+		for (let i = 0; i < 6; i++) frame(FRAME);
+		expect(hushes.length).toBe(before);
+		expect(
+			heard.filter((h) => h.sound === "check" && h.given <= now).length,
+		).toBeGreaterThanOrEqual(checks);
+		// A pause and Play again is a new run: the pause hushes, Play doesn't.
+		view.press((a) => a.toggle());
+		expect(hushes.length).toBe(before + 1);
+		view.press((a) => a.toggle());
+		expect(hushes.length).toBe(before + 1);
+	});
+
 	it("plays to the end without hushing what the hand's last sounds are", () => {
 		const timeline = buildTimeline(sidePotShowdown);
 		const { hushes, heard } = playFromTop(timeline, 1, FRAME);

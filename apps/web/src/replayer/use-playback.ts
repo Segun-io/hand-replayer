@@ -299,11 +299,14 @@ export function usePlayback(
 		() =>
 			setClock((now) => {
 				if (now.until === duration) return { t: now.t, until: null, run: null };
+				// Play from where a step forward left the clock carries that
+				// run on, so what its move still has to sound (a check's second
+				// knock) isn't hushed; after a pause or a seek there is no run.
 				if (stepAt(timeline, now.t) !== last)
 					return {
 						t: now.t,
 						until: duration,
-						run: { from: now.t, included: false },
+						run: now.run ?? { from: now.t, included: false },
 					};
 				// From the top, with the deal's sounds. Under reduced motion that
 				// is the deal already settled, not the start of its move.
