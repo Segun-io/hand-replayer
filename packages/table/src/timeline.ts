@@ -1,12 +1,12 @@
 import {
-	awardPots,
-	awardRuns,
 	boardCards,
 	type Card,
 	type HandRecord,
 	holeCards,
 	mucks,
+	type Payout,
 	type Pot,
+	payout,
 	rankShowdown,
 	replay,
 	type State,
@@ -160,6 +160,12 @@ export type Outcome =
 			kind: "awarded";
 			awards: Record<number, number>;
 			runs?: [Record<number, number>, Record<number, number>];
+			/**
+			 * Set when who is paid what depends on how the site split the rake
+			 * across pots, which the record doesn't hold (`Payout.estimated`):
+			 * the amounts are the engine's estimate of the site's split.
+			 */
+			estimated?: true;
 	  }
 	| { kind: "undecided" };
 
@@ -814,48 +820,43 @@ export function buildTimeline(
 		// Which hands are ranked, and how, is the engine's `rankShowdown`, the
 		// rule the importers check a history's winners by.
 		const ranks = rankShowdown(record, final.pots);
+		// What each pot pays is the engine's `payout`, by the rule of the site
+		// the hand came from (#97).
+		let paid: Payout | null = null;
+		if (ranks && (!twice || ranks.secondRank))
+			try {
+				paid = payout(record, final, ranks);
+			} catch {
+				// A rake larger than the pot: the record can't be paid out.
+				paid = null;
+			}
+		const estimated = paid?.estimated ? { estimated: true as const } : {};
 		if (twice) {
 			// Each run pays its share of the pots when its board is complete.
-			// The shares are the engine's (`awardRuns`) and add up to `awardPots`.
-			let runs: ReturnType<typeof awardRuns> | null = null;
-			if (ranks?.secondRank)
-				try {
-					runs = awardRuns(final, {
-						rank: ranks.rank,
-						secondRank: ranks.secondRank,
-						rake: record.rake,
-					});
-				} catch {
-					// A rake larger than the pot: the record can't be paid out.
-					runs = null;
-				}
-			if (runs) award(runs[0].awards, runs[1].pots, 1);
+			if (paid)
+				award(
+					paid.runs[0],
+					final.pots.map((pot, k) => ({
+						...pot,
+						amount: (paid as Payout).pots[k].shares[1],
+					})),
+					1,
+				);
 			dealSecondRun();
-			if (runs) award(runs[1].awards, [], 2);
-			const paid = runs?.map((run) => run.awards);
+			if (paid) award(paid.runs[1], [], 2);
 			outcome = paid
 				? {
 						kind: "awarded",
-						awards: Object.fromEntries(
-							Object.entries(paid[0]).map(([seat, won]) => [
-								seat,
-								won + paid[1][+seat],
-							]),
-						),
-						runs: [paid[0], paid[1]],
+						awards: paid.awards,
+						runs: [paid.runs[0], paid.runs[1]],
+						...estimated,
 					}
 				: { kind: "undecided" };
 		} else {
-			let awards: Record<number, number> | null = null;
-			if (ranks)
-				try {
-					awards = awardPots(final, { ...ranks, rake: record.rake });
-				} catch {
-					// A rake larger than the pot: the record can't be paid out.
-					awards = null;
-				}
-			outcome = awards ? { kind: "awarded", awards } : { kind: "undecided" };
-			if (awards) award(awards);
+			outcome = paid
+				? { kind: "awarded", awards: paid.awards, ...estimated }
+				: { kind: "undecided" };
+			if (paid) award(paid.awards);
 		}
 	}
 	// Folded players who showed after the betting (`showsLate`): their cards,

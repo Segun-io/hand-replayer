@@ -15,8 +15,8 @@ import psDeadBlind from "../pokerstars/fixtures/dead_blind_sitting_out.txt?raw";
 import psGameHeaderSidePots from "../pokerstars/fixtures/game_header_three_allins_side_pots.txt?raw";
 import psSidePots from "../pokerstars/fixtures/side_pots_3way_allin.txt?raw";
 import psSplitPot from "../pokerstars/fixtures/split_pot.txt?raw";
+import { splitRake } from "../rake";
 import { awardPots, replay, validate } from "../rules";
-import { splitRake } from "./export";
 import evCashout from "./fixtures/ev_cashout.txt?raw";
 import mttNoParts from "./fixtures/mtt_2020_total_pot_no_parts.txt?raw";
 import bbAnte from "./fixtures/mtt_bb_ante.txt?raw";
@@ -616,10 +616,10 @@ describe("what the text states is checked against the replay", () => {
 		const noRake = (first: string, second: string) =>
 			runItTwice
 				.replace("Rake $0.5 | Jackpot $0.05", "Rake $0 | Jackpot $0")
-				.replace("5e6f7a8b collected $8.08", `5e6f7a8b collected $${first}`)
-				.replace("Hero collected $8.07", `Hero collected $${second}`)
-				.replace("won ($8.08)", `won ($${first})`)
-				.replace("won ($8.07)", `won ($${second})`);
+				.replace("5e6f7a8b collected $8.07", `5e6f7a8b collected $${first}`)
+				.replace("Hero collected $8.08", `Hero collected $${second}`)
+				.replace("won ($8.07)", `won ($${first})`)
+				.replace("won ($8.08)", `won ($${second})`);
 		expect(parseOne(noRake("8.35", "8.35")).rake).toBe(0);
 
 		const text = noRake("16.69", "0.01");
@@ -641,12 +641,22 @@ describe("what the text states is checked against the replay", () => {
 
 	it("rejects run-it-twice amounts that don't add up", () => {
 		const text = runItTwice.replace(
-			"Hero collected $8.07",
 			"Hero collected $8.08",
+			"Hero collected $8.09",
 		);
 		expect(rejected(text)[0].message).toBe(
 			"Collected amounts add up to $16.16, but the pot less rake is $16.15",
 		);
+	});
+
+	it("writes GGPoker's odd chip of a pot run twice for a hand from any site (#97)", () => {
+		// `run_it_twice.txt` as a hand from no site: the hero, first after the
+		// button, wins the second run and takes the odd cent in GGPoker text,
+		// as in 189 of 190 real hands run twice.
+		const { source: _source, ...record } = parseOne(runItTwice);
+		const lines = exportGGPoker(record).split("\n");
+		expect(lines).toContain("5e6f7a8b collected $8.07 from pot");
+		expect(lines).toContain("Hero collected $8.08 from pot");
 	});
 });
 

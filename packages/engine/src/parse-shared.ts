@@ -1,6 +1,6 @@
 import type { Action, HandRecord, Seat } from "./hand";
 import { awardPots, type State, validate } from "./rules";
-import { rankShowdown } from "./showdown";
+import { rankShowdown, tableChip } from "./showdown";
 
 // What the PokerStars and GGPoker importers share (#43, R8): splitting a text
 // into hands, the cap on errors, the ante inferred from the posts, and
@@ -169,12 +169,13 @@ export function failValidation(
  * `range` is, by seat, the least and the most a site may pay it when the
  * odd chips of the pots it shares go to any of the players sharing them: in
  * a pot (or a run of the board) of n chips shared by k players, each gets
- * n / k rounded down and at most all n mod k odd chips on top. A pot run
- * twice is halved first, and either half may take the odd chip: each run is
- * bounded by the better of its two sizes on its own, so for a pot run twice
- * the range is at most one odd chip a run wider than any payment (review of
- * #94, R3). A pot one player wins gives that player exactly what the engine
- * gives.
+ * n / k rounded down and at most all n mod k odd chips on top. A chip is the
+ * table's smallest (`tableChip`): 5 cents in a PokerStars cash hand of 2008,
+ * where $0.85 shared by two pays $0.40 to $0.45 (#97, item 2). A pot run
+ * twice is halved first, and either half may go to either run, so a seat is
+ * held to what one of the two ways round can pay it (#97, item 9, from the
+ * review of #94, R3). A pot one player wins gives that player exactly what
+ * the engine gives.
  */
 export function awardsByCards(
 	hand: HandRecord,
@@ -187,39 +188,46 @@ export function awardsByCards(
 	| undefined {
 	const ranks = rankShowdown(hand, final.pots);
 	if (!ranks) return undefined;
+	const chip = tableChip(hand);
 	const awards: Record<number, number> = {};
 	const range: Record<number, [number, number]> = {};
+	const runs = ranks.secondRank ? [ranks.rank, ranks.secondRank] : [ranks.rank];
 	for (const pot of final.pots) {
 		const won = awardPots({ ...final, pots: [pot] }, ranks);
 		for (const [seat, n] of Object.entries(won))
 			if (n > 0) awards[Number(seat)] = (awards[Number(seat)] ?? 0) + n;
-		const half = Math.ceil(pot.amount / 2);
-		const runs = ranks.secondRank
-			? [
-					{ least: pot.amount - half, most: half, rank: ranks.rank },
-					{ least: pot.amount - half, most: half, rank: ranks.secondRank },
-				]
-			: [{ least: pot.amount, most: pot.amount, rank: ranks.rank }];
-		for (const run of runs) {
-			// The players with the best hand in the pot, as `awardPots` finds them.
-			const best = Math.max(...pot.eligible.map(run.rank));
-			const sharers =
-				pot.eligible.length === 1
-					? pot.eligible
-					: pot.eligible.filter((seat) => run.rank(seat) === best);
-			const k = sharers.length;
-			// The most a run of n chips pays one sharer: an even share and all
-			// its odd chips. A run may be either half, and the smaller half can
-			// have more odd chips than the larger (#89, from the review of #87,
-			// R4): 5 chips shared by three pay one of them 3, 6 chips 2.
-			const top = (n: number) => Math.floor(n / k) + (n % k);
-			for (const seat of sharers) {
-				const [least, most] = range[seat] ?? [0, 0];
-				range[seat] = [
-					least + Math.floor(run.least / k),
-					most + Math.max(top(run.least), top(run.most)),
-				];
-			}
+		// The players with the best hand in the pot on each run, as `awardPots`
+		// finds them.
+		const sharers = runs.map((rank) => {
+			if (pot.eligible.length === 1) return pot.eligible;
+			const best = Math.max(...pot.eligible.map(rank));
+			return pot.eligible.filter((seat) => rank(seat) === best);
+		});
+		// The pot in chips, and its shares on each run, either way round.
+		const n = pot.amount / chip;
+		const half = Math.ceil(n / 2);
+		const ways =
+			runs.length === 2
+				? [
+						[half, n - half],
+						[n - half, half],
+					]
+				: [[n]];
+		for (const seat of new Set(sharers.flat())) {
+			// The least and the most a share of `size` chips pays a sharer on
+			// run `r`: an even share, and an even share and all its odd chips.
+			const pays = (size: number, r: number, most: boolean) => {
+				const k = sharers[r].length;
+				if (!sharers[r].includes(seat)) return 0;
+				return Math.floor(size / k) + (most ? size % k : 0);
+			};
+			const sum = (way: number[], most: boolean) =>
+				way.reduce((total, size, r) => total + pays(size, r, most), 0);
+			const [least, most] = range[seat] ?? [0, 0];
+			range[seat] = [
+				least + Math.min(...ways.map((w) => sum(w, false))) * chip,
+				most + Math.max(...ways.map((w) => sum(w, true))) * chip,
+			];
 		}
 	}
 	return { awards, range };

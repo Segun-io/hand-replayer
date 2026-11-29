@@ -823,15 +823,15 @@ test("a hand run twice replays both boards, with each run's winner and equity", 
 
 	// The first run is paid: its winner, and half the pot left in the middle.
 	await goTo(stepOf("award", "river", 1));
-	await expect(log).toContainText("Run 1: 5e6f7a8b wins $8.08");
+	await expect(log).toContainText("Run 1: 5e6f7a8b wins $8.07");
 	await expect(log).not.toContainText("Run 2");
-	await expect(stat(page, "pot")).toHaveText("$8.07");
-	await expect(cell(page, villain, "stack")).toHaveText("$8.08");
+	await expect(stat(page, "pot")).toHaveText("$8.08");
+	await expect(cell(page, villain, "stack")).toHaveText("$8.07");
 	await expect(page.locator(`tr[data-seat="${villain}"]`)).toContainText(
 		"Wins run 1",
 	);
 	await expect(table(page)).toHaveAccessibleName(
-		/river, run 1, step \d+ of \d+\. Run 1: 5e6f7a8b wins \$8\.08\. Pot \$8\.07\./,
+		/river, run 1, step \d+ of \d+\. Run 1: 5e6f7a8b wins \$8\.07\. Pot \$8\.08\./,
 	);
 
 	// The second run's turn comes after it, with the second board's card and
@@ -865,13 +865,13 @@ test("a hand run twice replays both boards, with each run's winner and equity", 
 	await expect(page.getByRole("status")).toHaveText(
 		`River · run 2 · Step ${total} of ${total}`,
 	);
-	await expect(log).toContainText("Run 1: 5e6f7a8b wins $8.08");
-	await expect(log).toContainText("Run 2: Hero wins $8.07");
+	await expect(log).toContainText("Run 1: 5e6f7a8b wins $8.07");
+	await expect(log).toContainText("Run 2: Hero wins $8.08");
 	await expect(page.locator(`tr[data-seat="${hero}"]`)).toContainText(
 		"Wins run 2",
 	);
-	await expect(cell(page, hero, "stack")).toHaveText("$12.12");
-	await expect(cell(page, villain, "stack")).toHaveText("$8.08");
+	await expect(cell(page, hero, "stack")).toHaveText("$12.13");
+	await expect(cell(page, villain, "stack")).toHaveText("$8.07");
 	await expect(stat(page, "pot")).toHaveText("$0.00");
 
 	// The street buttons go to the first run's streets; the one of the step
@@ -885,6 +885,65 @@ test("a hand run twice replays both boards, with each run's winner and equity", 
 		"data-step",
 		String(stepOf("street", "turn", 1)),
 	);
+});
+
+test("a raked hand whose side pot another player wins pays GGPoker's split of the rake, and says it is an estimate", async ({
+	page,
+}) => {
+	// `side_pot_rake.txt` with the big blind's three Jacks winning the main
+	// pot and the hero's Kings the side pot (issue #97). GGPoker's split
+	// (`splitRake`) pays $11.05 and $0.23, which the text written here says;
+	// the whole rake off the main pot would pay $11.04 and $0.24.
+	const pairs: [string, string][] = [
+		[
+			"7c8d9e0f: shows [Jd Td] (Pair of Jacks)",
+			"7c8d9e0f: shows [Jd Jh] (Three Jacks)",
+		],
+		[
+			"Hero collected $11.05 from pot\nHero collected $0.23 from pot",
+			"7c8d9e0f collected $11.05 from pot\nHero collected $0.23 from pot",
+		],
+		[
+			"showed [Kd Ks] and won ($11.28) with Pair of Kings",
+			"showed [Kd Ks] and won ($0.23) with Pair of Kings",
+		],
+		[
+			"showed [Jd Td] and lost with Pair of Jacks",
+			"showed [Jd Jh] and won ($11.05) with Three Jacks",
+		],
+	];
+	const text = pairs.reduce((t, [from, to]) => {
+		expect(t).toContain(from);
+		return t.replace(from, to);
+	}, read("packages/engine/src/ggpoker/fixtures/side_pot_rake.txt"));
+	const timeline = buildTimeline(only(text, parseGGPoker));
+	const award = timeline.frames.findIndex((f) => f.kind === "award");
+	const goTo = (step: number) =>
+		page.getByRole("slider", { name: "Step" }).fill(String(step));
+	const line = page.locator("[data-estimate-line]");
+	const log = page.getByRole("region", { name: "Action log" });
+
+	await replayHand(page, text);
+	await goTo(award - 1);
+	await expect(table(page)).toHaveAttribute("data-step", String(award - 1));
+	await expect(line).toHaveCount(0);
+
+	await goTo(award);
+	await expect(line).toHaveText(
+		"The hand keeps only its total rake, not how GGPoker took it from each pot, so what each pot pays here is an estimate and may differ from the history's.",
+	);
+	await expect(log).toContainText("7c8d9e0f wins $11.05");
+	await expect(cell(page, 3, "stack")).toHaveText("$11.05");
+	// The hero put in $3.98 of $5.32 and takes back the side pot.
+	await expect(cell(page, 1, "stack")).toHaveText("$1.57");
+	await goTo(timeline.frames.length - 1);
+	await expect(line).toBeVisible();
+	// It stands under the players, as the equity line does.
+	await expect(
+		page
+			.getByRole("region", { name: "Players" })
+			.locator("[data-estimate-line]"),
+	).toBeVisible();
 });
 
 test("a fold that shows turns the cards over at the fold; a mucked hand the text knows stays face down", async ({

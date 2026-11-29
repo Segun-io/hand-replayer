@@ -94,9 +94,30 @@ What the picture has to make obvious: **there are two boards, which cards belong
 - **Order of play.** The first run is dealt as any board is, and its share of the pot is pushed to its winners at once. Then the second run is dealt into the lower row, one street a step, and its share is pushed. An award always follows the board it was won on.
 - **Who won which.** A winner's tag carries the mark of the run it was won on, before the words: `1` `WINS $198.88`. A player who wins or shares on both runs has both in one mark, `1+2`, and the amount is what they won in all. The marks on the tags are the marks of the rows.
 - **The pot tag** counts down: the whole pot until the first run is paid, then the half the second run pays, with main and side pots listed as ever. The rake leaves with the first run's chips.
-- **The amounts** are the engine's: each run pays what `awardRuns` gives, which splits every pot as `awardPots` does (after the rake, the first run gets the odd chip) and adds up to `awardPots` for every seat.
+- **The amounts** are the engine's `payout` (see "What the pots pay"): each pot is halved after the rake, and each run pays its half as any pot is paid. In a GGPoker hand the half with the odd chip goes to the run whose winner sits first after the button, and in a hand from any other site to the first run. What the two runs pay adds up to what the hand pays.
 - **Winner not recorded**: both boards are dealt, no pot moves, and the pot tag says so on the last step, as for any hand.
 - A record whose betting goes on after the cards the boards share (which no site writes) has no step that turns the hands over before those cards, so its rows are parted from the first step.
+
+## What the pots pay
+
+Decided for issue #97. A history says what each player collected; the record keeps who put in what, the cards, and the hand's rake as one figure, so the table works out what each pot pays. **It pays by the rule of the site the hand came from, where real hands show that rule, and where they can't, the page says the amounts are an estimate.** It does not keep the history's own amounts: the record has no place for them, and a place for them would be a new field in every saved hand, which the backend would have to accept before any web app sent it. The rule is the engine's `payout` (`packages/engine/src/showdown.ts`), and each exporter writes its collected lines by the same rule, so the replay, the exported text and the history agree wherever the record can say.
+
+- **The rake** comes off each pot as the site takes it. PokerStars rakes a share of each pot and GGPoker takes its fees from the largest; neither publishes the split, so each is the estimate its exporter already wrote (`potRakes` and `splitRake` in `packages/engine/src/rake.ts`). Before #97 the table took the whole rake from the main pot, then from each side pot in order, for every hand. A hand from no site, such as one built in the editor, still pays that way: there is no history to follow.
+- **A shared pot** gives each player an even share and the odd chips one at a time from the first player after the button, in the table's smallest chip. That chip is 5 cents in a PokerStars cash hand played before 2009 whose amounts are all in 5-cent steps, and a cent in every other hand (`tableChip`): $0.85 shared by two pays $0.45 and $0.40, not $0.43 and $0.42.
+- **A pot run twice** is halved after the rake. In a GGPoker hand the half with the odd chip goes to the run whose winner sits first after the button; in a hand from any other site, the first run has it.
+- **Where the estimate decides who gets what**: a raked hand from PokerStars or GGPoker with side pots that pay more than one player. The history may pay those pots otherwise, by up to a few dollars, and the page says so under the players ([the replayer's brief](replayer.md), "Components and their states", players table). A hand whose every pot goes to one player gets nothing said: the split can't change what that player gets.
+
+What the counts rest on, over the real hands on the machine this was built on that import and pay out at the end (PokerStars and GGPoker text, each file read as UTF-8 and as Latin-1). A hand counts as differing when any seat's amount on the table's last step is not what the history's collected lines give it.
+
+| | Before #97 | After |
+| --- | --- | --- |
+| PokerStars hands that differ | 310: 247 shared pots of 2008 paid in 5-cent chips (2 or 3 cents off), 63 raked hands with side pots (up to $2.25) | 39, all raked hands with side pots: 34 of 2008 and 5 later. 33 of the 310 still differ, and 6 that matched now differ (4 of 2008 and 2 later) |
+| GGPoker hands that differ | 37: 18 run twice (a cent each run), 10 raked side pots (up to $0.44), 9 shared pots whose odd cents GGPoker gave otherwise | 10: the 9 shared pots, which follow no rule these hands show, and 1 run twice |
+| Hands whose page says the amounts are estimated | none | 83: 71 PokerStars and 12 GGPoker, among them all 39 PokerStars hands that still differ |
+
+- **The 5-cent chip.** Every one of the 55,491 real PokerStars cash hands of 2008 (played from January to September 2008, at $0.10/$0.25 and $0.25/$0.50) has every stack, blind, bet and rake in 5-cent steps, and each of their 257 raked and 28 unraked pots shared unevenly was paid in 5-cent chips, the odd chips first after the button. Real hands from November 2009 on pay a shared pot to the cent. When PokerStars stopped is not known; 2009 is a guess between those dates. Since #97 the importer lets in the 28 unraked 2008 hands it refused, whose pots were paid in those chips (issue #97, item 2).
+- **The rake of 2008 side pots** follows no rule found in these hands: two pots of the same size are raked differently in different hands. Of the 58 raked hands of 2008 with side pots that pay more than one player, the estimate, taken in 5-cent steps, gives the history's amounts in 24; taking the whole rake from the main pot gave 5.
+- **The odd chip of a pot run twice.** Of the 190 real GGPoker hands run twice, the rule above gives every collected line of 189; the first run taking it, the rule before #97, gives 172 (review of #96, R2).
 
 ## Sizes
 

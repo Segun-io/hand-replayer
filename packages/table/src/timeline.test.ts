@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import {
 	awardPots,
 	type HandRecord,
+	parseGGPoker,
+	payout,
 	rankShowdown,
 	replay,
 	validate,
@@ -1734,5 +1737,105 @@ describe("a second board on a hand that was not run twice", () => {
 		};
 		const { showdown: _s, notes: _n, secondBoard, ...record } = unfinished;
 		same(record, secondBoard);
+	});
+});
+
+describe("what the pots pay (#97)", () => {
+	const fixture = (name: string) =>
+		readFileSync(
+			new URL(`../../engine/src/ggpoker/fixtures/${name}.txt`, import.meta.url),
+			"utf8",
+		);
+	const parse = (text: string) => {
+		const result = parseGGPoker(text);
+		expect(result.errors).toEqual([]);
+		return result.hands[0];
+	};
+	const edit = (text: string, ...pairs: [string, string][]) =>
+		pairs.reduce((t, [from, to]) => {
+			expect(t).toContain(from);
+			return t.replace(from, to);
+		}, text);
+	// `side_pot_rake.txt` with the big blind's three Jacks winning the main
+	// pot and the hero's Kings the side pot. GGPoker's split of the rake
+	// (`splitRake`) takes the jackpot fee and most of the rake from the main
+	// pot, so it pays $11.05 and $0.23, where the whole rake off the main pot
+	// would pay $11.04 and $0.24.
+	const twoWinners = edit(
+		fixture("side_pot_rake"),
+		[
+			"7c8d9e0f: shows [Jd Td] (Pair of Jacks)",
+			"7c8d9e0f: shows [Jd Jh] (Three Jacks)",
+		],
+		[
+			"Hero collected $11.05 from pot\nHero collected $0.23 from pot",
+			"7c8d9e0f collected $11.05 from pot\nHero collected $0.23 from pot",
+		],
+		[
+			"showed [Kd Ks] and won ($11.28) with Pair of Kings",
+			"showed [Kd Ks] and won ($0.23) with Pair of Kings",
+		],
+		[
+			"showed [Jd Td] and lost with Pair of Jacks",
+			"showed [Jd Jh] and won ($11.05) with Three Jacks",
+		],
+	);
+
+	it("pays each pot as the site's rule splits the rake, and says the amounts are estimated", () => {
+		const record = parse(twoWinners);
+		const hand = buildTimeline(record);
+		expect(hand.outcome).toMatchObject({
+			kind: "awarded",
+			awards: { 1: 23, 3: 1105 },
+			estimated: true,
+		});
+		// What the engine's rule before #97 paid.
+		const final = replay(record).at(-1);
+		const ranks = final && rankShowdown(record, final.pots);
+		if (!final || !ranks) throw new Error("no showdown");
+		expect(awardPots(final, { ...ranks, rake: record.rake })).toMatchObject({
+			1: 24,
+			3: 1104,
+		});
+		// The step that pays pushes those amounts, and the stacks end with them.
+		const award = hand.frames.find((f) => f.kind === "award");
+		expect(
+			award?.tweens.flatMap((t) =>
+				t.type === "chips" && t.to.at === "stack"
+					? [[t.to.seat, t.amount]]
+					: [],
+			),
+		).toEqual([
+			[1, 23],
+			[3, 1105],
+		]);
+	});
+
+	it("says nothing is estimated when every pot pays the same player", () => {
+		const hand = buildTimeline(parse(fixture("side_pot_rake")));
+		expect(hand.outcome).toEqual({
+			kind: "awarded",
+			awards: { 1: 1128, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 },
+		});
+	});
+
+	it("gives a GGPoker run's odd chip to the run whose winner sits first after the button", () => {
+		// `run_it_twice.txt`: the hero, first after the button, wins the second
+		// run and takes the odd cent of $16.15.
+		const record = parse(fixture("run_it_twice"));
+		const hand = buildTimeline(record);
+		expect(hand.outcome).toMatchObject({
+			kind: "awarded",
+			runs: [
+				{ 2: 0, 3: 807 },
+				{ 2: 808, 3: 0 },
+			],
+		});
+		const final = replay(record).at(-1);
+		const ranks = final && rankShowdown(record, final.pots);
+		if (!final || !ranks) throw new Error("no showdown");
+		expect(hand.outcome).toMatchObject({
+			awards: payout(record, final, ranks).awards,
+		});
 	});
 });

@@ -2759,8 +2759,8 @@ test("a saved hand run twice shows both runs in the editor, and only the first b
 		/^Turn · run 2K♣︎$/,
 		/^River · run 2K♠︎$/,
 	]);
-	await expect(log(page)).toContainText("Run 1: 5e6f7a8b wins $8.08");
-	await expect(log(page)).toContainText("Run 2: Hero wins $8.07");
+	await expect(log(page)).toContainText("Run 1: 5e6f7a8b wins $8.07");
+	await expect(log(page)).toContainText("Run 2: Hero wins $8.08");
 
 	// A row of the second run goes to its step on the preview and opens no picker.
 	await streets.nth(3).click();

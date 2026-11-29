@@ -6,6 +6,21 @@ import {
 } from "@hand-replayer/engine";
 import { boardAt, type StepKind, type Timeline } from "@hand-replayer/table";
 
+/**
+ * The line under the players when what each pot pays is the engine's
+ * estimate of how the site split the rake across the pots, which the record
+ * doesn't hold (`estimated` on the timeline's outcome; issue #97): from the
+ * first step that pays a pot to the end. Null on any other step or hand.
+ */
+export function estimateLine(timeline: Timeline, step: number): string | null {
+	const { outcome, frames, record } = timeline;
+	if (outcome.kind !== "awarded" || !outcome.estimated) return null;
+	const first = frames.findIndex((f) => f.kind === "award");
+	if (first < 0 || step < first) return null;
+	const site = record.source?.site === "GGPoker" ? "GGPoker" : "PokerStars";
+	return `The hand keeps only its total rake, not how ${site} took it from each pot, so what each pot pays here is an estimate and may differ from the history's.`;
+}
+
 /** Suit signs, with the selector that keeps them text and never an emoji. */
 export const SUIT_SIGNS = {
 	s: "♠︎",
