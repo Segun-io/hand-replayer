@@ -304,10 +304,11 @@ test("the blinds fill each other in, marked as filled, and a typed blind is neve
 	await bb.press("End");
 	await bb.pressSequentially("0");
 	await expect(sb).toHaveValue("2000");
+	// One undo takes back one key in Chromium, the browser the suite runs in
+	// (review of #113, R2), and the filled blind follows it.
 	await bb.press("ControlOrMeta+z");
-	await expect(bb).not.toHaveValue("4000");
-	const undone = await bb.inputValue();
-	await expect(sb).toHaveValue(undone ? String(Number(undone) / 2) : "");
+	await expect(bb).toHaveValue("400");
+	await expect(sb).toHaveValue("200");
 
 	// An odd big blind: half of 25 is not a whole chip. The small blind is
 	// the half rounded down, which the engine accepts, and says it is rounded.
@@ -444,9 +445,10 @@ test("a saved tournament with antes opens with More settings closed and summaris
 	await blinds.click();
 	await details.click();
 	await expect(problemCounts(page)).toHaveCount(0);
-	// Opening and closing them changed nothing: Save changes has nothing to
-	// save and goes back to the hand, and nothing asks before leaving.
-	await page.getByRole("button", { name: "Save changes" }).click();
+	// Opening and closing them changed nothing, so leaving asks nothing: a
+	// hand marked unsaved would stop here on "Leave without saving?" (review
+	// of #113, R3).
+	await page.getByRole("link", { name: "Cancel" }).click();
 	await page.waitForURL(new RegExp(`/h/${value.publicId}$`));
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 

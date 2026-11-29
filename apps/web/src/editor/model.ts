@@ -1156,7 +1156,9 @@ const otherBlind = (blind: Blind): Blind => (blind === "sb" ? "bb" : "sb");
  * What a blind is filled in with from the other one: twice the small blind,
  * or half the big blind. They are worked out in minor units, so twice is
  * exact, and half of an odd amount is rounded down to a whole one (`rounded`),
- * as odd big blinds are played ($1/$3, $0.02/$0.05). `text` is empty when
+ * as odd big blinds are played in chips (1/3, 12/25) and in cents
+ * ($0.02/$0.05); in a currency only an odd number of cents is rounded, so $3
+ * gives $1.50. `text` is empty when
  * half comes to nothing (a big blind of one chip or one cent). Null when the
  * other blind isn't an amount above zero.
  */
