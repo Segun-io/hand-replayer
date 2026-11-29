@@ -350,11 +350,16 @@ describe("equity on a video's plates while a hand turns over (#117, review R1)",
 });
 
 describe("equity on a video's plates after a hand seen face up is mucked (#117, review R2)", () => {
-	/** Each step's equity, worked out as the page and the export do it. */
+	/**
+	 * The equity of the showdown and the award, worked out as the page and the
+	 * export do it. Only those steps: they are on the river, where it is
+	 * quick, and the engine takes seconds over the steps before the flop.
+	 */
 	const equityOf = (timeline: ReturnType<typeof buildTimeline>) =>
-		timeline.frames.map((_, step) => {
+		timeline.frames.map((frame, step) => {
 			const spot = spotAt(timeline, step);
-			if (!spot) return undefined;
+			if (!spot || (frame.kind !== "showdown" && frame.kind !== "award"))
+				return undefined;
 			const result = exactEquity(spot);
 			return Object.fromEntries(
 				spot.seats.map((seat, i) => [seat, result.hands[i].equity]),
