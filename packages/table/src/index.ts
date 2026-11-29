@@ -46,6 +46,7 @@ export {
 	type SceneCard,
 	type SceneRuns,
 	type SceneSeat,
+	type ShowCards,
 	type StepKind,
 	sceneAt,
 	stepAt,

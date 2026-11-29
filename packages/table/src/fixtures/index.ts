@@ -432,6 +432,80 @@ export const runTwicePreflop: HandRecord = {
 	rake: 500,
 };
 
+/**
+ * Four-handed cash hand at $0.50/$1 with every way a hand can be shown or
+ * not. The small blind gives up on the turn and shows the nut flush draw as
+ * it folds; the big blind calls down, loses to the hero's set and mucks, with
+ * its cards known as a history's summary gives them; the first player folds
+ * before the flop and is never known.
+ */
+export const foldShows: HandRecord = {
+	version: 2,
+	schemaVersion: 2,
+	game: "NLHE",
+	tableSize: 6,
+	sb: 50,
+	bb: 100,
+	ante: 0,
+	anteType: "none",
+	currency: "USD",
+	seats: [
+		{ seat: 1, name: "Brannigan", stack: 12000, cards: ["9h", "9c"] },
+		{ seat: 2, name: "Okafor", stack: 10450, cards: ["As", "Ks"] },
+		{ seat: 3, name: "Lindqvist", stack: 9800, cards: ["Qd", "Js"] },
+		{ seat: 5, name: "Maro", stack: 15000 },
+	],
+	buttonSeat: 1,
+	heroSeat: 1,
+	actions: [
+		post(2, "sb", 50),
+		post(3, "bb", 100),
+		pre.fold(5),
+		pre.raise(1, 250),
+		pre.raise(2, 900),
+		pre.call(3, 800),
+		pre.call(1, 650),
+		flop.bet(2, 1300),
+		flop.call(3, 1300),
+		flop.call(1, 1300),
+		turn.check(2),
+		turn.check(3),
+		turn.bet(1, 4200),
+		turn.fold(2),
+		turn.call(3, 4200),
+		river.check(3),
+		river.bet(1, 3400),
+		river.call(3, 3400),
+	],
+	board: { flop: ["9d", "7s", "2s"], turn: "Qc", river: "3h" },
+	showdown: [
+		{ seat: 2, type: "show", cards: ["As", "Ks"] },
+		{ seat: 1, type: "show", cards: ["9h", "9c"] },
+		{ seat: 3, type: "muck" },
+	],
+	rake: 300,
+};
+
+/**
+ * `foldShows` as a hand imported from GGPoker, whose text lists a folded
+ * player's `shows` line after the betting, with the showdown's, where
+ * PokerStars writes the cards on the fold. The small blind's cards turn up
+ * on the showdown step, not on the turn. The id and the time are made up.
+ */
+export const foldShowsLate: HandRecord = {
+	...foldShows,
+	showdown: [
+		{ seat: 1, type: "show", cards: ["9h", "9c"] },
+		{ seat: 3, type: "muck" },
+		{ seat: 2, type: "show", cards: ["As", "Ks"] },
+	],
+	source: {
+		site: "GGPoker",
+		originalHandId: "HD4600000046",
+		playedAt: "2026-11-29T12:00:00.000Z",
+	},
+};
+
 export interface Fixture {
 	id: string;
 	title: string;
@@ -459,6 +533,16 @@ export const fixtures: Fixture[] = [
 		id: "no-winner",
 		title: "Three-handed cash, winner not recorded",
 		record: winnerNotRecorded,
+	},
+	{
+		id: "fold-shows",
+		title: "Four-handed cash, a fold that shows and a muck",
+		record: foldShows,
+	},
+	{
+		id: "fold-shows-late",
+		title: "Four-handed cash from GGPoker, a folded player shows at the end",
+		record: foldShowsLate,
 	},
 	{
 		id: "run-twice",

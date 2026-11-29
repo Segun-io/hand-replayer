@@ -1,4 +1,5 @@
 import {
+	buildTimeline,
 	loadTableFonts,
 	type ThemeName,
 	type Timeline,
@@ -77,6 +78,8 @@ export function ExportVideoButton(props: {
 	timeline: Timeline;
 	units: Units;
 	anonymize: boolean;
+	/** Whether `timeline` has every known hand face up from the deal. */
+	showAll: boolean;
 	speed: Speed;
 	theme: ThemeName;
 }) {
@@ -95,11 +98,24 @@ function ExportDialog(props: {
 	timeline: Timeline;
 	units: Units;
 	anonymize: boolean;
+	showAll: boolean;
 	speed: Speed;
 	theme: ThemeName;
 	onClose: () => void;
 }) {
-	const { timeline } = props;
+	// The video starts as the replay is: with cards hidden until they were
+	// shown unless the viewer chose otherwise, so it spoils no more than the
+	// page. Either way it has the same steps and is the same length.
+	const [showAll, setShowAll] = useState(props.showAll);
+	const timeline = useMemo(
+		() =>
+			showAll === props.showAll
+				? props.timeline
+				: buildTimeline(props.timeline.record, {
+						showCards: showAll ? "known" : "shown",
+					}),
+		[props.timeline, props.showAll, showAll],
+	);
 	const hasNotes = !!timeline.frames.some((f) => f.note);
 	const [ratio, setRatio] = useState<Ratio>("9:16");
 	const [speed, setSpeed] = useState<Speed>(props.speed);
@@ -312,6 +328,11 @@ function ExportDialog(props: {
 									label="Hide names"
 									checked={anonymize}
 									onChange={setAnonymize}
+								/>
+								<Toggle
+									label="Show all cards"
+									checked={showAll}
+									onChange={setShowAll}
 								/>
 								<Toggle
 									label="Notes"

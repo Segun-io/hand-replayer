@@ -1,6 +1,8 @@
 import { buildTimeline, type Timeline } from "@hand-replayer/table";
 import {
 	finalTable,
+	foldShows,
+	foldShowsLate,
 	headsUpCash,
 	nineHanded,
 	runTwice,
@@ -28,6 +30,8 @@ type Shot = {
 	step?: number;
 	t?: number;
 	units?: "bb";
+	/** Every known hand face up from the deal; left out, cards are hidden until they were shown. */
+	cards?: "known";
 	anon?: true;
 	overlay?: true;
 	note?: string;
@@ -103,6 +107,16 @@ const final = buildTimeline(finalTable);
 const noWinner = buildTimeline(winnerNotRecorded);
 const twice = buildTimeline(runTwice);
 const twicePreflop = buildTimeline(runTwicePreflop);
+const folds = buildTimeline(foldShows);
+/** The step on which the small blind folds and shows. */
+const foldAndShow = stepOfAction(
+	folds,
+	foldShows.actions.findIndex((a) => a.type === "fold" && a.seat === 2),
+);
+/** The same hand from GGPoker: the showdown, where the folded cards come back. */
+const lateShowdown = buildTimeline(foldShowsLate).frames.findIndex(
+	(f) => f.kind === "showdown",
+);
 /** The step of a hand run twice that pays the first run. */
 const firstAward = (timeline: Timeline) => {
 	const frame = timeline.frames.find((f) => f.kind === "award" && f.run === 1);
@@ -309,6 +323,39 @@ const shots: [name: string, shot: Shot][] = [
 			shape,
 			theme,
 		},
+	]),
+	// A player folds and shows: the cards are face up behind the folded
+	// plate, muted, the two other hands still in are face down (one of them
+	// known to the record, and mucked later), and the hero's is up.
+	...(["wide", "tall"] as const).flatMap((shape) =>
+		(["dark", "light"] as const).map((theme): [string, Shot] => [
+			`fold-shows-turn-fold-${shape}-${theme}`,
+			{ fixture: "fold-shows", step: foldAndShow, shape, theme },
+		]),
+	),
+	// The same step with every known hand shown from the deal: the folded
+	// hand has left with the fold, and the hand that mucks later is face up.
+	[
+		"fold-shows-turn-fold-known-wide-light",
+		{
+			fixture: "fold-shows",
+			step: foldAndShow,
+			shape: "wide",
+			theme: "light",
+			cards: "known",
+		},
+	],
+	// The same hand from GGPoker, where the folded player shows after the
+	// betting: on the showdown step the cards are back on the folded seat,
+	// muted, over a quiet fold tag, beside the hero's live hand.
+	...(
+		[
+			["wide", "dark"],
+			["tall", "light"],
+		] as const
+	).map(([shape, theme]): [string, Shot] => [
+		`fold-shows-late-showdown-${shape}-${theme}`,
+		{ fixture: "fold-shows-late", step: lateShowdown, shape, theme },
 	]),
 	// Part-way through a tween: the flop bets are flying to the pot.
 	[
