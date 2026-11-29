@@ -31,6 +31,7 @@ import {
 	setTournament,
 	stackRounded,
 	stackText,
+	stackWaits,
 } from "./model";
 
 const CURRENCIES = [
@@ -475,7 +476,9 @@ export function Setup(props: {
 												problem(`seat-${number}-stack`) ? true : undefined
 											}
 											aria-describedby={exact === null ? undefined : exactId}
-											placeholder="Stack"
+											placeholder={
+												stackWaits(draft, seat) ? "Needs BB" : "Stack"
+											}
 											className={`${field} col-start-2 row-start-2 h-11 min-w-0 px-3 text-sm font-semibold tabular-nums aria-invalid:border-2 aria-invalid:border-destructive sm:col-start-auto sm:row-start-auto`}
 											value={stackText(draft, seat)}
 											onChange={(event) =>

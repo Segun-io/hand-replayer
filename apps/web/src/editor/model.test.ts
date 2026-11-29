@@ -24,7 +24,10 @@ import {
 	type Draft,
 	draftFromRecord,
 	NOTE_LENGTH,
+	NOTE_UNITS,
 	newDraft,
+	noteFits,
+	noteLength,
 	type PlayAction,
 	parseAmount,
 	parseBb,
@@ -52,6 +55,7 @@ import {
 	setTableSize,
 	stackRounded,
 	stackText,
+	stackWaits,
 	standardPosts,
 	undo,
 	undoTarget,
@@ -816,6 +820,48 @@ describe("the unit a stack is shown in never changes the stack (review R1)", () 
 		expect(stackRounded(other, other.seats[0])).toBeNull();
 	});
 
+	test("no stack field shows a number in the wrong unit while the big blind isn't one", () => {
+		// The review's hand: 25 and 33.333 typed in big blinds, 12345 in chips.
+		let d = setStackUnit(allIn(), "bb");
+		d = setSeat(d, 2, { stack: "25" });
+		d = setSeat(d, 3, { stack: "33.333" });
+		d = setStackUnit(d, "chips");
+		d = setSeat(d, 1, { stack: "12345" });
+		const held = d.seats.map(({ stack, stackIn }) => ({ stack, stackIn }));
+		const shown = (draft: Draft) =>
+			draft.seats.map((seat) => stackText(draft, seat));
+		expect(shown(d)).toEqual(["12345", "15000", "20000"]);
+		for (const bb of ["", " ", "abc", "0"]) {
+			const chips = setField(d, "bb", bb);
+			// Under chips, the stacks held in big blinds can't be shown in chips.
+			expect(shown(chips)).toEqual(["12345", "", ""]);
+			expect(chips.seats.map((s) => stackWaits(chips, s))).toEqual([
+				false,
+				true,
+				true,
+			]);
+			// Under big blinds, the one held in chips can't be shown in them.
+			const inBb = setStackUnit(chips, "bb");
+			expect(shown(inBb)).toEqual(["", "25", "33.333"]);
+			// Nothing held changes.
+			for (const draft of [chips, inBb])
+				expect(
+					draft.seats.map(({ stack, stackIn }) => ({ stack, stackIn })),
+				).toEqual(held);
+		}
+		// A big blind on its way to 600 is a big blind: 6 makes 12,345 2057.5.
+		const typing = setStackUnit(setField(d, "bb", "6"), "bb");
+		expect(shown(typing)).toEqual(["2057.5", "25", "33.333"]);
+		// Back at 600, the fields are what they were.
+		expect(shown(setField(setField(d, "bb", ""), "bb", "600"))).toEqual(
+			shown(d),
+		);
+		// Typing into a field that waits sets that stack, in the unit shown.
+		const typed = setSeat(setField(d, "bb", ""), 2, { stack: "9000" });
+		expect(typed.seats[1]).toMatchObject({ stack: "9000", stackIn: "chips" });
+		expect(typed.seats[2]).toMatchObject({ stack: "33.333", stackIn: "bb" });
+	});
+
 	test("big blinds that aren't a whole chip are rounded where they are typed, and it shows", () => {
 		expect(readBb("20.58", 600)).toEqual({ amount: 12348, exact: true });
 		expect(readBb("20.581", 600)).toEqual({ amount: 12349, exact: false });
@@ -1312,8 +1358,43 @@ describe("the smaller findings of the review", () => {
 		// The editor's own notes stop at the limit, on a whole character.
 		const fresh = setNote(newDraft(), 0, "x".repeat(NOTE_LENGTH + 20));
 		expect(fresh.notes[0]).toHaveLength(NOTE_LENGTH);
-		const emoji = setNote(newDraft(), 0, `${"x".repeat(NOTE_LENGTH - 1)}🂡`);
-		expect(emoji.notes[0]).toBe("x".repeat(NOTE_LENGTH - 1));
 		expect(setNote(fresh, 0, "").notes).toEqual({});
+	});
+
+	test("a note is counted and cut by characters as a reader sees them (review R11)", () => {
+		const family = "👨‍👩‍👧";
+		const flag = "🇺🇸";
+		const thai = "ผู้เล่น"; // Four characters: ผู้, เ, ล่ and น.
+		expect(noteLength(family)).toBe(1);
+		expect(noteLength(flag)).toBe(1);
+		expect(noteLength(thai)).toBe(4);
+		expect(noteLength("🂡")).toBe(1);
+		// The review's case: the family is the 279th character, not five more.
+		const a = "a".repeat(278);
+		expect(setNote(newDraft(), 0, `${a}${family}`).notes[0]).toBe(
+			`${a}${family}`,
+		);
+		// Past the limit a family, a flag or a Thai letter goes whole or stays.
+		const full = `${"a".repeat(NOTE_LENGTH - 1)}${family}`;
+		expect(noteLength(full)).toBe(NOTE_LENGTH);
+		expect(setNote(newDraft(), 0, `${full}${flag}`).notes[0]).toBe(full);
+		const cut = setNote(newDraft(), 0, `${"a".repeat(279)}${family}${flag}`);
+		expect(cut.notes[0]).toBe(`${"a".repeat(279)}${family}`);
+		const thaiNote = setNote(newDraft(), 0, thai.repeat(80));
+		expect(thaiNote.notes[0]).toBe(thai.repeat(70));
+		expect(noteFits(thaiNote.notes[0] ?? "")).toBe(true);
+		// 280 emoji are a note the editor keeps; the counter counts them so.
+		const emoji = setNote(newDraft(), 0, "🂡".repeat(NOTE_LENGTH + 5));
+		expect(emoji.notes[0]).toBe("🂡".repeat(NOTE_LENGTH));
+		// Even long emoji fit 280 times within the code units.
+		const kiss = "👩🏻‍❤️‍💋‍👨🏼";
+		expect(kiss).toHaveLength(15);
+		expect(noteFits(kiss.repeat(NOTE_LENGTH))).toBe(true);
+		// Letters stacked with marks are cut at the code units, on a whole one.
+		const stacked = `a${"\u0301".repeat(40)}`;
+		expect(noteLength(stacked)).toBe(1);
+		const marks = setNote(newDraft(), 0, stacked.repeat(200)).notes[0] ?? "";
+		expect(marks).toBe(stacked.repeat(Math.floor(NOTE_UNITS / 41)));
+		expect(marks.length).toBeLessThanOrEqual(NOTE_UNITS);
 	});
 });

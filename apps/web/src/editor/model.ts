@@ -16,6 +16,7 @@ import {
 } from "@hand-replayer/engine";
 import {
 	buildTimeline,
+	graphemes,
 	positionNames,
 	type Timeline,
 } from "@hand-replayer/table";
@@ -42,8 +43,25 @@ export type ShowdownEntry = NonNullable<HandRecord["showdown"]>[number];
 export type DealtStreet = Exclude<Street, "preflop">;
 
 export const STREETS: readonly Street[] = ["preflop", "flop", "turn", "river"];
-/** The longest note the editor lets an action have. */
+/**
+ * The longest note the editor lets an action have, in characters as a reader
+ * sees them (`noteLength`): an emoji, a flag or a Thai letter with its marks
+ * is one.
+ */
 export const NOTE_LENGTH = 280;
+/**
+ * And in UTF-16 code units, 16 a character, so that a note of letters stacked
+ * with marks can't run to many kilobytes. Real text is inside it: a kiss with
+ * two skin tones, among the longest emoji, takes 15.
+ */
+export const NOTE_UNITS = 16 * NOTE_LENGTH;
+
+/** A note's length in characters as a reader sees them. */
+export const noteLength = (text: string) => graphemes(text).length;
+
+/** Whether a note is within the editor's limits. */
+export const noteFits = (text: string) =>
+	text.length <= NOTE_UNITS && noteLength(text) <= NOTE_LENGTH;
 
 /** Chips (or the currency), or big blinds. */
 export type StackUnit = "chips" | "bb";
@@ -606,12 +624,26 @@ function stackIn(draft: Draft, held: HeldStack, unit: StackUnit) {
 }
 
 /**
+ * Whether a seat's stack can't be shown in the unit the form shows stacks
+ * in: it is held in the other unit, and the big blind isn't a number to work
+ * it out with. Its field is then empty and says it needs the big blind, so it
+ * never shows a number in the wrong unit; the stack is still held as typed.
+ */
+export function stackWaits(draft: Draft, seat: SeatDraft): boolean {
+	return (
+		seat.stackIn !== draft.stackUnit && !parseAmount(draft.bb, moneyOf(draft))
+	);
+}
+
+/**
  * What a seat's stack field shows: the stack in the unit the form shows
- * stacks in. Showing changes nothing: 12,345 chips shown as `20.58` are still
- * 12,345 chips.
+ * stacks in, or nothing while it can't be worked out (`stackWaits`). Showing
+ * changes nothing: 12,345 chips shown as `20.58` are still 12,345 chips.
  */
 export const stackText = (draft: Draft, seat: SeatDraft): string =>
-	stackIn(draft, seat, draft.stackUnit) ?? seat.stack;
+	stackWaits(draft, seat)
+		? ""
+		: (stackIn(draft, seat, draft.stackUnit) ?? seat.stack);
 
 /**
  * The seat's stack in minor units, when its field doesn't say it exactly:
@@ -1410,21 +1442,25 @@ export function setShowdown(
 }
 
 /**
- * An action's note. The editor's own notes are at most `NOTE_LENGTH` long. A
- * longer one, which only another program can have written, is never cut: it
+ * An action's note. The editor's own notes are within `NOTE_LENGTH` and
+ * `NOTE_UNITS` (`noteFits`). A longer one, which only another program can
+ * have written, is never cut: it
  * stays as it is, and a change to it is taken only when it makes the note
  * shorter.
  */
 export function setNote(draft: Draft, index: number, text: string): Draft {
 	const { [index]: old = "", ...rest } = draft.notes;
-	if (text.length > NOTE_LENGTH && text.length >= old.length) {
-		if (old.length > NOTE_LENGTH) return draft;
-		// By whole characters, so that an emoji is never cut in half.
-		const chars = Array.from(text);
+	if (!noteFits(text) && text.length >= old.length) {
+		if (!noteFits(old)) return draft;
+		// By whole characters as a reader sees them, so that an emoji, a flag
+		// or a Thai letter with its marks is never cut.
 		let note = "";
-		for (const char of chars) {
-			if (note.length + char.length > NOTE_LENGTH) break;
+		let count = 0;
+		for (const char of graphemes(text)) {
+			if (count === NOTE_LENGTH || note.length + char.length > NOTE_UNITS)
+				break;
 			note += char;
+			count++;
 		}
 		return { ...draft, notes: { ...rest, [index]: note } };
 	}

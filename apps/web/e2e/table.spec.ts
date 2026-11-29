@@ -35,6 +35,13 @@ type Shot = {
 const LINK_NOTE =
 	"Solver output for this spot: https://example.com/ranges/btn-vs-bb/3bet-pot/turn-shove?stack=55bb&board=Ks7d2c9h&line=check-raise-all-in&note=compare-with-the-population-read then compare.";
 
+/**
+ * A note of characters made of several code points: Thai letters with their
+ * marks, flags, and a family joined from three emoji, in one run without
+ * spaces, so that its lines break inside it and its first page is cut in it.
+ */
+const CLUSTER_NOTE = `Thai, a family and flags: เล่น${"ผู้เล่นที่ปุ่มเรียกด้วยไพ่ที่ไม่ดี".repeat(2)}${"🇺🇸🇫🇷🇯🇵".repeat(2)}${"👨‍👩‍👧".repeat(20)} end.`;
+
 /** Width each shape is drawn at; half of the video sizes. */
 const WIDTH = { wide: 960, tall: 540, square: 720 };
 
@@ -46,7 +53,11 @@ async function open(page: Page, shot: Shot) {
 		]),
 	);
 	await page.goto(`/dev/table?${query}`);
-	await expect(page.locator('canvas[data-ready="true"]')).toBeVisible();
+	// A cold dev server, as `pnpm screenshots` starts, takes more than the
+	// default 5 s to build the route on its first visits.
+	await expect(page.locator('canvas[data-ready="true"]')).toBeVisible({
+		timeout: 30_000,
+	});
 }
 
 async function canvasPng(page: Page): Promise<Buffer> {
@@ -186,6 +197,18 @@ const shots: [name: string, shot: Shot][] = [
 			note: LINK_NOTE,
 		},
 	]),
+	// A note of Thai, joined emoji and flags, broken and cut only between
+	// characters as a reader sees them.
+	[
+		"note-clusters-tall-light",
+		{
+			fixture: "side-pot",
+			step: stepOfAction(sidePot, 15),
+			shape: "tall",
+			theme: "light",
+			note: CLUSTER_NOTE,
+		},
+	],
 	// Part-way through a tween: the flop bets are flying to the pot.
 	[
 		"side-pot-flop-sweep-wide-dark",

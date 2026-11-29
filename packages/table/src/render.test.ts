@@ -11,7 +11,7 @@ import {
 import { layoutTable } from "./layout";
 import { layoutFor, type RenderOptions, render } from "./render";
 import { themes } from "./theme";
-import { buildTimeline, sceneAt } from "./timeline";
+import { buildTimeline, READING, readingTime, sceneAt } from "./timeline";
 
 /**
  * A stand-in for a 2D context that writes down every call and every
@@ -400,6 +400,27 @@ describe("overlay", () => {
 			const next = nine.frames[squeeze.step + 1];
 			const turning = { ...sceneAt(nine, next.start), note };
 			expect(draw(turning).texts()).toEqual(expect.arrayContaining(lastPage));
+		});
+
+		it("shows a last page of one word for a second of the reading time", () => {
+			/** The lines of `text` drawn `read` of the way through the hold. */
+			const at = (text: string, read: number) => {
+				const scene = { ...sceneAt(nine, squeeze.end - 1), note: text };
+				const all = draw({ ...scene, noteRead: read }).texts();
+				return all.slice(draw({ ...scene, note: null }).texts().length);
+			};
+			// The note, then a word at a time until the last is a page of its own.
+			let long = note;
+			while (JSON.stringify(at(long, 1 - 1e-9)) !== '["…too."]') {
+				long += " too.";
+				expect(long.length).toBeLessThan(note.length + 200);
+			}
+			// Its share of the text would be under 2% of the time; it gets
+			// `READING.page` of the note's reading time.
+			const least = READING.page / readingTime(long);
+			expect(least).toBeGreaterThan(0.05);
+			expect(at(long, 1 - least + 1e-6)).toEqual(["…too."]);
+			expect(at(long, 1 - least - 1e-6)).not.toEqual(["…too."]);
 		});
 
 		it("shows every word of the note once, whole, across its pages", () => {

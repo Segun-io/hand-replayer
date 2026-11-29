@@ -161,8 +161,17 @@ export const DURATIONS: Record<StepKind, { tween: number; hold: number }> = {
 	award: { tween: 900, hold: 1800 },
 };
 
-/** The reading time of a note: a floor, then so much a character, up to a cap. */
-export const READING = { floor: 2000, base: 1000, perChar: 50, cap: 15000 };
+/**
+ * The reading time of a note: a floor, then so much a character, up to a cap.
+ * A note shown a page at a time gives each page at least `page` of it.
+ */
+export const READING = {
+	floor: 2000,
+	base: 1000,
+	perChar: 50,
+	cap: 15000,
+	page: 1000,
+};
 
 /**
  * How long a note stays on screen once its step has settled, in ms of real

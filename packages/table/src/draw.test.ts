@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	type Ctx,
+	fitText,
 	pageAt,
 	pageText,
 	type TextStyle,
@@ -160,5 +161,146 @@ describe("pageText", () => {
 		expect(pageAt(pages, 0.75)).toBe(1);
 		expect(pageAt(pages, 1)).toBe(1);
 		expect(pageAt([{ ink: 5 }], 1)).toBe(0);
+	});
+});
+
+describe("characters as a reader sees them", () => {
+	const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+	const clusters = (text: string) =>
+		Array.from(segmenter.segment(text), (s) => s.segment);
+	/** A context whose every character, as a reader sees it, is 10px wide. */
+	const seen = {
+		font: "",
+		letterSpacing: "0px",
+		measureText: (text: string) => ({ width: clusters(text).length * 10 }),
+	} as unknown as Ctx;
+	const THAI = "ผู้เล่นที่ปุ่มเรียกด้วยไพ่ที่ไม่ดี";
+	const FAMILY = "👨‍👩‍👧";
+	const FLAG = "🇺🇸";
+	/** Every character of `lines`, but the ellipses, is whole: one of `text`'s. */
+	const whole = (lines: string[], text: string) => {
+		const known = new Set(clusters(text));
+		return lines
+			.flatMap((line) => clusters(line))
+			.filter((c) => c !== "…" && c !== " " && !known.has(c));
+	};
+
+	it("wraps and cuts Thai, a joined family and a flag between characters", () => {
+		for (const text of [THAI.repeat(6), FAMILY.repeat(100), FLAG.repeat(100)]) {
+			// Measured by character, and by code point as the review measured.
+			for (const measure of [seen, ctx]) {
+				const lines = wrapText(measure, text, style, 300, 3);
+				expect(lines).toHaveLength(3);
+				// The ellipsis is a character of its own, not joined to the last.
+				expect(clusters(lines[2]).at(-1)).toBe("…");
+				expect(whole(lines, text)).toEqual([]);
+				for (const line of lines)
+					expect(textWidth(measure, line, style)).toBeLessThanOrEqual(300);
+			}
+			// Each full line holds 30 characters, the last 29 and the ellipsis.
+			const lines = wrapText(seen, text, style, 300, 3);
+			expect(clusters(lines[0])).toHaveLength(30);
+			expect(clusters(lines[2])).toHaveLength(30);
+		}
+		const mixed = `Thai ${THAI} family ${FAMILY.repeat(12)} flag ${FLAG.repeat(40)}`;
+		for (const measure of [seen, ctx])
+			expect(whole(wrapText(measure, mixed, style, 300, 3), mixed)).toEqual([]);
+		// Cut to fit, a family stays a family or goes.
+		const cut = fitText(
+			seen,
+			`${"a".repeat(28)}${FAMILY.repeat(3)}`,
+			style,
+			300,
+		);
+		expect(cut).toBe(`${"a".repeat(28)}${FAMILY}…`);
+		expect(fitText(ctx, `${"a".repeat(27)}${FAMILY}`, style, 300)).toBe(
+			`${"a".repeat(27)}…`,
+		);
+	});
+
+	it("pages a note of them without splitting one, and counts each once", () => {
+		const text = `${THAI.repeat(3)} ${FAMILY.repeat(45)} ${FLAG.repeat(45)} end`;
+		for (const page of pageText(ctx, text, style, 300, 3))
+			expect(whole(page.lines, text)).toEqual([]);
+		const pages = pageText(seen, text, style, 300, 3);
+		expect(pages.length).toBeGreaterThan(1);
+		for (const page of pages) expect(whole(page.lines, text)).toEqual([]);
+		const shown = pages
+			.flatMap((p) => p.lines)
+			.join("")
+			.replace(/[\s…]+/g, "");
+		expect(shown).toBe(text.replace(/\s+/g, ""));
+		expect(pages.reduce((n, p) => n + p.ink, 0)).toBe(
+			clusters(text.replace(/\s+/g, "")).length,
+		);
+	});
+});
+
+describe("a page's last line", () => {
+	it("doesn't cut a word that fits a line but not beside the ellipsis", () => {
+		// The review's note: a 30-character word fits a 300px line by itself.
+		const long = "abcdefghijklmnopqrstuvwxyzabcd";
+		const text = `aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll ${long} zz yy`;
+		const pages = pageText(ctx, text, style, 300, 3);
+		const shown = pages.flatMap((p) => p.lines);
+		expect(shown).toContain(long);
+		expect(pages).toEqual([
+			{
+				lines: [
+					"aaaa bbbb cccc dddd eeee ffff",
+					"gggg hhhh iiii jjjj kkkk llll…",
+				],
+				ink: 48,
+			},
+			{ lines: [long, "zz yy"], ink: 34 },
+		]);
+	});
+
+	it("still cuts a word wider than a line where the line ends", () => {
+		const text = `aaaa bbbb ${"x".repeat(70)} done`;
+		const pages = pageText(ctx, text, style, 300, 3);
+		expect(pages[0].lines).toEqual([
+			"aaaa bbbb",
+			"x".repeat(30),
+			`${"x".repeat(29)}…`,
+		]);
+	});
+});
+
+describe("pageAt with a least time a page", () => {
+	it("gives a short last page its least share, taken from the others", () => {
+		// The review's note: 225 and 4 characters over 15 s, 262 ms for the last.
+		const pages = [{ ink: 225 }, { ink: 4 }];
+		// By its share alone, the last page starts at 14.74 s.
+		expect(pageAt(pages, 0.98)).toBe(0);
+		expect(pageAt(pages, 0.99)).toBe(1);
+		// With a least share of 1 s in 15 s, it starts at 14 s.
+		const least = 1000 / 15000;
+		expect(pageAt(pages, 0.95, least)).toBe(1);
+		expect(pageAt(pages, 14 / 15 - 1e-9, least)).toBe(0);
+		expect(pageAt(pages, 14 / 15 + 1e-9, least)).toBe(1);
+	});
+
+	it("leaves pages alone that all have more than their least share", () => {
+		const pages = [{ ink: 30 }, { ink: 10 }];
+		for (const read of [0, 0.5, 0.74, 0.75, 0.9, 1])
+			expect(pageAt(pages, read, 0.2)).toBe(pageAt(pages, read));
+	});
+
+	it("shares the time evenly when the least shares don't all fit", () => {
+		const pages = [{ ink: 100 }, { ink: 1 }, { ink: 1 }, { ink: 1 }];
+		expect(pageAt(pages, 0.24, 0.5)).toBe(0);
+		expect(pageAt(pages, 0.26, 0.5)).toBe(1);
+		expect(pageAt(pages, 0.51, 0.5)).toBe(2);
+		expect(pageAt(pages, 0.76, 0.5)).toBe(3);
+	});
+
+	it("takes the time from the longer pages in proportion", () => {
+		// 0.1 each for the two short pages; 0.8 shared 3:1 by the others.
+		const pages = [{ ink: 60 }, { ink: 1 }, { ink: 20 }, { ink: 1 }];
+		expect(pageAt(pages, 0.6 - 1e-9, 0.1)).toBe(0);
+		expect(pageAt(pages, 0.6 + 1e-9, 0.1)).toBe(1);
+		expect(pageAt(pages, 0.7 + 1e-9, 0.1)).toBe(2);
+		expect(pageAt(pages, 0.9 + 1e-9, 0.1)).toBe(3);
 	});
 });

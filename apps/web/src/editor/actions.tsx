@@ -38,6 +38,9 @@ import {
 	legalAt,
 	type Next,
 	NOTE_LENGTH,
+	NOTE_UNITS,
+	noteFits,
+	noteLength,
 	type PlayAction,
 	parseAmount,
 	percentOfPot,
@@ -331,7 +334,7 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 	);
 	const note = draft.notes[index] ?? "";
 	// Only another program writes a note longer than the editor's own.
-	const tooLong = note.length > NOTE_LENGTH;
+	const tooLong = !noteFits(note);
 	// What the engine allows where this action is made.
 	const legal = useMemo(() => {
 		if (!sized || !compiled.shown) return undefined;
@@ -362,13 +365,13 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 						Note
 					</label>
 					<span className={`${label} tabular-nums`}>
-						{note.length} / {NOTE_LENGTH}
+						{noteLength(note)} / {NOTE_LENGTH}
 					</span>
 				</div>
 				<textarea
 					id={noteId}
 					rows={3}
-					maxLength={NOTE_LENGTH}
+					maxLength={NOTE_UNITS}
 					aria-describedby={tooLong ? `${noteId}-long` : undefined}
 					placeholder="What to notice about this action"
 					className={`${field} w-full resize-y px-3 py-2 text-[15px] leading-[1.4] placeholder:text-muted-foreground`}

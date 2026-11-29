@@ -1,5 +1,6 @@
 import type { Card } from "@hand-replayer/engine";
 import type { Point, Rect } from "./layout";
+import { graphemes } from "./text";
 import type { TableTheme } from "./theme";
 
 /** The 2D context of a canvas or an offscreen canvas. */
@@ -55,8 +56,9 @@ export function fitText(
 	maxWidth: number,
 ): string {
 	if (textWidth(ctx, text, style) <= maxWidth) return text;
-	// By whole characters, so that an emoji is never cut in half.
-	const chars = Array.from(text);
+	// By whole characters as a reader sees them, so that an emoji, a flag or
+	// a Thai letter with its marks is never cut.
+	const chars = graphemes(text);
 	const head = (cut: number) => chars.slice(0, cut).join("");
 	let cut = chars.length;
 	while (cut > 0 && textWidth(ctx, `${head(cut)}…`, style) > maxWidth) cut--;
@@ -94,8 +96,8 @@ export function wrapText(
 			}
 			lines.push(line);
 		}
-		// By whole characters, so that an emoji is never cut in half.
-		let word = Array.from(words[i]);
+		// By whole characters as a reader sees them (see `graphemes`).
+		let word = graphemes(words[i]);
 		while (!fits(word.join("")) && !onLastLine()) {
 			let cut = 1;
 			while (cut < word.length && fits(word.slice(0, cut + 1).join(""))) cut++;
@@ -308,8 +310,8 @@ export function drawChip(
 	ctx.stroke();
 }
 
-/** The characters of `text` that are not white space, by whole characters. */
-const inkOf = (text: string) => Array.from(text.replace(/\s+/g, "")).length;
+/** The characters of `text` that are not white space, as a reader sees them. */
+const inkOf = (text: string) => graphemes(text.replace(/\s+/g, "")).length;
 
 /**
  * Breaks `text` into pages of at most `maxLines` lines, for a bubble that
@@ -335,6 +337,8 @@ export function pageText(
 	const pages: { lines: string[]; ink: number }[] = [];
 	// The words still to show. A word wider than a line leaves its rest here.
 	const words = text.split(/\s+/).filter(Boolean);
+	// The words as the note has them, to tell a whole word from the rest of one.
+	const whole = [...words];
 	let i = 0;
 	while (i < words.length && pages.length < maxPages) {
 		// A later page starts with an ellipsis, unless the word it starts with
@@ -344,6 +348,11 @@ export function pageText(
 		const lines: string[] = [];
 		let body = "";
 		let ink = 0;
+		// Where each line of the page started, to end the page a line earlier.
+		const starts = [{ i, word: words[i], ink }];
+		// The line that ends the page, unless the page is ended earlier.
+		let last = maxLines - 1;
+		const startLine = () => starts.push({ i, word: words[i], ink });
 		const lineOf = (b: string) => (lines.length ? "" : lead) + b;
 		const withWord = (word: string) => lineOf(body ? `${body} ${word}` : word);
 		const place = (word: string) => {
@@ -356,7 +365,7 @@ export function pageText(
 		 * the word to come next.
 		 */
 		const cutWord = (end: string) => {
-			const chars = Array.from(words[i]);
+			const chars = graphemes(words[i]);
 			let cut = 1;
 			while (
 				cut < chars.length &&
@@ -368,7 +377,7 @@ export function pageText(
 			else i++;
 		};
 		while (i < words.length) {
-			if (lines.length === maxLines - 1) {
+			if (lines.length === last) {
 				const rest = withWord(words.slice(i).join(" "));
 				// Everything left fits: this is the last page.
 				if (fits(rest)) {
@@ -386,6 +395,22 @@ export function pageText(
 				}
 				while (i < words.length && fits(`${withWord(words[i])}…`))
 					place(words[i++]);
+				if (
+					!body &&
+					lines.length > 0 &&
+					words[i] === whole[i] &&
+					fits(lineOf(words[i]))
+				) {
+					// A whole word that fits a line, but not beside the ellipsis,
+					// isn't cut: the page ends a line earlier, and the word starts
+					// the next one.
+					lines.pop();
+					last = lines.length;
+					({ i, ink } = starts[last]);
+					words[i] = starts[last].word;
+					starts.length = last + 1;
+					continue;
+				}
 				if (!body) {
 					// A word too wide to end the line beside the ellipsis.
 					cutWord("…");
@@ -401,6 +426,7 @@ export function pageText(
 			if (body) {
 				lines.push(lineOf(body));
 				body = "";
+				startLine();
 				continue;
 			}
 			// A word wider than a line by itself starts a line and is broken
@@ -408,6 +434,7 @@ export function pageText(
 			cutWord("");
 			lines.push(lineOf(body));
 			body = "";
+			startLine();
 		}
 		if (body) lines.push(lineOf(body));
 		pages.push({ lines, ink });
@@ -416,18 +443,56 @@ export function pageText(
 }
 
 /**
- * The page of `pages` to show `read` of the way (0 to 1) through the time
- * the text is given, each page held for its share of the text.
+ * The share of the time each of `pages` is shown for: its share of the text,
+ * but at least `least` (0 to 1), which is taken from the other pages in
+ * proportion to theirs. When there isn't room for every page to have
+ * `least`, every page has the same share.
  */
-export function pageAt<T extends { ink: number }>(
-	pages: readonly T[],
+export function pageShares(
+	pages: readonly { ink: number }[],
+	least = 0,
+): number[] {
+	const floor = Math.min(least, 1 / pages.length);
+	const held = pages.map(() => false);
+	for (;;) {
+		const free = pages.filter((_, i) => !held[i]);
+		const freeInk = free.reduce((n, p) => n + p.ink, 0);
+		const left = 1 - (pages.length - free.length) * floor;
+		const shares = pages.map((p, i) =>
+			held[i] ? floor : freeInk ? (left * p.ink) / freeInk : left / free.length,
+		);
+		const short = shares.map((share, i) => !held[i] && share < floor);
+		if (!short.includes(true)) return shares;
+		for (const [i, s] of short.entries()) if (s) held[i] = true;
+	}
+}
+
+/**
+ * The page of `pages` to show `read` of the way (0 to 1) through the time
+ * the text is given, each page held for its share (see `pageShares`).
+ */
+export function pageAt(
+	pages: readonly { ink: number }[],
 	read: number,
+	least = 0,
 ): number {
 	const total = pages.reduce((n, p) => n + p.ink, 0);
+	const floor = Math.min(least, 1 / pages.length);
+	if (pages.every((p) => p.ink >= floor * total)) {
+		// No page is short: by whole characters, so a page turns exactly where
+		// its share of the text ends.
+		let ink = 0;
+		for (const [i, page] of pages.entries()) {
+			ink += page.ink;
+			if (read * total < ink) return i;
+		}
+		return pages.length - 1;
+	}
+	const shares = pageShares(pages, least);
 	let before = 0;
-	for (const [i, page] of pages.entries()) {
-		before += page.ink;
-		if (read * total < before) return i;
+	for (const [i, share] of shares.entries()) {
+		before += share;
+		if (read < before) return i;
 	}
 	return pages.length - 1;
 }
