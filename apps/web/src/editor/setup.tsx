@@ -17,6 +17,7 @@ import {
 	addPlayer,
 	anchorSeat,
 	blindMark,
+	buttonPlace,
 	type Compiled,
 	cardsInUse,
 	type Draft,
@@ -133,6 +134,7 @@ export function Setup(props: {
 				...choices,
 			];
 	const buttonOn = draft.seats.find((s) => s.seat === draft.buttonSeat);
+	const button = buttonPlace(draft, compiled.positions);
 	const empty = draft.tableSize - draft.seats.length;
 	const { posts } = compiled;
 	// Which "More settings" are open: the page's to know, and no part of the
@@ -315,11 +317,13 @@ export function Setup(props: {
 						aria-live="polite"
 						className="text-[15px] leading-[1.4] text-muted-foreground"
 					>
-						{draft.buttonSeat === anchor
+						{button.on === "hero"
 							? "The hero is on the button."
-							: buttonOn
-								? `The button is on ${called(draft.buttonSeat)}.`
-								: "The button is on an empty seat."}
+							: button.on === "player"
+								? `The button is on ${called(button.seat)}.`
+								: button.heroLast
+									? "The button is on the empty seat after the hero, so the hero acts last after the flop, as the BTN."
+									: "The button is on an empty seat."}
 					</p>
 				)}
 				<Segmented

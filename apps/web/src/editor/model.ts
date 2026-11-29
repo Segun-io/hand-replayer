@@ -1317,9 +1317,11 @@ export function setGame(draft: Draft, game: Draft["game"]): Draft {
 // The players and their seats. The form asks for no seat number: it asks for
 // the hero's position and works the seats and the button out
 // (`docs/design/editor.md`, "Players: the hero's position, not seat numbers").
-// A loaded hand keeps the seats it has. Seats are renumbered only to close a
-// gap (`compacted`), and everything that names a seat then moves with its
-// player (`renumbered`).
+// A loaded hand keeps the seats and the button it has (`loaded`): its seats
+// are renumbered only when the table is made smaller than a seat in use
+// (`compacted`), and everything that names a seat then moves with its player
+// (`renumbered`). A hand built here stays seated in order, so a player who
+// leaves it has the gap closed after them.
 
 const bySeat = (a: { seat: number }, b: { seat: number }) => a.seat - b.seat;
 
@@ -1422,6 +1424,16 @@ function buttonFor(order: readonly number[], position: string): number | null {
  */
 export const inOrder = (draft: Pick<Draft, "seats">): boolean =>
 	[...draft.seats].sort(bySeat).every((s, i) => s.seat === i + 1);
+
+/**
+ * Whether the hand was loaded (saved or imported) and not built here. A
+ * loaded hand's seats and button are what was played: adding or removing a
+ * player moves neither, so the two cancel out and the record is the one that
+ * was loaded. A hand built here has no seats of its own to keep: its players
+ * are seated in order, and its button follows the hero's position.
+ */
+export const loaded = (draft: Pick<Draft, "kept">): boolean =>
+	draft.kept.own !== undefined;
 
 /** The first number no seat can have: a player who left the table has one. */
 export const GHOST = 100;
@@ -1531,22 +1543,24 @@ function emptySeat(draft: Draft): number | null {
 }
 
 /**
- * The hero's position, to keep when a player is added or removed: it is the
- * form's field, and the button is worked out from it. Null with no hero,
- * when the field is the button's player, who keeps the button.
+ * The hero's position in a hand built here, to keep when a player is added
+ * or removed: it is the form's field, and the button is worked out from it.
+ * Null with no hero, when the field is the button's player, who keeps the
+ * button.
  */
 const fieldPosition = (draft: Draft): string | null =>
 	draft.heroSeat === null ? null : heldPosition(draft, anchorSeat(draft));
 
 /**
- * Adds a player in an empty seat (`emptySeat`), and nobody else moves. The
- * hero keeps their position: the button moves to keep it.
+ * The draft with a new player in the empty seat `seat`, and nobody else
+ * moved. In a loaded hand the button stays on its seat, so the hero's
+ * position is whatever the new number of players makes it. In a hand built
+ * here the hero keeps their position: the button moves to keep it.
  */
-export function addPlayer(draft: Draft): Draft {
-	const seat = emptySeat(draft);
-	if (seat === null) return draft;
-	const position = fieldPosition(draft);
+function seated(draft: Draft, seat: number): Draft {
 	const seats = [...draft.seats, blankSeat(draft, seat)].sort(bySeat);
+	if (loaded(draft)) return { ...draft, seats };
+	const position = fieldPosition(draft);
 	const order = from(
 		seats.map((s) => s.seat),
 		anchorSeat(draft),
@@ -1560,26 +1574,55 @@ export function addPlayer(draft: Draft): Draft {
 	};
 }
 
+/** Adds a player in an empty seat (`emptySeat`), as `seated` does. */
+export function addPlayer(draft: Draft): Draft {
+	const seat = emptySeat(draft);
+	return seat === null ? draft : seated(draft, seat);
+}
+
+/**
+ * The seat the button is on once the player in `seat` has left.
+ *
+ * In a loaded hand it stays on the seat it is on. When that is the seat of
+ * the player who leaves, the button is on an empty seat (a dead button),
+ * which is what the record then means: the blinds are still posted by the
+ * two players after it. Only with two players left does it go to a player,
+ * the next one after it, because heads-up the button posts the small blind:
+ * left on an empty seat it would take the small blind out of the hand.
+ *
+ * In a hand built here the hero keeps their position while the players left
+ * have one of that name, and the button moves to keep it. Otherwise it stays
+ * with its player, and passes to the next one when its player is the one who
+ * leaves.
+ */
+function buttonWithout(draft: Draft, seat: number): number {
+	const stay = draft.seats.map((s) => s.seat).filter((n) => n !== seat);
+	if (loaded(draft))
+		return stay.length === 2 && !stay.includes(draft.buttonSeat)
+			? clockwise(stay, draft.buttonSeat)[0]
+			: draft.buttonSeat;
+	const position = seat === draft.heroSeat ? null : fieldPosition(draft);
+	const passed =
+		draft.buttonSeat === seat ? clockwise(stay, seat)[0] : draft.buttonSeat;
+	return (
+		(position === null
+			? null
+			: buttonFor(from(stay, anchorSeat(draft)), position)) ?? passed
+	);
+}
+
 /**
  * Takes a player from the table. They are kept aside with what they did and
  * said, under a number no seat has, so that `restorePosts` can put the table
- * back as it was. Nobody else moves, except in a hand seated in order, which
- * closes the gap. The hero keeps their position while the players left have
- * one of that name; otherwise the button stays with its player, and passes
- * to the next one when its player is the one who leaves.
+ * back as it was. In a loaded hand nobody else moves and the button stays on
+ * its seat, so removing a player who was just added gives the hand as it was
+ * loaded. A hand built here closes the gap, so that it stays seated in
+ * order, and its button follows the hero's position (`buttonWithout`).
  */
 export function removePlayer(draft: Draft, seat: number): Draft {
 	if (draft.seats.length <= 2 || !draft.seats.some((s) => s.seat === seat))
 		return draft;
-	const position = seat === draft.heroSeat ? null : fieldPosition(draft);
-	const ordered = inOrder(draft);
-	const stay = draft.seats.map((s) => s.seat).filter((n) => n !== seat);
-	const passed =
-		draft.buttonSeat === seat ? clockwise(stay, seat)[0] : draft.buttonSeat;
-	const buttonSeat =
-		(position === null
-			? null
-			: buttonFor(from(stay, anchorSeat(draft)), position)) ?? passed;
+	const buttonSeat = buttonWithout(draft, seat);
 	const ghost = nextGhost(draft);
 	const moved = renumbered(draft, new Map([[seat, ghost]]));
 	const player = moved.seats.find((s) => s.seat === ghost) as SeatDraft;
@@ -1594,25 +1637,47 @@ export function removePlayer(draft: Draft, seat: number): Draft {
 			...(moved.heroSeat === ghost ? { unseatedHero: ghost } : {}),
 		},
 	};
-	return ordered ? compacted(without) : without;
+	return loaded(draft) ? without : compacted(without);
 }
 
 /**
- * Seats at the table. More seats come with a player each (`addPlayer`). With
- * fewer, the last players of the rows leave while there are more players
- * than seats, and only when a player then sits in a seat the table no longer
- * has are the players seated in order again (`compacted`).
+ * Seats at the table. More seats come with a player each: in a loaded hand
+ * the player sits in the seat that was added, and in a hand built here in
+ * the next seat after the players (`addPlayer`), which keeps it seated in
+ * order.
+ *
+ * Fewer seats take players away in the order that undoes that, and never the
+ * hero. First, in a loaded hand, the players it didn't have who sit in a seat
+ * the table no longer has: one seat more and one seat fewer is then the hand
+ * as it was loaded, whatever was typed for the player in between. Then, in
+ * every hand, the player in the highest seat while there are more players
+ * than seats: the one the last seat added came with, and in a hand built
+ * here whose hero is its first player, the last row. Only when a player then
+ * still sits in a seat the table no longer has are the players seated in
+ * order (`compacted`), which is the one way a loaded hand's seats are
+ * renumbered.
  */
 export function setTableSize(draft: Draft, tableSize: number): Draft {
 	if (tableSize === draft.tableSize) return draft;
 	if (tableSize > draft.tableSize) {
 		let next: Draft = { ...draft, tableSize };
-		for (let n = draft.tableSize; n < tableSize; n++) next = addPlayer(next);
+		for (let seat = draft.tableSize + 1; seat <= tableSize; seat++)
+			next = loaded(next) ? seated(next, seat) : addPlayer(next);
 		return next;
 	}
+	/** The seats of everyone but the hero, the highest first. */
+	const others = (d: Draft) =>
+		d.seats
+			.map((s) => s.seat)
+			.filter((seat) => seat !== d.heroSeat)
+			.sort((a, b) => b - a);
 	let next = draft;
+	if (loaded(draft))
+		for (const seat of others(draft))
+			if (seat > tableSize && ownSeat(next, seat) === undefined)
+				next = removePlayer(next, seat);
 	while (next.seats.length > Math.max(2, tableSize))
-		next = removePlayer(next, tableOrder(next).at(-1)?.seat as number);
+		next = removePlayer(next, others(next)[0]);
 	if (next.seats.some((s) => s.seat > tableSize)) next = compacted(next);
 	if (next.buttonSeat > tableSize) next = buttonOnPlayer(next);
 	return { ...next, tableSize };
@@ -1665,6 +1730,38 @@ export function setCards(
 		showdown: cards
 			? draft.showdown
 			: draft.showdown.filter((e) => !(e.seat === seat && e.type === "show")),
+	};
+}
+
+/** Where the button is, for the line under "Hero's position". */
+export type ButtonPlace =
+	| { on: "hero" }
+	| { on: "player"; seat: number }
+	/**
+	 * `heroLast`: the hero is the last player before the empty seat, and is
+	 * named BTN for it. After the flop the hero then acts last, as a player
+	 * on the button does.
+	 */
+	| { on: "empty"; heroLast: boolean };
+
+/**
+ * Where the button is, when the form has a hero. `positions` are the names
+ * the hand has now (`Compiled.positions`).
+ */
+export function buttonPlace(
+	draft: Draft,
+	positions: Record<number, string>,
+): ButtonPlace {
+	const hero = anchorSeat(draft);
+	const seats = draft.seats.map((s) => s.seat);
+	if (draft.buttonSeat === hero) return { on: "hero" };
+	if (seats.includes(draft.buttonSeat))
+		return { on: "player", seat: draft.buttonSeat };
+	return {
+		on: "empty",
+		heroLast:
+			positions[hero] === "BTN" &&
+			clockwise(seats, draft.buttonSeat).at(-1) === hero,
 	};
 }
 

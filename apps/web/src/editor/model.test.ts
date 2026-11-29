@@ -581,15 +581,15 @@ describe("building the tournament hand", () => {
 		d = setButton(setHero(d, null), 8);
 		expect(compile(d).positions).toMatchObject({ 8: "BTN", 1: "SB", 2: "BB" });
 		d = setHero(d, 5);
-		// Fewer seats at the table: the last players of the rows leave, never
-		// the hero, who is the first row.
+		// Fewer seats at the table: the players in the highest seats leave,
+		// never the hero, who then moves down to a seat the table has.
 		d = setTableSize(d, 4);
 		expect(d.seats.map((s) => s.name)).toEqual(
-			[6, 7, 8, 9].map((n) => `Player ${n}`),
+			[1, 3, 4, 6].map((n) => `Player ${n}`),
 		);
 		expect(d.seats.map((s) => s.seat)).toEqual([1, 2, 3, 4]);
-		expect(d.heroSeat).toBe(1);
-		expect(d.seats[0].cards).toEqual(["Ah", "Ad"]);
+		expect(d.heroSeat).toBe(4);
+		expect(d.seats[3].cards).toEqual(["Ah", "Ad"]);
 		expect(compile(d).problems).toEqual([]);
 		// Two players always stay.
 		d = setTableSize(d, 2);
@@ -1133,21 +1133,16 @@ describe("an edit changes only what was changed (review R2)", () => {
 					(x) => setField(x, "straddle", x.straddle ? "" : "99"),
 				],
 				["the button", (x) => setButton(x, other)],
+				// A player who comes or goes leaves a loaded hand's button on its
+				// seat, also when the one who goes is the player on it.
 				["the players at the table", (x) => removePlayer(x, other)],
+				["the players at the table", (x) => removePlayer(x, x.buttonSeat)],
 				["the players at the table", (x) => setTableSize(x, 9)],
 			];
 			for (const [by, change] of changes) {
 				const changed = change(d);
 				const c = compile(changed);
-				// The hero keeps their position when a player comes or goes, and
-				// the button moves to keep it: then the button changed too.
-				const button = changed.kept.own?.[changed.buttonSeat];
-				const moved =
-					by === "the players at the table" && button !== d.buttonSeat;
-				expect(c.posts, by).toEqual({
-					kind: "replaced",
-					by: moved ? ["the button", by] : [by],
-				});
+				expect(c.posts, by).toEqual({ kind: "replaced", by: [by] });
 				// The hand that can be played now has the usual posts.
 				if (c.base) expect(c.base.actions).toEqual(standardPosts(c.base));
 				// Nothing of the record's own posts is lost.

@@ -22,6 +22,7 @@ import {
 	addAction,
 	addPlayer,
 	anchorSeat,
+	buttonPlace,
 	compile,
 	type Draft,
 	draftFromRecord,
@@ -557,6 +558,57 @@ describe("adding and removing players", () => {
 		expect(inOrder(spare)).toBe(true);
 	});
 
+	test("a full table built here: seats added and taken away again are the same hand, whoever the hero is", () => {
+		for (const count of [2, 3, 6, 7])
+			for (const hero of [1, 2, count])
+				for (const position of POSITIONS[count]) {
+					const d = setPosition(setHero(table(count), hero), position);
+					const before = compile(d).record ?? compile(d).base;
+					expect(before).not.toBeNull();
+					for (const up of [1, 2]) {
+						const more = setTableSize(d, count + up);
+						expect(more.seats).toHaveLength(count + up);
+						// The players who came with the seats are the ones who go.
+						const back = setTableSize(more, count);
+						expect(back.seats, `${count} ${hero} ${position}`).toEqual(d.seats);
+						expect(back.heroSeat).toBe(hero);
+						const c = compile(back);
+						expect(c.record ?? c.base).toEqual(before);
+					}
+				}
+	});
+
+	test("a table built here with a seat to spare: the player who came with a seat stays while there is a seat for them", () => {
+		// Five players at six seats, then seven seats and six again: the sixth
+		// player has a seat at the table of six, so nobody has to leave.
+		const five = removePlayer(table(6), 6);
+		const back = setTableSize(setTableSize(five, 7), 6);
+		expect(back.seats.map((s) => s.name)).toEqual([
+			"P1",
+			"P2",
+			"P3",
+			"P4",
+			"P5",
+			"Player 6",
+		]);
+		expect(inOrder(back)).toBe(true);
+		expect(compile(back).problems).toEqual([]);
+	});
+
+	test("fewer seats take the highest seats, never the hero's", () => {
+		// The hero is the fourth of six players. Three seats: the players in
+		// seats 6 and 5 leave, then the one in seat 3, and the hero moves down.
+		const d = setHero(table(6), 4);
+		const small = setTableSize(d, 3);
+		expect(small.seats.map((s) => `${s.seat} ${s.name}`)).toEqual([
+			"1 P1",
+			"2 P2",
+			"3 P4",
+		]);
+		expect(small.heroSeat).toBe(3);
+		expect(compile(small).problems).toEqual([]);
+	});
+
 	test("with no hero the form asks for the button, which stays with its player", () => {
 		let d = setHero(table(6), null);
 		expect(anchorSeat(d)).toBe(1);
@@ -791,26 +843,30 @@ describe("a loaded hand keeps its own seats", () => {
 	);
 
 	test.each(imported)(
-		"$name: a player added or removed moves nobody else, and the table can be put back",
+		"$name: a player added or removed moves nobody else and leaves the button on its seat",
 		({ record }) => {
 			const d = draftFromRecord(record);
 			const before = compile(d).record;
-			const ordered = inOrder(d);
 			for (const s of d.seats) {
 				if (d.seats.length === 2) continue;
 				const without = removePlayer(d, s.seat);
 				const others = d.seats.filter((p) => p.seat !== s.seat);
-				// The others keep their seats, unless the hand is seated in order
-				// and closes the gap; either way they keep their order.
-				expect(without.seats.map((p) => p.name)).toEqual(
-					others.map((p) => p.name),
+				// The others keep their seats: a loaded hand closes no gap.
+				expect(without.seats).toEqual(others);
+				expect(without.tableSize).toBe(d.tableSize);
+				expect(without.actions.map((a) => a.seat)).toEqual(
+					d.actions.map((a) => (a.seat === s.seat ? GHOST : a.seat)),
 				);
-				if (!ordered)
-					expect(without.seats.map((p) => p.seat)).toEqual(
-						others.map((p) => p.seat),
+				// The button is on the seat the hand has it on, with its player
+				// or without. Only with two players left does it go to a player.
+				if (others.length > 2 || s.seat !== d.buttonSeat)
+					expect(without.buttonSeat).toBe(d.buttonSeat);
+				else
+					expect(without.buttonSeat).toBe(
+						others.find((p) => p.seat > s.seat)?.seat ?? others[0].seat,
 					);
-				else expect(inOrder(without)).toBe(true);
-				// Everything is back exactly, whatever was renumbered.
+				// In the model the table can be put back whatever the hand is (the
+				// page offers it for a hand whose blinds were posted another way).
 				expect(compile(restorePosts(without)).record).toEqual(before);
 				// A player added to the gap is a new player; putting the table
 				// back gives the seat to the one the hand had.
@@ -821,6 +877,7 @@ describe("a loaded hand keeps its own seats", () => {
 				const more = addPlayer(d);
 				expect(more.seats.filter((p) => !d.seats.includes(p))).toHaveLength(1);
 				for (const p of d.seats) expect(more.seats).toContain(p);
+				expect(more.buttonSeat).toBe(d.buttonSeat);
 				expect(compile(restorePosts(more)).record).toEqual(before);
 			}
 		},
@@ -1043,5 +1100,413 @@ describe("a loaded hand keeps its own seats", () => {
 		]);
 		// The hero keeps the cutoff: the button is still on the next player.
 		expect(compile(more).positions[5]).toBe("CO");
+	});
+});
+
+// The review of #114. A loaded hand's seats and button are what was played,
+// so two edits that cancel out give the record that was loaded: the same
+// fingerprint, and its original text kept.
+describe("a loaded hand: edits that cancel out give the record that was loaded", () => {
+	/** The record as the editor spells it: seats in seat order. */
+	const spelled = (record: HandRecord): HandRecord => ({
+		...record,
+		seats: [...record.seats].sort((a, b) => a.seat - b.seat),
+	});
+	/** What names a seat in the draft. */
+	const seating = (x: Draft) => ({
+		seats: x.seats,
+		button: x.buttonSeat,
+		hero: x.heroSeat,
+		size: x.tableSize,
+		actions: x.actions,
+		showdown: x.showdown,
+	});
+	/** The draft compiles to the hand as it was loaded, text and all. */
+	function same(draft: Draft, record: HandRecord, what: string) {
+		const c = compile(draft);
+		expect(c.problems, what).toEqual([]);
+		const saved = recordToSave(c.record as HandRecord);
+		expect(saved, what).toEqual(spelled(record));
+		expect(fingerprint(saved), what).toBe(record.source?.fingerprint);
+		expect(saved.source?.rawText, what).toBe(record.source?.rawText);
+		expect(saved.source?.rawText, what).toBeTruthy();
+	}
+	const gaps = (record: HandRecord) => record.tableSize - record.seats.length;
+	const roomy = imported.filter(({ record }) => gaps(record) > 0);
+
+	test("there are loaded hands with one empty seat, with several, and with none", () => {
+		// One empty seat is the case the review found: filling it makes the
+		// hand seated in order when the seat is the last one or the first.
+		expect(
+			roomy.filter(({ record }) => gaps(record) === 1).length,
+		).toBeGreaterThan(2);
+		expect(roomy.some(({ record }) => gaps(record) > 1)).toBe(true);
+		expect(imported.some(({ record }) => gaps(record) === 0)).toBe(true);
+		expect(
+			roomy.some(({ record }) => inOrder(addPlayer(draftFromRecord(record)))),
+		).toBe(true);
+		expect(imported.some(({ record }) => record.tableSize < 9)).toBe(true);
+	});
+
+	test.each(roomy)("$name: a player added and removed again", ({ record }) => {
+		const d = draftFromRecord(record);
+		const more = addPlayer(d);
+		const added = more.seats.find((s) => !d.seats.includes(s));
+		if (!added) throw new Error("Nobody was added");
+		// Nobody else moved, and the button is where the hand has it.
+		expect(more.seats.filter((s) => s !== added)).toEqual(d.seats);
+		expect(more.buttonSeat).toBe(d.buttonSeat);
+		expect(more.heroSeat).toBe(d.heroSeat);
+		const back = removePlayer(more, added.seat);
+		expect(seating(back)).toEqual(seating(d));
+		same(back, record, "added and removed");
+		// Also once the new player has a name, a stack and cards.
+		let typed = setSeat(more, added.seat, { name: "Somebody new" });
+		typed = setSeat(typed, added.seat, { stack: "1234" });
+		same(removePlayer(typed, added.seat), record, "typed, then removed");
+		// Every empty seat filled, and emptied in either order.
+		let full = d;
+		const seats: number[] = [];
+		while (full.seats.length < full.tableSize) {
+			const next = addPlayer(full);
+			seats.push(
+				next.seats.find((s) => !full.seats.includes(s))?.seat as number,
+			);
+			full = next;
+		}
+		expect(seats).toHaveLength(gaps(record));
+		for (const order of [seats, [...seats].reverse()]) {
+			let emptied = full;
+			// (Two players always stay, so a heads-up hand keeps both.)
+			for (const seat of order) emptied = removePlayer(emptied, seat);
+			expect(seating(emptied)).toEqual(seating(d));
+			same(emptied, record, "filled and emptied");
+		}
+	});
+
+	test.each(imported.filter(({ record }) => record.tableSize < 9))(
+		"$name: seats at the table made more and back",
+		({ record }) => {
+			const d = draftFromRecord(record);
+			const size = d.tableSize;
+			for (const up of [1, 2, 9 - size]) {
+				if (size + up > 9) continue;
+				const more = setTableSize(d, size + up);
+				// A player came with each seat, and sits in it. Nobody else
+				// moved, and the button is where the hand has it.
+				expect(
+					more.seats.filter((s) => !d.seats.includes(s)).map((s) => s.seat),
+				).toEqual(Array.from({ length: up }, (_, i) => size + 1 + i));
+				for (const p of d.seats) expect(more.seats).toContain(p);
+				expect(more.buttonSeat).toBe(d.buttonSeat);
+				const back = setTableSize(more, size);
+				expect(seating(back), `+${up}`).toEqual(seating(d));
+				same(back, record, `+${up} and back`);
+				// A seat at a time.
+				let stepped = more;
+				for (let n = size + up - 1; n >= size; n--) {
+					stepped = setTableSize(stepped, n);
+					expect(stepped.seats).toHaveLength(d.seats.length + n - size);
+				}
+				same(stepped, record, `+${up} and back by ones`);
+				// The player who came with a seat goes with it, whatever was typed
+				// for them meanwhile; they are kept aside like anyone who leaves.
+				let typed = setSeat(more, size + 1, { name: "Somebody new" });
+				typed = setCards(
+					setSeat(typed, size + 1, { stack: "1234" }),
+					size + 1,
+					null,
+				);
+				const gone = setTableSize(typed, size);
+				same(gone, record, `+${up}, typed, and back`);
+				expect(
+					Object.values(gone.kept.unseated ?? {}).map((s) => s.name),
+				).toContain("Somebody new");
+			}
+		},
+	);
+
+	test.each(imported)(
+		"$name: the hero's position changed and back, and another hero and back",
+		({ record }) => {
+			const d = draftFromRecord(record);
+			const anchor = anchorSeat(d);
+			const held = compile(d).positions[anchor];
+			for (const { value } of positionChoices(d.seats.length)) {
+				if (value === held) continue;
+				const moved = setPosition(d, value);
+				expect(moved.buttonSeat).not.toBe(d.buttonSeat);
+				// Back by the select, where it offers the position the hand had;
+				// back by the button's player with no hero.
+				const back =
+					d.heroSeat === null
+						? setButton(moved, d.buttonSeat)
+						: setPosition(moved, held);
+				same(back, record, `${value} and back`);
+			}
+			for (const s of d.seats) {
+				if (s.seat === d.heroSeat) continue;
+				same(setHero(setHero(d, s.seat), d.heroSeat), record, "another hero");
+			}
+			same(setHero(setHero(d, null), d.heroSeat), record, "no hero");
+		},
+	);
+
+	test("the hero's own seat is never taken to make the table smaller", () => {
+		const { record } = roomy.find(
+			({ record }) => record.tableSize < 9 && record.seats.length > 2,
+		) as (typeof roomy)[number];
+		const d = draftFromRecord(record);
+		const size = d.tableSize;
+		// The player who came with the seventh seat is made the hero. The
+		// table of six has no seat for them, so the players are seated in order.
+		const small = setTableSize(
+			setHero(setTableSize(d, size + 1), size + 1),
+			size,
+		);
+		expect(small.seats).toHaveLength(d.seats.length + 1);
+		expect(small.heroSeat).not.toBeNull();
+		expect(small.seats.find((s) => s.seat === small.heroSeat)?.name).toMatch(
+			/^Player \d$/,
+		);
+		expect(Math.max(...small.seats.map((s) => s.seat))).toBeLessThanOrEqual(
+			size,
+		);
+	});
+});
+
+describe("a loaded hand's button is what was played", () => {
+	const posted = (r: HandRecord | null, kind: string) =>
+		r?.actions.find((a) => a.type === "post" && a.kind === kind)?.seat;
+	const none = { actions: [], board: {}, showdown: [], notes: {} };
+	/** The seats in the order they act on the flop, after a call from everyone. */
+	function flopOrder(draft: Draft): number[] {
+		let d: Draft = { ...draft, ...none };
+		for (let c = compile(d); c.next.kind === "act"; c = compile(d))
+			d = act(
+				d,
+				c.next.legal.some((l) => l.type === "check") ? "check" : "call",
+			);
+		d = setStreet(d, "flop", ["Ah", "Kc", "5d"]);
+		const order: number[] = [];
+		for (let c = compile(d); c.next.kind === "act"; c = compile(d)) {
+			order.push(c.next.seat);
+			d = act(d, "check");
+		}
+		return order;
+	}
+
+	test("the review's hand: a new player leaves the button and the blinds where they were, and the hero's position is the one it now is", () => {
+		// Seats 2 to 6 of six, the button in seat 2, the hero in seat 6.
+		const record = imported.find(
+			({ name }) => name === "pokerstars_cash.txt #1",
+		)?.record;
+		if (!record) throw new Error("No pokerstars_cash.txt");
+		expect(record.seats.map((s) => s.seat)).toEqual([2, 3, 4, 5, 6]);
+		expect([record.buttonSeat, record.heroSeat]).toEqual([2, 6]);
+		const d = draftFromRecord(record);
+		expect(compile(d).positions).toEqual({
+			2: "BTN",
+			3: "SB",
+			4: "BB",
+			5: "UTG",
+			6: "CO",
+		});
+		// The new player sits in seat 1, between the hero and the button.
+		const more = addPlayer(d);
+		expect(more.seats.map((s) => s.seat)).toEqual([1, 2, 3, 4, 5, 6]);
+		expect(more.buttonSeat).toBe(2);
+		const c = compile(more);
+		// Everyone the hand had is where they were round the button, and the
+		// same two players post the blinds. The hero is one further from it.
+		expect(c.positions).toEqual({
+			1: "CO",
+			2: "BTN",
+			3: "SB",
+			4: "BB",
+			5: "UTG",
+			6: "HJ",
+		});
+		expect(posted(c.base, "sb")).toBe(posted(record, "sb"));
+		expect(posted(c.base, "bb")).toBe(posted(record, "bb"));
+		expect(c.base?.buttonSeat).toBe(record.buttonSeat);
+	});
+
+	test("the player on the button leaves: the button stays on the seat, now empty, and the blinds with the same players", () => {
+		const { gapped } = withGaps();
+		// Players in seats 2, 4, 5 (the hero, in the cutoff), 7 and 9: P2 is on
+		// the button in seat 7, right after the hero.
+		const d = draftFromRecord(gapped);
+		expect(d.buttonSeat).toBe(7);
+		const without = removePlayer(d, 7);
+		expect(without.buttonSeat).toBe(7);
+		expect(without.seats.map((s) => s.seat)).toEqual([2, 4, 5, 9]);
+		const c = compile({ ...without, ...none });
+		expect(c.problems).toEqual([]);
+		expect(validate(c.base as HandRecord)).toEqual([]);
+		expect(posted(c.base, "sb")).toBe(posted(gapped, "sb"));
+		expect(posted(c.base, "bb")).toBe(posted(gapped, "bb"));
+		// The blinds keep their names, and the hero, the last player before the
+		// empty seat, is named for the button.
+		const names = (x: Draft) => {
+			const positions = compile(x).positions;
+			return Object.fromEntries(
+				x.seats.map((s) => [s.name, positions[s.seat]]),
+			);
+		};
+		expect(names(without)).toEqual({ P1: "BTN", P3: "SB", P4: "BB", P5: "CO" });
+		expect(buttonPlace(without, c.positions)).toEqual({
+			on: "empty",
+			heroLast: true,
+		});
+		// Which is what the engine plays: after the flop the hero acts last.
+		expect(flopOrder(without)).toEqual([9, 2, 4, 5]);
+		// Another hero is not the last before the empty seat, and not the BTN.
+		const other = setHero(without, 9);
+		expect(buttonPlace(other, compile(other).positions)).toEqual({
+			on: "empty",
+			heroLast: false,
+		});
+		// The table as it was, in the model.
+		expect(compile(restorePosts(without)).record).toEqual(gapped);
+		// New players fill the empty seats: the one who takes the button's
+		// seat is on the button, which never moved.
+		let filled = without;
+		while (!filled.seats.some((s) => s.seat === 7)) {
+			filled = addPlayer(filled);
+			expect(filled.buttonSeat).toBe(7);
+		}
+		expect(buttonPlace(filled, compile(filled).positions)).toEqual({
+			on: "player",
+			seat: 7,
+		});
+		expect(compile(filled).positions[7]).toBe("BTN");
+		// A table of six: seats 7 and 9 are gone, so the players are seated in
+		// order and the button goes to the player before it, the hero.
+		const small = setTableSize(without, 6);
+		expect(small.seats.find((s) => s.seat === small.buttonSeat)?.name).toBe(
+			"P1",
+		);
+		expect(names(small)).toEqual(names(without));
+	});
+
+	test("with two players left the button goes to a player: the next one, who posts the small blind", () => {
+		for (const position of POSITIONS[3]) {
+			const record = compile(setPosition(table(3), position))
+				.base as HandRecord;
+			const d = draftFromRecord(record);
+			const without = removePlayer(d, d.buttonSeat);
+			expect(without.seats).toHaveLength(2);
+			expect(without.seats.map((s) => s.seat)).toContain(without.buttonSeat);
+			const c = compile(without);
+			expect(c.problems).toEqual([]);
+			// The same two players post the same blinds.
+			expect(posted(c.base, "sb")).toBe(posted(record, "sb"));
+			expect(posted(c.base, "bb")).toBe(posted(record, "bb"));
+			expect(without.buttonSeat).toBe(posted(record, "sb"));
+			// A blind leaves instead: the button stays with its player.
+			for (const seat of d.seats.map((s) => s.seat))
+				if (seat !== d.buttonSeat)
+					expect(removePlayer(d, seat).buttonSeat).toBe(d.buttonSeat);
+		}
+	});
+
+	test("every loaded hand: when the player on the button leaves, the same players post the blinds", () => {
+		let dead = 0;
+		let headsUp = 0;
+		for (const { name, record } of imported) {
+			const d = draftFromRecord(record);
+			if (d.seats.length === 2 || !d.kept.postsFor?.usual) continue;
+			const without = removePlayer(d, d.buttonSeat);
+			const c = compile({ ...without, ...none });
+			// (A straddle has nobody to post it heads-up, which the setup says.)
+			if (!c.base) continue;
+			expect(posted(c.base, "sb"), name).toBe(posted(record, "sb"));
+			expect(posted(c.base, "bb"), name).toBe(posted(record, "bb"));
+			if (without.seats.some((s) => s.seat === without.buttonSeat)) headsUp++;
+			else dead++;
+		}
+		expect(dead).toBeGreaterThan(10);
+		expect(headsUp).toBeGreaterThan(0);
+	});
+
+	test("the line about an empty button seat says the hero acts last only when the engine has the hero act last", () => {
+		let last = 0;
+		let plain = 0;
+		for (const count of [3, 4, 5, 6, 7, 8, 9])
+			for (const position of POSITIONS[count]) {
+				const record = compile(setPosition(table(count, 9), position))
+					.base as HandRecord;
+				const d = draftFromRecord(record);
+				// The hero is on the button: it is not empty when the hero stays.
+				if (d.buttonSeat === d.heroSeat) continue;
+				const without = removePlayer(d, d.buttonSeat);
+				const c = compile(without);
+				expect(c.problems).toEqual([]);
+				const place = buttonPlace(without, c.positions);
+				const hero = without.heroSeat as number;
+				if (count === 3) {
+					// Two players left: the button is on a player.
+					expect(place.on).not.toBe("empty");
+					continue;
+				}
+				if (place.on !== "empty") throw new Error("The button has a player");
+				// The select says BTN exactly when the line explains it.
+				expect(place.heroLast).toBe(c.positions[hero] === "BTN");
+				expect(place.heroLast).toBe(flopOrder(without).at(-1) === hero);
+				if (place.heroLast) last++;
+				else plain++;
+			}
+		expect(last).toBe(6);
+		expect(plain).toBeGreaterThan(20);
+		// A loaded hand with the button on an empty seat, for each of its
+		// players as the hero: with the usual blinds round it, and with blinds
+		// posted another way (a dead small blind: the first player after the
+		// button posts the big blind), which are kept "as posted".
+		const { gapped } = withGaps();
+		const usual = draftFromRecord({ ...gapped, buttonSeat: 8 });
+		expect(compile(usual).posts).toEqual({ kind: "usual" });
+		const { showdown: _s, notes: _n, ...setup } = gapped;
+		const asPosted = draftFromRecord({
+			...setup,
+			buttonSeat: 8,
+			actions: [
+				{ seat: 9, street: "preflop", type: "post", kind: "bb", amount: 100 },
+			],
+			board: {},
+		});
+		expect(compile(asPosted).posts).toEqual({ kind: "kept" });
+		expect(compile(asPosted).problems).toEqual([]);
+		for (const dead of [usual, asPosted])
+			for (const s of dead.seats) {
+				const as = setHero(dead, s.seat);
+				const place = buttonPlace(as, compile(as).positions);
+				expect(place).toEqual({ on: "empty", heroLast: s.seat === 7 });
+				expect(flopOrder(as).at(-1)).toBe(7);
+			}
+		// Heads-up with the button on an empty seat, which only an import can
+		// have: the player before it is named BTN and acts last after the flop.
+		const two = draftFromRecord({
+			...(compile(table(2, 3)).base as HandRecord),
+			buttonSeat: 3,
+			actions: [
+				{ seat: 1, street: "preflop", type: "post", kind: "bb", amount: 100 },
+			],
+		});
+		expect(compile(two).problems).toEqual([]);
+		for (const seat of [1, 2]) {
+			const as = setHero(two, seat);
+			const place = buttonPlace(as, compile(as).positions);
+			expect(place).toEqual({ on: "empty", heroLast: seat === 2 });
+		}
+		expect(flopOrder(two).at(-1)).toBe(2);
+		// With the button on a player the line names the player, or the hero.
+		const d = setPosition(table(6), "CO");
+		expect(buttonPlace(d, compile(d).positions)).toEqual({
+			on: "player",
+			seat: 2,
+		});
+		const on = setPosition(d, "BTN");
+		expect(buttonPlace(on, compile(on).positions)).toEqual({ on: "hero" });
 	});
 });

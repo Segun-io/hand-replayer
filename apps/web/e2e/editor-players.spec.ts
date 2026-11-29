@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 import { type HandRecord, parsePokerStars } from "@hand-replayer/engine";
 import { positionNames } from "@hand-replayer/table";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import {
+	type APIRequestContext,
+	expect,
+	type Locator,
+	type Page,
+	test,
+} from "@playwright/test";
 import { CLOUDFLARE_WAIT, saveInDialog, TEST_TOKEN } from "./person-check";
 import { BACKEND } from "./servers";
 
@@ -20,6 +26,14 @@ const gaps: HandRecord = parsePokerStars(
 	read(
 		"packages/engine/src/pokerstars/fixtures/short_bb_allin_raise_over_call.txt",
 	),
+).hands[0];
+
+/**
+ * A six-seat table with five players in seats 2 to 6, so with one empty
+ * seat: the button is in seat 2 and the hero in seat 6, in the cutoff.
+ */
+const oneGap: HandRecord = parsePokerStars(
+	read("docs/research/samples/pokerstars_cash.txt"),
 ).hands[0];
 
 const field = (page: Page, name: string) =>
@@ -113,6 +127,38 @@ async function storedHand(page: Page, publicId: string) {
 		value: { record: HandRecord };
 	};
 	return value.record;
+}
+
+/**
+ * Saves `record` as a hand this browser may edit, and gives its id and a way
+ * to open it in the editor, on the Setup tab.
+ */
+async function savedHand(
+	page: Page,
+	request: APIRequestContext,
+	record: HandRecord,
+) {
+	const response = await request.post(`${BACKEND}/api/action`, {
+		data: {
+			path: "hands:create",
+			args: { record, turnstileToken: TEST_TOKEN },
+			format: "json",
+		},
+	});
+	const { value } = (await response.json()) as {
+		value: { publicId: string; editToken: string };
+	};
+	await page.addInitScript(
+		(tokens) =>
+			localStorage.setItem("hand-replayer.editTokens", JSON.stringify(tokens)),
+		{ [value.publicId]: value.editToken },
+	);
+	const open = async () => {
+		await page.goto(`/h/${value.publicId}/edit`);
+		await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+		await tab(page, "Setup").click();
+	};
+	return { publicId: value.publicId, open };
 }
 
 test("a six-player cash hand is built from the hero's position at 360px by keyboard, with no seat number asked, and plays to a showdown", async ({
@@ -286,26 +332,8 @@ test("a saved hand with gaps between its seats is shown by position from the her
 	page,
 	request,
 }) => {
-	const response = await request.post(`${BACKEND}/api/action`, {
-		data: {
-			path: "hands:create",
-			args: { record: gaps, turnstileToken: TEST_TOKEN },
-			format: "json",
-		},
-	});
-	const { value } = (await response.json()) as {
-		value: { publicId: string; editToken: string };
-	};
-	await page.addInitScript(
-		(tokens) =>
-			localStorage.setItem("hand-replayer.editTokens", JSON.stringify(tokens)),
-		{ [value.publicId]: value.editToken },
-	);
-	const open = async () => {
-		await page.goto(`/h/${value.publicId}/edit`);
-		await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
-		await tab(page, "Setup").click();
-	};
+	const { publicId, open } = await savedHand(page, request, gaps);
+	const value = { publicId };
 	await open();
 
 	// The hero's row first, then the others clockwise: seats 7, 9, 1, 2, 3, 4
@@ -381,4 +409,116 @@ test("a saved hand with gaps between its seats is shown by position from the her
 	await expect(page.getByRole("region", { name: "Hand so far" })).toContainText(
 		/Somebody calls\. This player is no longer at the table\. The \d+ actions after it wait on it\./,
 	);
+});
+
+test("a saved hand with one empty seat: a player added and removed, and a seat more and back, save the identical record", async ({
+	page,
+	request,
+}) => {
+	const { publicId, open } = await savedHand(page, request, oneGap);
+	const before = await storedHand(page, publicId);
+	expect(before.seats.map((s) => s.seat)).toEqual([2, 3, 4, 5, 6]);
+	expect(before.source?.rawText).toBeTruthy();
+	await open();
+	const name = (seat: number) =>
+		oneGap.seats.find((s) => s.seat === seat)?.name ?? "";
+	const buttonOn = setup(page).locator("[data-button-on]");
+	// The hero's row first: seats 6, 2, 3, 4 and 5 of the record.
+	const asLoaded = [
+		[6, "CO"],
+		[2, "BTN"],
+		[3, "SB"],
+		[4, "BB"],
+		[5, "UTG"],
+	].map(([seat, position], i) => ({
+		seat,
+		position,
+		hero: i === 0,
+		name: name(seat as number),
+	}));
+	expect(await shown(page)).toEqual(asLoaded);
+	await expect(field(page, "Hero's position")).toHaveValue("CO");
+	await expect(buttonOn).toHaveText(`The button is on ${name(2)}.`);
+
+	// A new player fills the one empty seat, between the hero and the button.
+	// The button stays where the hand has it, so everyone the hand had keeps
+	// their position but the hero, who is one further from the button.
+	await setup(page).getByRole("button", { name: "Add player" }).click();
+	expect(await shown(page)).toEqual([
+		{ ...asLoaded[0], position: "HJ" },
+		{ seat: 1, position: "CO", hero: false, name: "Player 6" },
+		...asLoaded.slice(1),
+	]);
+	await expect(field(page, "Hero's position")).toHaveValue("HJ");
+	await expect(buttonOn).toHaveText(`The button is on ${name(2)}.`);
+	await expect(setup(page).locator("[data-empty-seats]")).toHaveCount(0);
+	// And removed again: the hand is as it was loaded.
+	await setup(page).getByRole("button", { name: "Remove Player 6" }).click();
+	expect(await shown(page)).toEqual(asLoaded);
+	await expect(field(page, "Hero's position")).toHaveValue("CO");
+
+	// One seat more brings a player, who sits in the seat added; one seat
+	// fewer takes that seat and its player, whatever was typed for them.
+	await field(page, "Seats at the table").selectOption("7");
+	expect((await shown(page)).map((row) => row.seat)).toEqual([
+		6, 7, 2, 3, 4, 5,
+	]);
+	await field(page, "Name of the CO").fill("Somebody new");
+	await field(page, "Seats at the table").selectOption("6");
+	expect(await shown(page)).toEqual(asLoaded);
+	await expect(setup(page).locator("[data-empty-seats]")).toContainText(
+		"1 empty seat",
+	);
+
+	// Saved: the stored record is the one that was loaded, with the same
+	// fingerprint and its original text.
+	await page.getByRole("button", { name: "Save changes" }).click();
+	await page.waitForURL(new RegExp(`/h/${publicId}$`));
+	expect(await storedHand(page, publicId)).toEqual(before);
+});
+
+test("a saved hand whose player on the button is removed: the button stays on the empty seat, and the line says why the hero is the BTN", async ({
+	page,
+	request,
+}) => {
+	const { open } = await savedHand(page, request, gaps);
+	await open();
+	const name = (seat: number) =>
+		gaps.seats.find((s) => s.seat === seat)?.name ?? "";
+	const buttonOn = setup(page).locator("[data-button-on]");
+	// The hero, in seat 7, is made the cutoff: the button is on the next
+	// player, in seat 9, and the blinds are the two after them.
+	await field(page, "Hero's position").selectOption("CO");
+	await expect(buttonOn).toHaveText(`The button is on ${name(9)}.`);
+	const blinds = async () =>
+		(await shown(page))
+			.filter((row) => row.position === "SB" || row.position === "BB")
+			.map((row) => [row.position, row.name]);
+	expect(await blinds()).toEqual([
+		["SB", name(1)],
+		["BB", name(2)],
+	]);
+	// That player leaves. The button is still on their seat, so the same two
+	// players post the blinds, and the hero, the last before it, is the BTN.
+	await setup(page)
+		.getByRole("button", { name: `Remove ${name(9)}` })
+		.click();
+	await expect(field(page, "Hero's position")).toHaveValue("BTN");
+	await expect(buttonOn).toHaveText(
+		"The button is on the empty seat after the hero, so the hero acts last after the flop, as the BTN.",
+	);
+	expect(await blinds()).toEqual([
+		["SB", name(1)],
+		["BB", name(2)],
+	]);
+	expect((await shown(page)).map((row) => row.seat)).toEqual([
+		7, 1, 2, 3, 4, 6,
+	]);
+	expect((await said(page)).filter((text) => SEAT_NUMBER.test(text))).toEqual(
+		[],
+	);
+	// With another hero the line only says where the button is.
+	await field(page, "Hero").selectOption({ label: name(1) });
+	await expect(field(page, "Hero's position")).toHaveValue("SB");
+	await expect(buttonOn).toHaveText("The button is on an empty seat.");
 });
