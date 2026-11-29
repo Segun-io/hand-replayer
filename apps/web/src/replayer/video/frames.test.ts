@@ -1,6 +1,7 @@
 import { equity as exactEquity, type HandRecord } from "@hand-replayer/engine";
 import {
 	buildTimeline,
+	equityInSight,
 	plateForm,
 	playLength,
 	readingTime,
@@ -9,6 +10,8 @@ import {
 } from "@hand-replayer/table";
 import {
 	fixtures,
+	foldShows,
+	foldShowsLate,
 	francs,
 	headsUpCash,
 	runTwice,
@@ -343,6 +346,71 @@ describe("equity on a video's plates while a hand turns over (#117, review R1)",
 			const texts = textsAt(plan, t);
 			for (const text of percents) expect(texts).toContain(text);
 		}
+	});
+});
+
+describe("equity on a video's plates after a hand seen face up is mucked (#117, review R2)", () => {
+	/** Each step's equity, worked out as the page and the export do it. */
+	const equityOf = (timeline: ReturnType<typeof buildTimeline>) =>
+		timeline.frames.map((_, step) => {
+			const spot = spotAt(timeline, step);
+			if (!spot) return undefined;
+			const result = exactEquity(spot);
+			return Object.fromEntries(
+				spot.seats.map((seat, i) => [seat, result.hands[i].equity]),
+			);
+		});
+
+	it("keeps the hero's number on the showdown and the award, with every known hand shown", () => {
+		// The hero (seat 1) against seat 3, whose hand is face up from the deal
+		// with "Show all cards" and is mucked at the showdown, leaving its seat
+		// with no cards while it is still in.
+		for (const record of [foldShows, foldShowsLate]) {
+			const timeline = buildTimeline(record, { showCards: "known" });
+			const equity = equityOf(timeline);
+			const plan = videoPlan(
+				timeline,
+				options(1),
+				namesOf(timeline, true),
+				equity,
+			);
+			for (const kind of ["showdown", "award"] as const) {
+				const frame = timeline.frames.find((f) => f.kind === kind);
+				if (!frame) throw new Error(`No ${kind}`);
+				expect(equity[frame.step]).toEqual({ 1: 1, 3: 0 });
+				for (const t of [frame.settled, (frame.settled + frame.end) / 2]) {
+					const scene = sceneAt(timeline, t);
+					expect(scene.seats.find((s) => s.seat === 3)?.cards).toEqual([]);
+					expect(
+						equityInSight(timeline, scene, equity[frame.step]),
+						`${kind} at ${t}`,
+					).toBe(equity[frame.step]);
+					expect(
+						textsAt(plan, t).filter((text) => /^100(\.0)?%$/.test(text)),
+						`${kind} at ${t}`,
+					).toHaveLength(1);
+				}
+			}
+		}
+	});
+
+	it("leaves every step's equity on its settled scenes, in every fixture and both views", () => {
+		// The seats are `spotAt`'s; the shares stand in for the engine's, which
+		// would take seconds over every fixture and decide nothing here.
+		for (const { id, record } of fixtures)
+			for (const showCards of ["shown", "known"] as const) {
+				const timeline = buildTimeline(record, { showCards });
+				for (const frame of timeline.frames) {
+					const spot = spotAt(timeline, frame.step);
+					if (!spot) continue;
+					const equity = Object.fromEntries(spot.seats.map((s) => [s, 0.5]));
+					for (const t of [frame.settled, (frame.settled + frame.end) / 2])
+						expect(
+							equityInSight(timeline, sceneAt(timeline, t), equity),
+							`${id}, ${showCards}, step ${frame.step}`,
+						).toBe(equity);
+				}
+			}
 	});
 });
 

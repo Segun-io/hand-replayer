@@ -52,8 +52,8 @@ export interface Overlay {
 	/**
 	 * Equity by seat number, from 0 to 1. Shown on the seat's plate, where
 	 * the hand's `PlateForm` puts it. Pass it through `equityInSight` with
-	 * the scene drawn, so that no equity is drawn while a hand it rests on is
-	 * face down on the table.
+	 * the timeline and the scene drawn, so that no equity is drawn while a
+	 * hand it rests on is face down on the table.
 	 */
 	equity?: Readonly<Record<number, number | null | undefined>>;
 	/**
@@ -64,9 +64,9 @@ export interface Overlay {
 }
 
 /**
- * The equity a caller may draw on `scene`: all of `equity` when every hand
- * it is for is face up in the scene as drawn and no hand that was shown is
- * still turning over, otherwise none.
+ * The equity a caller may draw on `scene`, a scene of `timeline`: all of
+ * `equity` when every hand it is for has been seen and none that `scene`'s
+ * step turns face up is still face down or turning, otherwise none.
  *
  * A caller works equity out for a step, and a step's equity holds from the
  * moment the step starts, while the hands the step turns over (a showdown, a
@@ -74,24 +74,34 @@ export interface Overlay {
  * would tell what the cards don't show yet: the equity of the hand being
  * turned, and the hero's new one, which moves because of it. So every plate
  * waits until the last of those cards is face up, and then all of them show
- * their equity at once. A seat that has folded has none drawn, so it is not
- * asked about, except for the shown cards it keeps (`SceneCard.muted`),
- * which count among the dead cards from the step that turns them.
+ * their equity at once. The hands turned up on the step are the seats whose
+ * cards are face up from it in this view (`Timeline.faceUpFrom`), folded or
+ * not: the shown cards a folded player keeps count among the dead cards from
+ * that step. A hand seen on an earlier step that has since left the table,
+ * mucked at the showdown, tells nothing new, so its number and the others'
+ * stay.
  */
 export function equityInSight(
+	timeline: Pick<Timeline, "faceUpFrom">,
 	scene: Scene,
 	equity: Overlay["equity"],
 ): Overlay["equity"] {
 	if (!equity) return undefined;
+	const from = (seat: SceneSeat) => timeline.faceUpFrom[seat.seat] ?? null;
 	const faceUp = (seat: SceneSeat) =>
 		seat.cards.length > 0 && seat.cards.every((c) => c.face >= 1);
+	const seen = (seat: SceneSeat) => {
+		const step = from(seat);
+		return (
+			faceUp(seat) ||
+			(seat.cards.length === 0 && step !== null && step < scene.step)
+		);
+	};
+	const turning = scene.seats.some((s) => from(s) === scene.step && !faceUp(s));
 	const named = scene.seats.filter(
 		(s) => !s.folded && typeof equity[s.seat] === "number",
 	);
-	const turning = scene.seats.some((s) =>
-		s.cards.some((c) => c.muted !== undefined && c.face < 1),
-	);
-	return named.every(faceUp) && !turning ? equity : undefined;
+	return named.every(seen) && !turning ? equity : undefined;
 }
 
 export interface RenderOptions {

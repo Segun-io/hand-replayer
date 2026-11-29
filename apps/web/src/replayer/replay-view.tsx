@@ -333,6 +333,7 @@ function Replay(props: {
 				className="flex flex-col lg:min-w-0 lg:flex-1"
 			>
 				<Stage
+					timeline={timeline}
 					scene={scene}
 					names={names}
 					theme={theme}
@@ -541,6 +542,8 @@ const STAGE_SIZE =
 
 /** The canvas the table is drawn on, at the size of the box it is given. */
 export function Stage(props: {
+	/** The hand's timeline; `scene` is one of its scenes. */
+	timeline: Timeline;
 	scene: Scene;
 	names: Names;
 	theme: ThemeName;
@@ -556,7 +559,7 @@ export function Stage(props: {
 	/** The box's size, where it isn't the replay view's. */
 	size?: string;
 }) {
-	const { scene, names, theme, units, equity } = props;
+	const { timeline, scene, names, theme, units, equity } = props;
 	const { plates } = props;
 	const box = useRef<HTMLDivElement>(null);
 	const canvas = useRef<HTMLCanvasElement>(null);
@@ -610,7 +613,7 @@ export function Stage(props: {
 			plates,
 			// The step's equity waits for the cards it rests on to be face up:
 			// it is the step's from its start, while a showdown still turns them.
-			overlay: { equity: equityInSight(scene, bySeat) },
+			overlay: { equity: equityInSight(timeline, scene, bySeat) },
 		};
 		render(
 			ctx,
@@ -626,7 +629,7 @@ export function Stage(props: {
 		// it says so.
 		element.dataset.equityForm = options.plates.equity;
 		element.dataset.ready = "true";
-	}, [scene, names, size, theme, units, bySeat, plates, fonts]);
+	}, [timeline, scene, names, size, theme, units, bySeat, plates, fonts]);
 
 	return (
 		<div ref={box} className={`relative ${props.size ?? STAGE_SIZE}`}>

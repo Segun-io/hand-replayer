@@ -951,6 +951,7 @@ function Preview(props: {
 				</div>
 			) : (
 				<Stage
+					timeline={timeline}
 					scene={scene}
 					names={names}
 					theme={theme}

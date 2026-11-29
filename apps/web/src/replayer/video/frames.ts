@@ -215,7 +215,7 @@ export function drawAt(ctx: Ctx2D, plan: VideoPlan, t: number) {
 		...(options.stats && {
 			stats: statsAt(timeline, step, options.units),
 			// As on the page: none while a hand it rests on is still face down.
-			equity: equityInSight(scene, plan.equity[step]),
+			equity: equityInSight(timeline, scene, plan.equity[step]),
 		}),
 	};
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
