@@ -4,6 +4,7 @@ import type { HandRecord } from "./hand";
 import { exportPokerStars, parsePokerStars } from "./pokerstars";
 import { namesBuyIn } from "./pokerstars/format";
 import { replay } from "./rules";
+import { payout, rankShowdown } from "./showdown";
 
 /** The hand-history layouts the exporters write. */
 export type ExportFormat = "pokerstars" | "ggpoker";
@@ -386,6 +387,14 @@ export function exportCaveats(
 			changes.push(
 				"the summary lists Jackpot, Bingo, Fortune and Tax at $0 beside the Rake; read back, these add four empty parts to the hand",
 			);
+		// #97, review of #127, R1: each exporter pays the pots by its own
+		// site's rule (`payout`), its chip and its split of the rake, so a pot
+		// can pay other amounts than the hand's own site's rule gives: a 2008
+		// PokerStars pot shared in 5-cent chips is paid to the cent.
+		if (paysOtherwise(record, site))
+			changes.push(
+				`the collected lines pay the pots by ${whose(site)} rule, which pays some players other amounts than ${whose(from)} does`,
+			);
 		caveats.push({
 			kind: "crossSite",
 			title: `A ${from} hand written as ${site} text`,
@@ -431,6 +440,26 @@ export function exportCaveats(
 
 	return caveats;
 }
+
+/**
+ * Whether `payout` pays any seat otherwise by `site`'s rule than by the rule
+ * of the site the hand came from. False when the record can't be paid out.
+ */
+function paysOtherwise(record: HandRecord, site: string): boolean {
+	try {
+		const final = statesOf(record).at(-1);
+		const ranks = final && rankShowdown(record, final.pots);
+		if (!final || !ranks) return false;
+		const own = payout(record, final, ranks).awards;
+		const theirs = payout(record, final, ranks, site).awards;
+		return Object.keys(own).some((seat) => own[+seat] !== theirs[+seat]);
+	} catch {
+		return false;
+	}
+}
+
+/** A site's name as an owner: "GGPoker's", "PokerStars'". */
+const whose = (site: string) => (site.endsWith("s") ? `${site}'` : `${site}'s`);
 
 /** Whether the hand ends with more than one pot. */
 const sidePots = (record: HandRecord) =>

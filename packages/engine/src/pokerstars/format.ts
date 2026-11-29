@@ -260,6 +260,43 @@ export function describeHand(value: number): string {
 	}
 }
 
+/**
+ * How many ranks PokerStars' words for a hand name, by category (high card
+ * to straight flush): the words of a straight, a full house or a straight
+ * flush name the whole hand.
+ */
+const NAMED = [1, 1, 2, 1, 5, 1, 5, 1, 5];
+
+/**
+ * What a `shows` line adds after the words of a hand worth `value`, against
+ * `best`, the best hand shown before it (#97, item 3). Nothing when the best
+ * hand so far has other words, or is the same hand. A better hand with the
+ * same words names its kickers, from the first after the ranks its words
+ * name up to and including the first that differs from the best so far
+ * (`a pair of Tens - Ace+King kicker`); a flush names its first card that
+ * differs (`a flush, King high - Nine higher`). A worse one adds
+ * `- lower kicker`, or `- lower cards` for a flush.
+ *
+ * The rule is the one the review of #94 found: it gives the words of every
+ * one of the 36,158 `shows` lines on a full board in the real PokerStars
+ * hands it checked, but for 7 lines of 4 made-up hands in other projects'
+ * test files.
+ */
+export function describeKicker(value: number, best: number): string {
+	if (describeHand(value) !== describeHand(best) || value === best) return "";
+	const category = value >> 20;
+	const flush = category === 5;
+	if (value < best) return flush ? " - lower cards" : " - lower kicker";
+	const rank = (v: number, i: number) => (v >> (16 - 4 * i)) & 15;
+	let i = NAMED[category];
+	while (i < 5 && rank(value, i) === rank(best, i)) i++;
+	if (flush) return ` - ${NAMES[rank(value, i)]} higher`;
+	const kickers: string[] = [];
+	for (let k = NAMED[category]; k <= i; k++)
+		kickers.push(NAMES[rank(value, k)]);
+	return ` - ${kickers.join("+")} kicker`;
+}
+
 /** Words for two hole cards shown without a board. */
 export function describeHole(cards: readonly Card[]): string {
 	const [a, b] = cards.map((c) => RANKS.indexOf(c[0]));

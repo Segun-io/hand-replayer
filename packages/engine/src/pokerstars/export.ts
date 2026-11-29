@@ -6,10 +6,12 @@ import {
 	type HandRecord,
 	syntheticDigits,
 } from "../hand";
-import { awardPots, replay, validate } from "../rules";
+import { replay, validate } from "../rules";
+import { payout } from "../showdown";
 import {
 	describeHand,
 	describeHole,
+	describeKicker,
 	formatAmount,
 	formatStake,
 	formatStakes,
@@ -295,7 +297,7 @@ export function exportPokerStars(
 	closeRound();
 
 	// Awards: each pot to its best shown hand, less that pot's share of the
-	// rake (`potRakes`).
+	// rake (`potRakes`, through `payout`).
 	const entries = (record.showdown ?? []).filter((e) => !foldShown.has(e.seat));
 	// One order for a player's cards everywhere they are written, the seat's
 	// when it has them, so the importer reads the same cards each time (#36).
@@ -325,16 +327,12 @@ export function exportPokerStars(
 	const won = new Map<number, number>();
 	const potLines: string[][] = [];
 	const pots = final.pots;
-	const rakes = potRakes(
-		pots.map((p) => p.amount),
-		record.rake,
-	);
-	pots.forEach((pot, k) => {
-		const potRake = rakes[k];
-		const awards = awardPots(
-			{ ...final, pots: [pot] },
-			{ rank, rake: potRake },
-		);
+	// PokerStars' rule for what each pot pays (`payout`), which the replay
+	// pays by too.
+	const paid = payout(record, final, { rank }, "PokerStars");
+	const rakes = paid.pots.map((p) => p.rake);
+	pots.forEach((_, k) => {
+		const awards = paid.pots[k].paid[0];
 		const label =
 			pots.length === 1
 				? "pot"
@@ -359,17 +357,16 @@ export function exportPokerStars(
 	// The top side pot is collected first.
 	const collected = [...potLines].reverse().flat();
 
+	// Each shown hand is compared with the best hand shown before it, in the
+	// order the lines are written (`describeKicker`, #97 item 3).
+	let best: number | undefined;
 	const showLine = (e: (typeof entries)[number]) => {
 		if (e.type === "muck") return `${name(e.seat)}: mucks hand${sp}`;
 		const words = describe(e.seat);
-		const kicker = entries.some(
-			(o) =>
-				o.type === "show" &&
-				o.seat !== e.seat &&
-				value(o.seat) > value(e.seat) &&
-				describe(o.seat) === words,
-		);
-		return `${name(e.seat)}: shows [${holeOf(e.seat)?.join(" ")}] (${words}${kicker ? " - lower kicker" : ""})`;
+		const kicker =
+			best === undefined ? "" : describeKicker(value(e.seat), best);
+		best = Math.max(best ?? -1, value(e.seat));
+		return `${name(e.seat)}: shows [${holeOf(e.seat)?.join(" ")}] (${words}${kicker})`;
 	};
 	if (showdown) {
 		out.push("*** SHOW DOWN ***");
@@ -446,45 +443,4 @@ export function exportPokerStars(
 		out.push(`Seat ${s.seat}: ${s.name}${position} ${outcome}`);
 	}
 	return `${out.join("\n")}\n`;
-}
-
-/**
- * How much of the hand's rake comes out of each pot, main pot first. The
- * record holds only the total, so this is an estimate of PokerStars' rule.
- *
- * In real hands (#36, R13) PokerStars rakes a share of each pot, and the
- * summary's pot figures are after it: the rake on the main pot, then on the
- * main and first side pot together, and so on, is a percentage of that much of
- * the pot, rounded to the cent, until the hand's rake (which may be capped) is
- * used up. The percentage isn't in the record, so it is taken as the rake over
- * the pot, to the nearest half percent and never less than half a percent: a
- * capped rake on a large pot would otherwise round to no percentage at all,
- * and the whole rake would come off the last pot instead of the main pot. Of
- * 10 real raked side-pot hands from 2010 to 2026 this gives 7 exactly; the 3
- * it misses were capped, where the rake over the pot is below the table's
- * percentage. 2008 hands, raked in 5-cent steps, mostly differ by a few cents.
- */
-export function potRakes(pots: number[], rake: number): number[] {
-	const total = pots.reduce((sum, p) => sum + p, 0);
-	if (rake === 0 || total === 0) return pots.map(() => 0);
-	const rate = Math.max(1, Math.round((rake / total) * 200)) / 200;
-	const rakes: number[] = [];
-	let upTo = 0;
-	let taken = 0;
-	pots.forEach((p, k) => {
-		upTo += p;
-		const target =
-			k === pots.length - 1 ? rake : Math.min(rake, Math.round(upTo * rate));
-		const r = Math.min(p, Math.max(0, target - taken));
-		rakes.push(r);
-		taken += r;
-	});
-	// A pot can't give more than it holds: what is left comes from the
-	// earliest pots that still have room.
-	for (let k = 0; taken < rake && k < pots.length; k++) {
-		const more = Math.min(pots[k] - rakes[k], rake - taken);
-		rakes[k] += more;
-		taken += more;
-	}
-	return rakes;
 }

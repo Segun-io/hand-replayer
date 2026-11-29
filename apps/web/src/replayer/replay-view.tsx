@@ -52,6 +52,7 @@ import {
 } from "./equity";
 import { ExportTextButton } from "./export-text";
 import {
+	estimateLine,
 	handOption,
 	handTitle,
 	type LogRow,
@@ -759,6 +760,8 @@ const Panel = memo(function Panel(props: {
 	const ofRun = equityRun(timeline, props.step);
 	// Cards hidden until they were shown: why the column has no figures yet.
 	const waiting = !props.showAll && awaitsHands(timeline, props.step);
+	// The amounts won are an estimate of the site's split of the rake.
+	const estimate = estimateLine(timeline, props.step);
 
 	return (
 		<>
@@ -924,6 +927,14 @@ const Panel = memo(function Panel(props: {
 								{TURNS_UP_KNOWN_HANDS}
 							</>
 						)}
+					</p>
+				)}
+				{estimate && (
+					<p
+						data-estimate-line
+						className="mt-2 border-t border-border pt-2 text-[15px] leading-[1.4] text-muted-foreground"
+					>
+						{estimate}
 					</p>
 				)}
 			</section>
