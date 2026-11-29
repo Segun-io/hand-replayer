@@ -23,7 +23,13 @@ interface Case {
 	ggpoker: string | null;
 }
 
-const cash = { big: "9876.54", small: "1234.50", sb: "25", bb: "50", raise: "150" };
+const cash = {
+	big: "9876.54",
+	small: "1234.50",
+	sb: "25",
+	bb: "50",
+	raise: "150",
+};
 const before = (sign: string) => (text: string) => `${sign}${text}`;
 const after = (code: string) => (text: string) => `${text} ${code}`;
 const CASES: Case[] = [
@@ -212,10 +218,12 @@ for (const c of CASES)
 		for (let step = 0; step <= last; step++) {
 			await slider.fill(String(step));
 			await expect(table(page)).toHaveAttribute("data-step", String(step));
-			pots.add(await page.locator('[data-stat="pot"]').innerText());
-			toCall.add(await page.locator('[data-stat="to-call"]').innerText());
+			pots.add(await page.locator('[data-stat="pot"]').textContent());
+			toCall.add(await page.locator('[data-stat="to-call"]').textContent());
 		}
-		const pot = String(Number(c.typed.sb) + Number(c.typed.bb) + Number(c.typed.raise));
+		const pot = String(
+			Number(c.typed.sb) + Number(c.typed.bb) + Number(c.typed.raise),
+		);
 		expect([...pots]).toContain(money(pot));
 		expect([...toCall]).toContain(money(c.typed.raise));
 
@@ -231,7 +239,9 @@ for (const c of CASES)
 		expect(plates.length).toBeGreaterThanOrEqual(6);
 		for (const plate of plates) {
 			expect(plate.text).toBe(c.money(plate.text.replace(/[^\d,.]/g, "")));
-			expect(plate.room, `${plate.text} on its plate`).toBeGreaterThanOrEqual(0);
+			expect(plate.room, `${plate.text} on its plate`).toBeGreaterThanOrEqual(
+				0,
+			);
 		}
 
 		// The log.

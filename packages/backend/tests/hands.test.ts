@@ -271,9 +271,7 @@ describe("hands", () => {
 			});
 			const hand = await t.query(api.hands.get, { publicId });
 			expect(hand?.record).toEqual(record);
-			expect(fingerprint(hand?.record as HandRecord)).toBe(
-				fingerprint(record),
-			);
+			expect(fingerprint(hand?.record as HandRecord)).toBe(fingerprint(record));
 		},
 	);
 

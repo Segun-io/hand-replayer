@@ -18,10 +18,10 @@ import {
 } from "./gtow";
 import type { HandRecord } from "./hand";
 import { exportPokerStars, parsePokerStars } from "./pokerstars";
-import { CASH_CURRENCIES } from "./stats";
 import fppMtt from "./pokerstars/fixtures/bb_allin_after_ante_folds.txt?raw";
 import cash2008 from "./pokerstars/fixtures/cash_2008_no_currency_code.txt?raw";
 import deadBlindSittingOut from "./pokerstars/fixtures/dead_blind_sitting_out.txt?raw";
+import { CASH_CURRENCIES } from "./stats";
 
 const one = (text: string, parse: typeof parsePokerStars): HandRecord => {
 	const { hands, errors } = parse(text);
