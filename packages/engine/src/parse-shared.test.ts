@@ -68,9 +68,10 @@ describe("awardsByCards", () => {
 		// A pot of 17 run twice, halves of 9 and 8, all three tie on both runs:
 		// a royal flush on the first board, the ace-high flush on the second.
 		// The run of 8 pays one of them 4 (2 and both odd chips), the run of 9
-		// pays 3 each, so a sharer gets 5 to 7 in all. The bound is 4 to 8: each
-		// run is bounded by the better of its two sizes on its own, which is at
-		// most one odd chip a run wider than any payment (review of #94, R3).
+		// pays 3 each, so a sharer gets 5 to 7 in all, and that is the bound:
+		// a seat is held to what one of the two ways round can pay it (#97,
+		// item 9). Each run bounded on its own gave 4 to 8, one odd chip a run
+		// wider than any payment (review of #94, R3).
 		const hand = allIn(
 			5,
 			{ 1: ["2c", "3d"], 2: ["4c", "5d"], 4: ["6s", "7s"] },
@@ -82,7 +83,7 @@ describe("awardsByCards", () => {
 		expect(replay(hand).at(-1)?.pots).toEqual([
 			{ amount: 17, eligible: [1, 2, 4] },
 		]);
-		expect(rangeOf(hand)).toEqual({ 1: [4, 8], 2: [4, 8], 4: [4, 8] });
+		expect(rangeOf(hand)).toEqual({ 1: [5, 7], 2: [5, 7], 4: [5, 7] });
 	});
 
 	it("lets either half of an odd pot run twice take the odd chip", () => {
