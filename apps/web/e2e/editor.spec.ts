@@ -38,6 +38,18 @@ const next = (page: Page) => composer(page).locator("[data-next]");
 const log = (page: Page) => page.getByRole("region", { name: "Hand so far" });
 const tab = (page: Page, name: string) => page.getByRole("tab", { name });
 
+/**
+ * Opens "More settings" in the setup's Blinds section, where the ante, the
+ * straddle and the rake are, when it is closed.
+ */
+async function openMoreSettings(page: Page) {
+	const more = page.getByRole("button", {
+		name: "More settings for the blinds",
+	});
+	if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+	await expect(more).toHaveAttribute("aria-expanded", "true");
+}
+
 /** Opens the editor on a new hand and waits until it is alive. */
 async function openEditor(page: Page) {
 	await page.goto("/new");
@@ -76,6 +88,7 @@ async function setUpTournament(page: Page) {
 	await field(page, "Seats at the table").selectOption("8");
 	await field(page, "Small blind").fill("100");
 	await field(page, "Big blind").fill("200");
+	await openMoreSettings(page);
 	await field(page, "Ante").selectOption({ label: "Big blind ante" });
 	await field(page, "Ante amount").fill("200");
 	await page.getByRole("radio", { name: "Chips" }).check();
@@ -419,7 +432,10 @@ test("the card picker blocks a card that is already in the hand", async ({
 test("problems are shown where they are, and stop a save", async ({ page }) => {
 	await openEditor(page);
 	// A big blind below the small blind: the engine's reason, at the field.
+	// The small blind is typed first, so that the big blind doesn't fill it in.
+	await field(page, "Small blind").fill("0.5");
 	await field(page, "Big blind").fill("0.25");
+	await expect(field(page, "Small blind")).toHaveValue("0.5");
 	await expect(field(page, "Big blind")).toHaveAttribute(
 		"aria-invalid",
 		"true",
@@ -487,6 +503,7 @@ test("undo takes back the last thing, and a hand that ends by folds awards the p
 
 	// A rake larger than that pot is refused where it is typed.
 	await tab(page, "Setup").click();
+	await openMoreSettings(page);
 	await field(page, "Rake").fill("5");
 	await expect(field(page, "Rake")).toHaveAttribute("aria-invalid", "true");
 	await expect(page.getByRole("tabpanel")).toContainText(
@@ -752,6 +769,7 @@ test("an imported hand keeps its own blinds through an edit, and gets them back 
 	await expect(cell(page, 1, "stack")).toHaveText("$6.50");
 	await openSaved(page, path);
 	await expect(setup).toContainText("Blinds and antes are kept");
+	await openMoreSettings(page);
 	await expect(field(page, "Straddle")).toHaveValue("0.10");
 	await expect(problemCounts(page)).toHaveCount(0);
 });
