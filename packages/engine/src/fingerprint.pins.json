@@ -7638,5 +7638,181 @@
 				"fingerprint": "0ebf4a74806516fe"
 			}
 		}
+	},
+	{
+		"label": "imported: cash_2008_no_currency_code.txt, a cash header with no currency code (#89)",
+		"fingerprint": "e7e784e949877a26",
+		"record": {
+			"version": 2,
+			"schemaVersion": 2,
+			"game": "NLHE",
+			"tableSize": 9,
+			"sb": 10,
+			"bb": 25,
+			"ante": 0,
+			"anteType": "none",
+			"currency": "USD",
+			"seats": [
+				{
+					"seat": 1,
+					"name": "HRfix_Ivo",
+					"stack": 2500
+				},
+				{
+					"seat": 2,
+					"name": "HRfix_Hero",
+					"stack": 1840,
+					"cards": ["Kh", "Kd"]
+				},
+				{
+					"seat": 3,
+					"name": "HRfix_Jun",
+					"stack": 2500
+				},
+				{
+					"seat": 5,
+					"name": "HRfix_Oda",
+					"stack": 935,
+					"cards": ["9h", "9d"]
+				},
+				{
+					"seat": 6,
+					"name": "HRfix_Pia",
+					"stack": 3120
+				},
+				{
+					"seat": 8,
+					"name": "HRfix_Rex",
+					"stack": 2500
+				}
+			],
+			"buttonSeat": 8,
+			"heroSeat": 2,
+			"actions": [
+				{
+					"seat": 1,
+					"street": "preflop",
+					"type": "post",
+					"kind": "sb",
+					"amount": 10
+				},
+				{
+					"seat": 2,
+					"street": "preflop",
+					"type": "post",
+					"kind": "bb",
+					"amount": 25
+				},
+				{
+					"seat": 3,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 5,
+					"street": "preflop",
+					"type": "raise",
+					"amount": 100
+				},
+				{
+					"seat": 6,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 8,
+					"street": "preflop",
+					"type": "call",
+					"amount": 100
+				},
+				{
+					"seat": 1,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 2,
+					"street": "preflop",
+					"type": "call",
+					"amount": 75
+				},
+				{
+					"seat": 2,
+					"street": "flop",
+					"type": "check"
+				},
+				{
+					"seat": 5,
+					"street": "flop",
+					"type": "bet",
+					"amount": 150
+				},
+				{
+					"seat": 8,
+					"street": "flop",
+					"type": "fold"
+				},
+				{
+					"seat": 2,
+					"street": "flop",
+					"type": "call",
+					"amount": 150
+				},
+				{
+					"seat": 2,
+					"street": "turn",
+					"type": "check"
+				},
+				{
+					"seat": 5,
+					"street": "turn",
+					"type": "check"
+				},
+				{
+					"seat": 2,
+					"street": "river",
+					"type": "bet",
+					"amount": 400
+				},
+				{
+					"seat": 5,
+					"street": "river",
+					"type": "raise",
+					"amount": 685
+				},
+				{
+					"seat": 2,
+					"street": "river",
+					"type": "call",
+					"amount": 285
+				}
+			],
+			"board": {
+				"flop": ["9c", "5d", "2h"],
+				"turn": "Ks",
+				"river": "7c"
+			},
+			"showdown": [
+				{
+					"seat": 5,
+					"type": "show",
+					"cards": ["9h", "9d"]
+				},
+				{
+					"seat": 2,
+					"type": "show",
+					"cards": ["Kh", "Kd"]
+				}
+			],
+			"rake": 95,
+			"tableName": "Replayer VIII",
+			"source": {
+				"site": "PokerStars",
+				"originalHandId": "999000000801",
+				"playedAt": "2008-09-04T01:14:06.000Z",
+				"headerTime": "2008/09/03 - 21:14:06 (ET)",
+				"fingerprint": "e7e784e949877a26"
+			}
+		}
 	}
 ]

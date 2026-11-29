@@ -3,6 +3,7 @@ import ggGtowMtt from "../../../docs/research/gtow/ggpoker_mtt_8max.txt?raw";
 import psGtowCash from "../../../docs/research/gtow/pokerstars_cash_6max_3bet.txt?raw";
 import psGtowMtt from "../../../docs/research/gtow/pokerstars_mtt_8max_bbante_allin.txt?raw";
 import ggSampleCash from "../../../docs/research/samples/ggpoker_cash.txt?raw";
+import { superlinear } from "../test/linear";
 import { exportGGPoker, parseGGPoker } from "./ggpoker";
 import evCashout from "./ggpoker/fixtures/ev_cashout.txt?raw";
 import mttTotalPot from "./ggpoker/fixtures/mtt_2020_total_pot_no_parts.txt?raw";
@@ -12,6 +13,7 @@ import { exportCaveats, gtowTested, gtowWarnings } from "./gtow";
 import type { HandRecord } from "./hand";
 import { exportPokerStars, parsePokerStars } from "./pokerstars";
 import fppMtt from "./pokerstars/fixtures/bb_allin_after_ante_folds.txt?raw";
+import cash2008 from "./pokerstars/fixtures/cash_2008_no_currency_code.txt?raw";
 import deadBlindSittingOut from "./pokerstars/fixtures/dead_blind_sitting_out.txt?raw";
 
 const one = (text: string, parse: typeof parsePokerStars): HandRecord => {
@@ -479,4 +481,70 @@ describe("exportCaveats", () => {
 		expect(caveat?.issue).toBe(74);
 		expect(exportGGPoker(hand)).not.toContain("EV Cashout");
 	});
+});
+
+describe("text from #89", () => {
+	it("says a fold that shows its cards was never uploaded, for PokerStars text only", () => {
+		// The GTO Wizard cash file with a fold that shows both cards.
+		const text = psGtowCash.replace(
+			"HRspike_Eli: folds \n",
+			"HRspike_Eli: folds [7h 2c]\n",
+		);
+		expect(text).not.toBe(psGtowCash);
+		const hand = one(text, parsePokerStars);
+		expect(exportPokerStars(hand)).toContain("HRspike_Eli: folds [7h 2c]\n");
+		const warnings = gtowWarnings(hand, "pokerstars");
+		expect(kinds(warnings)).toEqual(["foldShows"]);
+		expect(warnings[0].basis).toBe("unconfirmed");
+		expect(warnings[0].detail).toContain("No hand with such a line");
+		// GGPoker text writes the cards on a "shows" line, not on the fold.
+		expect(exportGGPoker(hand)).not.toMatch(/folds \[/);
+		expect(kinds(gtowWarnings(hand, "ggpoker"))).toEqual([]);
+		// A fold that shows one card is a plain fold, and gets no warning.
+		const plain = one(
+			psGtowCash.replace("HRspike_Eli: folds \n", "HRspike_Eli: folds [7h]\n"),
+			parsePokerStars,
+		);
+		expect(kinds(gtowWarnings(plain, "pokerstars"))).toEqual([]);
+	});
+
+	it("says the header adds a currency code the history's header doesn't have", () => {
+		const hand = one(cash2008, parsePokerStars);
+		const caveats = exportCaveats(hand, "pokerstars");
+		expect(kinds(caveats)).toEqual(["currencyCode", "notOriginal"]);
+		expect(caveats[0].title).toBe("The header adds the currency code USD");
+		expect(caveats[0].detail).toContain("“USD”");
+		const euro = one(cash2008.replaceAll("$", "€"), parsePokerStars);
+		expect(exportPokerStars(euro).split("\n")[0]).toContain(
+			"(€0.10/€0.25 EUR)",
+		);
+		expect(exportCaveats(euro, "pokerstars")[0].title).toBe(
+			"The header adds the currency code EUR",
+		);
+		// A header with the code, and the other site's text, get none.
+		const coded = one(
+			cash2008.replace("($0.10/$0.25)", "($0.10/$0.25 USD)"),
+			parsePokerStars,
+		);
+		expect(kinds(exportCaveats(coded, "pokerstars"))).not.toContain(
+			"currencyCode",
+		);
+		expect(kinds(exportCaveats(hand, "ggpoker"))).not.toContain("currencyCode");
+	});
+
+	it("reads a long header in linear time", () => {
+		// Spaces after the hand number are read by the importer and then by
+		// the caveat's look at the header; each size runs in the same run
+		// (see `test/linear.ts`).
+		const text = (n: number) =>
+			cash2008.replace("#999000000801:", `#999000000801:${" ".repeat(n)}`);
+		const texts = [text(25_000), text(100_000)] as const;
+		expect(
+			superlinear("a long 2008 header", texts, (t) =>
+				exportCaveats(one(t, parsePokerStars), "pokerstars"),
+			),
+		).toBe(undefined);
+		// Each size may run five times (see `test/linear.ts`), and CI's runner
+		// is several times slower than a developer's Mac.
+	}, 30_000);
 });

@@ -194,6 +194,7 @@ Added for issue #14. The code is in `apps/web/src/replayer/export-text.tsx`; the
 | No hero, or a hero without cards | GTO Wizard read the hero from the `Dealt to` line in every uploaded hand; no hand like this was uploaded | Not checked | README, "Read correctly" |
 | Ante from every player, GGPoker text | One GGPoker hand like it imported with the hero's ante counted; analysis not confirmed | Known | README, the win/loss figures |
 | Ante from every player, PokerStars text | No PokerStars text like it has been uploaded | Not checked | README, "Not shown by this test" |
+| PokerStars text, a player who folds and shows their cards | The text writes the cards on the fold line (`folds [Th 3d]`), as PokerStars does; no hand with such a line has been uploaded | Not checked | `docs/research/gtow`: none of the three files has such a line |
 | Three or more see the flop and play after it | GTO Wizard's upload help: "The Analyzer will ignore certain hands for which we don’t have solutions – such as multiway postflop spots."; its preflop play not checked | GTO Wizard's help | [Upload help](https://help.gtowizard.com/how-to-upload-your-hand-histories/), read 28 November 2026 |
 | Effective stack under 10 or over 200 BB | GTO Wizard's help gives "Non-existing GTO spot" in "situations where the stack sizes are too deep or shallow" without saying where; 10 and 200 are this app's rule of thumb | Not checked | [Analyzer help](https://help.gtowizard.com/how-to-use-the-hand-history-analyzer/), read 28 November 2026 |
 
@@ -207,6 +208,7 @@ Each is worked out from the record or by reading the text back with the engine's
 |---|---|---|
 | The text hasn't the hand's own number | The hand number is made up, and why: a hand from the other site, one built here (whose time and table name are made up too, and a tournament's number), one changed since import, or names hidden. | The text's header and the exporters' doc comments |
 | PokerStars text, raked cash hand with side pots | The split of the rake across pots is an estimate that matched 7 of 10 real hands from 2010 to 2026 | #36, R13 |
+| PokerStars text of a PokerStars cash hand whose header has no currency code (`($0.10/$0.25)`, as in 2008 and 2009 hands) | The header adds the code read from the stakes' sign (`USD` for `$`, `EUR` for `€`, `GBP` for `£`), as later headers and the cash hand GTO Wizard imported have it | the text's header and `source.rawText`'s |
 | PokerStars text, a tournament name `namesBuyIn` refuses (such as another site's name) | The buy-in, or `Freeroll` for none, is in its place, and what it reads back as | the exporter's `namesBuyIn` |
 | GGPoker text, raked cash hand with side pots | The split of the rake across pots is an estimate, a rule inferred from real hands that matched 45 of 50 of them | #43, R3 |
 | GGPoker text, a tournament name `namesTitle` refuses | The buy-in, or `Tournament` for none, is in its place, and what it reads back as | the exporter's `namesTitle` |

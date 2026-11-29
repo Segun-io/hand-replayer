@@ -48,6 +48,53 @@ Seat 9: HRfix_Xu folded before Flop (didn't bet)
 "
 `;
 
+exports[`exportPokerStars > matches the snapshot for cash_2008_no_currency_code.txt 1`] = `
+"PokerStars Hand #999000000801:  Hold'em No Limit ($0.10/$0.25 USD) - 2008/09/03 - 21:14:06 (ET)
+Table 'Replayer VIII' 9-max Seat #8 is the button
+Seat 1: HRfix_Ivo ($25 in chips) 
+Seat 2: HRfix_Hero ($18.40 in chips) 
+Seat 3: HRfix_Jun ($25 in chips) 
+Seat 5: HRfix_Oda ($9.35 in chips) 
+Seat 6: HRfix_Pia ($31.20 in chips) 
+Seat 8: HRfix_Rex ($25 in chips) 
+HRfix_Ivo: posts small blind $0.10
+HRfix_Hero: posts big blind $0.25
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [Kh Kd]
+HRfix_Jun: folds 
+HRfix_Oda: raises $0.75 to $1
+HRfix_Pia: folds 
+HRfix_Rex: calls $1
+HRfix_Ivo: folds 
+HRfix_Hero: calls $0.75
+*** FLOP *** [9c 5d 2h]
+HRfix_Hero: checks 
+HRfix_Oda: bets $1.50
+HRfix_Rex: folds 
+HRfix_Hero: calls $1.50
+*** TURN *** [9c 5d 2h] [Ks]
+HRfix_Hero: checks 
+HRfix_Oda: checks 
+*** RIVER *** [9c 5d 2h Ks] [7c]
+HRfix_Hero: bets $4
+HRfix_Oda: raises $2.85 to $6.85 and is all-in
+HRfix_Hero: calls $2.85
+*** SHOW DOWN ***
+HRfix_Oda: shows [9h 9d] (three of a kind, Nines)
+HRfix_Hero: shows [Kh Kd] (three of a kind, Kings)
+HRfix_Hero collected $18.85 from pot
+*** SUMMARY ***
+Total pot $19.80 | Rake $0.95 
+Board [9c 5d 2h Ks 7c]
+Seat 1: HRfix_Ivo (small blind) folded before Flop
+Seat 2: HRfix_Hero (big blind) showed [Kh Kd] and won ($18.85) with three of a kind, Kings
+Seat 3: HRfix_Jun folded before Flop (didn't bet)
+Seat 5: HRfix_Oda showed [9h 9d] and lost with three of a kind, Nines
+Seat 6: HRfix_Pia folded before Flop (didn't bet)
+Seat 8: HRfix_Rex (button) folded on the Flop
+"
+`;
+
 exports[`exportPokerStars > matches the snapshot for cash_heads_up_trailing_spaces.txt 1`] = `
 "PokerStars Hand #999000000207:  Hold'em No Limit ($0.10/$0.25 USD) - 2016/02/11 6:03:48 ET
 Table 'Replayer IX' 9-max Seat #6 is the button

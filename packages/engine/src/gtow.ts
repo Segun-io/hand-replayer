@@ -137,6 +137,21 @@ export function gtowWarnings(
 					},
 		);
 
+	// Since #72 the PokerStars text writes a folded seat that shows its cards
+	// as PokerStars does, "folds [Th 3d]" (pokerstars/export.ts, `foldShown`).
+	// None of the three uploaded files has such a line (docs/research/gtow),
+	// so what GTO Wizard makes of it isn't known (#89, from the review of #87,
+	// R2). GGPoker text writes the cards on a "shows" line, which no uploaded
+	// file has either, but that is no new line for GGPoker text: it is not
+	// warned about here.
+	if (format === "pokerstars" && foldShows(record))
+		warnings.push({
+			kind: "foldShows",
+			title: "A fold that shows its cards",
+			detail: `The text writes a player who folds and shows their cards as PokerStars does, with the cards on the fold line (“folds [Th 3d]”). No hand with such a line has been uploaded, so what GTO Wizard makes of it isn't known.`,
+			basis: "unconfirmed",
+		});
+
 	// GTO Wizard's upload help (read 28 November 2026) says the analyzer
 	// ignores multiway postflop spots. None of the three uploaded hands was
 	// multiway, so what it does with this one, its preflop play included, is
@@ -171,6 +186,18 @@ export function gtowWarnings(
 
 	return warnings;
 }
+
+/**
+ * Whether a seat that folds also shows, with cards, so that the PokerStars
+ * exporter writes its fold as "folds [a b]".
+ */
+const foldShows = (record: HandRecord) =>
+	(record.showdown ?? []).some(
+		(e) =>
+			e.type === "show" &&
+			(e.cards ?? record.seats.find((s) => s.seat === e.seat)?.cards) &&
+			record.actions.some((a) => a.seat === e.seat && a.type === "fold"),
+	);
 
 /** The hand's states, or none for a record the rules refuse. */
 function statesOf(record: HandRecord) {
@@ -271,6 +298,23 @@ export function exportCaveats(
 				title: "The rake's split across pots is estimated",
 				detail:
 					"PokerStars takes rake from each pot, but the hand keeps only the total. The summary splits it by an estimate of PokerStars' rule that matched 7 of 10 real raked side-pot hands from 2010 to 2026 when issue #36 checked it.",
+				basis: "tested",
+			});
+		// #89: some real cash headers have no currency code after the stakes
+		// ("($0.10/$0.25)", in 2008 and 2009 hands, and "(€0.02/€0.05)"). The
+		// importer reads the currency from the sign, and the exporter writes
+		// the code, as the uploaded cash file has it ("($0.50/$1 USD)").
+		const original = sameSite ? source?.rawText?.split("\n", 1)[0] : undefined;
+		if (
+			cash &&
+			original &&
+			/ No Limit \([^\s)/]+\/[^\s)/]+\) /.test(original) &&
+			header.includes(` ${record.currency}) `)
+		)
+			caveats.push({
+				kind: "currencyCode",
+				title: `The header adds the currency code ${record.currency}`,
+				detail: `The history's header gives the stakes with no currency code. The text adds “${record.currency}”, read from the stakes' sign, as PokerStars' later headers and the cash hand GTO Wizard imported have it.`,
 				basis: "tested",
 			});
 		// A name that isn't buy-in text PokerStars writes, such as another

@@ -5,6 +5,10 @@ const SYMBOLS: Record<string, string> = { USD: "$", EUR: "€", GBP: "£" };
 
 export const symbolFor = (currency: string) => SYMBOLS[currency] ?? "";
 
+/** The currency a sign stands for: "$" is USD. Undefined for any other text. */
+export const currencyFor = (sign: string) =>
+	Object.keys(SYMBOLS).find((code) => SYMBOLS[code] === sign);
+
 /**
  * Whether a tournament's name is buy-in text a PokerStars header can carry:
  * amounts joined by "+", with or without a currency code (2009 headers have
