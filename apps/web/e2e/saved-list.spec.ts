@@ -408,7 +408,7 @@ const focusOutline = (page: Page) =>
 		};
 	});
 
-test("after Save & share the start screen lists the hand with its title; opening, editing, copying its link and deleting work from the list; and the edit token goes nowhere but hands:update and hands:remove", async ({
+test("after Save & share the start screen lists the hand with its title; opening, editing, copying its link and deleting work from the list; and the edit token goes nowhere but hands:create, hands:update and hands:remove", async ({
 	page,
 	context,
 	baseURL,
@@ -417,13 +417,16 @@ test("after Save & share the start screen lists the hand with its title; opening
 	// Everything the page sends or says, from before the hand is saved.
 	const sent = {
 		addresses: [] as string[],
-		bodies: [] as string[],
+		bodies: [] as { address: string; body: string }[],
 		frames: [] as string[],
 		logs: [] as string[],
 	};
 	page.on("request", (request) => {
 		sent.addresses.push(request.url());
-		sent.bodies.push(request.postData() ?? "");
+		sent.bodies.push({
+			address: request.url(),
+			body: request.postData() ?? "",
+		});
 	});
 	page.on("framenavigated", (frame) => sent.addresses.push(frame.url()));
 	page.on("websocket", (socket) => {
@@ -618,11 +621,16 @@ test("after Save & share the start screen lists the hand with its title; opening
 	expect(await storedSummaries(page)).toEqual({});
 
 	// The edit token, in everything the page sent and said: in no address,
-	// in no HTTP request, in no log, and over the live connection only in
-	// the two calls that need it.
+	// in no log, over HTTP only in the save that gave the hand its token (the
+	// page makes it, issue #129), and over the live connection only in the
+	// two calls that need it.
 	for (const address of sent.addresses)
 		expect(address).not.toContain(editToken);
-	for (const body of sent.bodies) expect(body).not.toContain(editToken);
+	expect(
+		sent.bodies
+			.filter(({ body }) => body.includes(editToken))
+			.map(({ address, body }) => [address, JSON.parse(body).path]),
+	).toEqual([[`${BACKEND}/api/action`, "hands:create"]]);
 	for (const log of sent.logs) expect(log).not.toContain(editToken);
 	const carriers = sent.frames
 		.filter((frame) => frame.includes(editToken))
