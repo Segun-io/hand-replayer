@@ -35,6 +35,9 @@ export default defineSchema({
 		updatedAt: v.number(),
 	})
 		.index("by_publicId", ["publicId"])
+		// A save sent again with the edit token it was first sent with finds
+		// the hand it made (`create`, issue #129).
+		.index("by_editTokenHash", ["editTokenHash"])
 		.index("by_tournamentId", ["tournamentId"]),
 	/**
 	 * One document: the guard's counts across the whole deployment, kept by

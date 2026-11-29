@@ -21,6 +21,7 @@ import {
 } from "vitest";
 import { api } from "../convex/_generated/api";
 import {
+	BAD_EDIT_TOKEN,
 	BUSY,
 	CHECK_MISCONFIGURED,
 	CHECK_UNAVAILABLE,
@@ -33,6 +34,7 @@ import {
 	SITEVERIFY_TIMEOUT_MS,
 	STALE,
 	sha256,
+	TOKEN_USED,
 	UNVERIFIED,
 } from "../convex/hands";
 import schema from "../convex/schema";
@@ -966,6 +968,165 @@ describe("hands", () => {
 		}
 		expect(seen[0]).toMatchObject({ code: "not_found" });
 		for (const data of seen) expect(data).toEqual(seen[0]);
+	});
+
+	describe("a save sent again with the edit token the page made (#129)", () => {
+		/** 32 random bytes as base64url, as the page makes them. */
+		const newToken = () =>
+			btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+				.replaceAll("+", "-")
+				.replaceAll("/", "_")
+				.replace(/=+$/, "");
+		const hands = (t: ReturnType<typeof setup>) =>
+			t.run((ctx) => ctx.db.query("hands").collect());
+		const save = (
+			t: ReturnType<typeof setup>,
+			record: unknown,
+			editToken?: string,
+		) =>
+			t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record,
+				...(editToken === undefined ? {} : { editToken }),
+			});
+
+		it("stores the hand under the token sent, kept only as its SHA-256", async () => {
+			const t = setup();
+			const editToken = newToken();
+			const saved = await save(t, mtt, editToken);
+			expect(saved.editToken).toBe(editToken);
+			const docs = await hands(t);
+			expect(docs).toHaveLength(1);
+			expect(docs[0].publicId).toBe(saved.publicId);
+			expect(docs[0].editTokenHash).toBe(await sha256(editToken));
+			expect(JSON.stringify(docs)).not.toContain(editToken);
+			// The token the page made edits and deletes the hand.
+			await t.action(api.hands.update, {
+				publicId: saved.publicId,
+				editToken,
+				record: cash,
+			});
+			expect(
+				(await t.query(api.hands.get, { publicId: saved.publicId }))?.record,
+			).toEqual(cash);
+		});
+
+		it("gives the same hand to the same token and record, counted once", async () => {
+			const t = setup();
+			const editToken = newToken();
+			const first = await save(t, mtt, editToken);
+			const counted = await usage(t);
+			expect(counted).toMatchObject({ savesThisHour: 1, bytes: bytes(mtt) });
+			const [stored] = await hands(t);
+			vi.mocked(migrate).mockClear();
+
+			// The same record with its keys in another order, or with a field the
+			// engine doesn't know (which isn't stored), is the same record.
+			const reordered = Object.fromEntries(Object.entries(mtt).reverse());
+			for (const record of [mtt, reordered, { ...mtt, notAField: 1 }]) {
+				const again = await save(t, record, editToken);
+				expect(again).toEqual(first);
+			}
+			// Each call still asked Cloudflare, and checked the record only in
+			// the mutation.
+			expect(siteverify).toHaveBeenCalledTimes(4);
+			expect(migrate).toHaveBeenCalled();
+			// One hand, written once, and counted once against the hour and
+			// the total.
+			expect(await hands(t)).toEqual([stored]);
+			expect(await usage(t)).toEqual(counted);
+		});
+
+		it("gives the hand again when this hour's saves are used up", async () => {
+			const t = setup();
+			const editToken = newToken();
+			const first = await save(t, mtt, editToken);
+			await setUsage(t, {
+				savesThisHour: MAX_SAVES_PER_HOUR,
+				bytes: bytes(mtt),
+			});
+			// A new save is refused, the one already stored is given back.
+			expect(await failure(save(t, cash, newToken()))).toEqual(BUSY);
+			expect(await save(t, mtt, editToken)).toEqual(first);
+			expect(await usage(t)).toMatchObject({
+				savesThisHour: MAX_SAVES_PER_HOUR,
+				bytes: bytes(mtt),
+			});
+		});
+
+		it("refuses the same token with another record, and keeps the first hand", async () => {
+			const t = setup();
+			const editToken = newToken();
+			const first = await save(t, mtt, editToken);
+			const [stored] = await hands(t);
+			const counted = await usage(t);
+			for (const other of [cash, { ...mtt, bb: mtt.bb * 2 }, { junk: true }])
+				expect(await failure(save(t, other, editToken))).toEqual(TOKEN_USED);
+			expect(await hands(t)).toEqual([stored]);
+			expect(await usage(t)).toEqual(counted);
+			expect(
+				(await t.query(api.hands.get, { publicId: first.publicId }))?.record,
+			).toEqual(mtt);
+		});
+
+		it("makes two hands of two saves with their own tokens, same record or not", async () => {
+			const t = setup();
+			const a = await save(t, mtt, newToken());
+			const b = await save(t, mtt, newToken());
+			const c = await save(t, cash, newToken());
+			expect(new Set([a.publicId, b.publicId, c.publicId]).size).toBe(3);
+			expect(await hands(t)).toHaveLength(3);
+			expect(await usage(t)).toMatchObject({
+				savesThisHour: 3,
+				bytes: 2 * bytes(mtt) + bytes(cash),
+			});
+		});
+
+		it("makes a hand again once the first was deleted", async () => {
+			const t = setup();
+			const editToken = newToken();
+			const first = await save(t, mtt, editToken);
+			await t.mutation(api.hands.remove, {
+				publicId: first.publicId,
+				editToken,
+			});
+			const again = await save(t, mtt, editToken);
+			expect(again.publicId).not.toBe(first.publicId);
+			expect(await hands(t)).toHaveLength(1);
+			expect(await usage(t)).toMatchObject({
+				savesThisHour: 2,
+				bytes: bytes(mtt),
+			});
+		});
+
+		it("refuses a token that isn't 32 bytes as base64url, after the person check", async () => {
+			const t = setup();
+			for (const editToken of ["", "short", `${newToken()}=`, "+".repeat(43)])
+				expect(await failure(save(t, mtt, editToken))).toEqual(BAD_EDIT_TOKEN);
+			expect(await hands(t)).toHaveLength(0);
+			expect(await usage(t)).toBeNull();
+			expect(migrate).not.toHaveBeenCalled();
+			// The person check still comes first.
+			vi.stubEnv("TURNSTILE_SECRET_KEY", FAIL_SECRET);
+			expect(await failure(save(t, mtt, "short"))).toEqual(UNVERIFIED);
+		});
+
+		it("without a token, makes one and a new hand each time, as before", async () => {
+			const t = setup();
+			const a = await save(t, mtt);
+			const b = await save(t, mtt);
+			expect(a.publicId).not.toBe(b.publicId);
+			expect(a.editToken).not.toBe(b.editToken);
+			expect(a.editToken).toMatch(/^[0-9A-Za-z_-]{43}$/);
+			const docs = await hands(t);
+			expect(docs.map((d) => d.editTokenHash).sort()).toEqual(
+				[await sha256(a.editToken), await sha256(b.editToken)].sort(),
+			);
+			expect(await usage(t)).toMatchObject({
+				savesThisHour: 2,
+				bytes: 2 * bytes(mtt),
+			});
+		});
 	});
 
 	describe("the guard", () => {
