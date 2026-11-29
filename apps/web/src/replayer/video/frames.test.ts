@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { leavesOutHands } from "../equity";
 import { namesOf } from "../hand-text";
 import {
+	drawFrame,
 	FPS,
 	frameTime,
 	KNOWN_HANDS_CAPTION,
@@ -155,4 +156,87 @@ describe("the caption band", () => {
 		expect(off.captions).toEqual([]);
 		expect(planOf(sidePotShowdown, 1).captions).toEqual([]);
 	});
+});
+
+describe("a note of several pages in a video", () => {
+	/** The text a frame draws, read off a context that only records. */
+	const textsOf = (plan: ReturnType<typeof videoPlan>, i: number) => {
+		const texts: string[] = [];
+		let font = "";
+		const ctx = new Proxy(
+			{},
+			{
+				get(_, name: string) {
+					if (name === "letterSpacing") return "0px";
+					if (name === "measureText")
+						return (text: string) => {
+							const size = Number(/(\d+(\.\d+)?)px/.exec(font)?.[1] ?? 10);
+							return { width: text.length * size * 0.45 };
+						};
+					if (name === "fillText")
+						return (text: string) => {
+							texts.push(text);
+						};
+					return () => {};
+				},
+				set(_, name: string, value: unknown) {
+					if (name === "font") font = String(value);
+					return true;
+				},
+				has: () => true,
+			},
+		);
+		drawFrame(ctx as Parameters<typeof drawFrame>[0], plan, i);
+		return texts;
+	};
+	const bet = headsUpCash.actions.findIndex((a) => a.type === "bet");
+	const planFor = (note: string) => {
+		const record = { ...headsUpCash, notes: { [bet]: note } };
+		const timeline = buildTimeline(record, { showCards: "known" });
+		return videoPlan(
+			timeline,
+			{ ...options(1), stats: false },
+			namesOf(timeline, true),
+			[],
+		);
+	};
+	/** The frames of the note's step that draw `text`. */
+	const framesWith = (plan: ReturnType<typeof videoPlan>, text: string) => {
+		let n = 0;
+		for (let i = 0; i < plan.frameCount; i++)
+			if (textsOf(plan, i).includes(text)) n++;
+		return n;
+	};
+
+	it("shows a last page of one word for a second, in 30 frames (review R17)", () => {
+		// A note that turns pages, then a word at a time until the last of them
+		// is a page of its own.
+		const base =
+			"Betting small here keeps the weaker hands in and the draws paying, and the river card gives the caller a hard choice with a missed draw and a pair.";
+		let note = base;
+		const lastFrameOfStep = (plan: ReturnType<typeof videoPlan>) => {
+			const frame = plan.timeline.frames.find((f) => f.note);
+			let last = 0;
+			for (let i = 0; i < plan.frameCount; i++)
+				if (stepAt(plan.timeline, frameTime(plan, i)) === frame?.step) last = i;
+			return textsOf(plan, last);
+		};
+		while (!lastFrameOfStep(planFor(note)).includes("…too.")) {
+			note += " too.";
+			expect(note.length).toBeLessThan(base.length + 300);
+		}
+		const plan = planFor(note);
+		// The note's step holds for its reading time, as with no pages at all:
+		// the rule moves where the pages turn, not how long the step is.
+		const timeline = plan.timeline;
+		const frame = timeline.frames.find((f) => f.note);
+		expect(frame?.read).toBe(readingTime(note));
+		// Its last page is 1 s of it: 30 frames, give or take the one the
+		// page turns in.
+		const frames = framesWith(plan, "…too.");
+		expect(frames).toBeGreaterThanOrEqual(FPS * 1 - 1);
+		expect(frames).toBeLessThanOrEqual(FPS * 1 + 1);
+		// It draws every frame of several videos, which is work, not a speed
+		// check: it took 5.2 s on CI's runner, past vitest's default 5 s.
+	}, 60_000);
 });

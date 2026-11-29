@@ -80,7 +80,7 @@ export function PasteView(props: {
 				spellCheck={false}
 				autoCapitalize="off"
 				autoCorrect="off"
-				placeholder="PokerStars Hand #156605842579: Tournament #1618015625, …"
+				placeholder="PokerStars Hand #999000000301: Tournament #999000301, …"
 				value={text}
 				onPaste={() => {
 					pasted.current = true;

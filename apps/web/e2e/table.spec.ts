@@ -35,6 +35,13 @@ type Shot = {
 const LINK_NOTE =
 	"Solver output for this spot: https://example.com/ranges/btn-vs-bb/3bet-pot/turn-shove?stack=55bb&board=Ks7d2c9h&line=check-raise-all-in&note=compare-with-the-population-read then compare.";
 
+/**
+ * A note of characters made of several code points: Thai letters with their
+ * marks, flags, and a family joined from three emoji, in one run without
+ * spaces, so that its lines break inside it and its first page is cut in it.
+ */
+const CLUSTER_NOTE = `Thai, a family and flags: เล่น${"ผู้เล่นที่ปุ่มเรียกด้วยไพ่ที่ไม่ดี".repeat(2)}${"🇺🇸🇫🇷🇯🇵".repeat(2)}${"👨‍👩‍👧".repeat(20)} end.`;
+
 /** Width each shape is drawn at; half of the video sizes. */
 const WIDTH = { wide: 960, tall: 540, square: 720 };
 
@@ -48,6 +55,24 @@ async function open(page: Page, shot: Shot) {
 	await page.goto(`/dev/table?${query}`);
 	await expect(page.locator('canvas[data-ready="true"]')).toBeVisible();
 }
+
+/**
+ * A cold dev server, as `pnpm screenshots` starts, builds the route on its
+ * first visits, which every worker makes at once: about 4 s in Docker on a
+ * developer's Mac, close to the 5 s a test waits for the canvas, and more on
+ * a slower machine. Each worker pays for it once, here, with a wait of its
+ * own, so that a test's own 5 s still catches a canvas that has become slow.
+ */
+const WARM_UP = 60_000;
+test.beforeAll(async ({ browser }) => {
+	test.setTimeout(WARM_UP + 15_000);
+	const page = await browser.newPage();
+	await page.goto("/dev/table?fixture=side-pot&shape=tall&theme=light&w=540");
+	await expect(page.locator('canvas[data-ready="true"]')).toBeVisible({
+		timeout: WARM_UP,
+	});
+	await page.close();
+});
 
 async function canvasPng(page: Page): Promise<Buffer> {
 	const url = await page
@@ -186,6 +211,18 @@ const shots: [name: string, shot: Shot][] = [
 			note: LINK_NOTE,
 		},
 	]),
+	// A note of Thai, joined emoji and flags, broken and cut only between
+	// characters as a reader sees them.
+	[
+		"note-clusters-tall-light",
+		{
+			fixture: "side-pot",
+			step: stepOfAction(sidePot, 15),
+			shape: "tall",
+			theme: "light",
+			note: CLUSTER_NOTE,
+		},
+	],
 	// Part-way through a tween: the flop bets are flying to the pot.
 	[
 		"side-pot-flop-sweep-wide-dark",

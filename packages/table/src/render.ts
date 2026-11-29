@@ -23,7 +23,14 @@ import {
 	type TableLayout,
 } from "./layout";
 import { type TableTheme, type ThemeName, themes } from "./theme";
-import type { Anchor, Scene, SceneSeat, Tag } from "./timeline";
+import {
+	type Anchor,
+	READING,
+	readingTime,
+	type Scene,
+	type SceneSeat,
+	type Tag,
+} from "./timeline";
 
 /** Amounts are drawn in chips (or the hand's currency) or in big blinds. */
 export type Units = "chips" | "bb";
@@ -510,7 +517,10 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 	if (layout.note && pages.length) {
 		const style = noteStyle;
 		const lineH = 3.3 * u;
-		const lines = pages[pageAt(pages, scene.noteRead ?? 0)].lines;
+		// Each page is shown for its share of the note's reading time, and for
+		// at least `READING.page` of it, so a short last page can be read too.
+		const least = READING.page / readingTime(note);
+		const lines = pages[pageAt(pages, scene.noteRead ?? 0, least)].lines;
 		const w =
 			Math.max(...lines.map((line) => textWidth(ctx, line, style))) + 5.6 * u;
 		const h = lines.length * lineH + 3 * u;
