@@ -62,10 +62,12 @@ export const DEEP_STACK_BB = 200;
  */
 const UPLOADED_KINDS: Record<ExportFormat, { cash?: string; mtt?: string }> = {
 	pokerstars: {
-		cash: "a PokerStars cash hand",
-		mtt: "a PokerStars tournament hand with a big blind ante",
+		cash: "a 6-max PokerStars cash hand at $0.50/$1 USD",
+		mtt: "an 8-max PokerStars tournament hand at 600/1200 with a 1200 big blind ante",
 	},
-	ggpoker: { mtt: "a GGPoker tournament hand with an ante from every player" },
+	ggpoker: {
+		mtt: "an 8-max GGPoker tournament hand at 600/1,200 with a 150 ante from every player",
+	},
 };
 
 /**
@@ -249,7 +251,7 @@ export function exportCaveats(
 			detail: options.namesHidden
 				? "With screen names hidden, the text has a made-up hand number, so the hand can't be looked up by it."
 				: !source
-					? `A hand built here has no ${site} hand number, so the text has a made-up one.`
+					? `A hand built here has no ${site} hand number, so the text has a made-up one, a made-up time${t ? ", a made-up tournament number and table name" : " and table name"}.`
 					: !sameSite
 						? `A ${from} hand has no ${site} hand number, so the text has a made-up one.`
 						: "The hand has been changed since it was imported, so it is no longer the hand its number names, and the text has a made-up one.",
@@ -305,7 +307,8 @@ export function exportCaveats(
 	// The exporters' doc comments: a hand from the other site keeps its play;
 	// a cash table name is made up and a tournament table is named in the
 	// target site's form; PokerStars text has one rake figure where GGPoker
-	// lists parts.
+	// lists parts. GGPoker text lists five rake parts; when a PokerStars cash
+	// hand is read back, its rake is all under Rake.
 	if (from && !sameSite) {
 		const changes = [
 			cash
@@ -314,6 +317,15 @@ export function exportCaveats(
 		];
 		if (format === "pokerstars" && record.rake > 0)
 			changes.push("the rake is one figure");
+		if (
+			format === "ggpoker" &&
+			from === "PokerStars" &&
+			cash &&
+			record.rake > 0
+		)
+			changes.push(
+				"the rake is listed as Rake, Jackpot, Bingo, Fortune and Tax, with the whole rake under Rake when read back",
+			);
 		caveats.push({
 			kind: "crossSite",
 			title: `A ${from} hand written as ${site} text`,
@@ -339,7 +351,7 @@ export function exportCaveats(
 						kind: "notOriginal",
 						title: "Not the original history, line for line",
 						detail:
-							"The text is written from the hand as the replayer holds it, which doesn't keep every line of the original history, such as players sitting out or joining, or bounty and finishing-place lines.",
+							"The text is written from the hand as the replayer holds it: it leaves out lines the record doesn't keep, and writes other lines in its own form or adds them.",
 						basis: "tested",
 					},
 		);

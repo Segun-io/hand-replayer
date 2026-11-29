@@ -187,13 +187,13 @@ describe("gtowWarnings", () => {
 describe("gtowTested", () => {
 	it("names the one hand of the same site and game type that GTO Wizard imported", () => {
 		expect(gtowTested(psCash, "pokerstars")).toContain(
-			"Of PokerStars cash hands, GTO Wizard has imported one, on 28 November 2026: a PokerStars cash hand",
+			"Of PokerStars cash hands, GTO Wizard has imported one, on 28 November 2026: a 6-max PokerStars cash hand at $0.50/$1 USD",
 		);
 		expect(gtowTested(psMtt, "pokerstars")).toContain(
-			"a PokerStars tournament hand with a big blind ante",
+			"an 8-max PokerStars tournament hand at 600/1200 with a 1200 big blind ante",
 		);
 		expect(gtowTested(ggMtt, "ggpoker")).toContain(
-			"a GGPoker tournament hand with an ante from every player",
+			"an 8-max GGPoker tournament hand at 600/1,200 with a 150 ante from every player",
 		);
 		// The text is that of the format, not the hand's site.
 		expect(gtowTested(ggMtt, "pokerstars")).toContain(
@@ -223,7 +223,12 @@ describe("exportCaveats", () => {
 		// The 2020 GGPoker hand has lines the record doesn't keep.
 		const hand = one(realMttTotalPot, parseGGPoker);
 		expect(exportGGPoker(hand)).not.toBe(hand.source?.rawText);
-		expect(kinds(exportCaveats(hand, "ggpoker"))).toContain("notOriginal");
+		const notOriginal = exportCaveats(hand, "ggpoker").find(
+			(c) => c.kind === "notOriginal",
+		);
+		expect(notOriginal?.detail).toBe(
+			"The text is written from the hand as the replayer holds it: it leaves out lines the record doesn't keep, and writes other lines in its own form or adds them.",
+		);
 		// Nor is it said with names hidden.
 		expect(
 			kinds(exportCaveats(psCash, "pokerstars", { namesHidden: true })),
@@ -247,6 +252,53 @@ describe("exportCaveats", () => {
 		// The record isn't hidden here, so its number is kept, and nothing says
 		// otherwise: the caveat is read from the text.
 		expect(kinds(hidden)).toEqual([]);
+	});
+
+	it("names the made-up fields of an editor-built tournament hand", () => {
+		const built = {
+			...psMtt,
+			source: undefined,
+			tableName: undefined,
+			tournament: psMtt.tournament && {
+				...psMtt.tournament,
+				id: "",
+				name: "",
+			},
+		};
+		const [number] = exportCaveats(built, "pokerstars");
+		expect(number.detail).toBe(
+			"A hand built here has no PokerStars hand number, so the text has a made-up one, a made-up time, a made-up tournament number and table name.",
+		);
+		const text = exportPokerStars(built, {
+			playedAt: "2026-01-01T00:00:00.000Z",
+		});
+		expect(text).toMatch(/Tournament #\d+/);
+		expect(text).toMatch(/Table '\d+ 1'/);
+		expect(text).toContain("2026/01/01 00:00:00");
+	});
+
+	it("says a PokerStars cash hand written as GGPoker text lists rake parts", () => {
+		const hand = {
+			...psCash,
+			rake: 100,
+			deductions: undefined,
+		};
+		const caveat = exportCaveats(hand, "ggpoker").find(
+			(c) => c.kind === "crossSite",
+		);
+		expect(caveat?.detail).toContain(
+			"the rake is listed as Rake, Jackpot, Bingo, Fortune and Tax, with the whole rake under Rake when read back",
+		);
+		const text = exportGGPoker(hand);
+		for (const part of ["Rake", "Jackpot", "Bingo", "Fortune", "Tax"])
+			expect(text).toContain(part);
+		const back = one(text, parseGGPoker);
+		expect(back.deductions?.find((d) => d.kind === "rake")?.amount).toBe(100);
+		expect(
+			back.deductions
+				?.filter((d) => d.kind !== "rake")
+				.every((d) => d.amount === 0),
+		).toBe(true);
 	});
 
 	it("says nothing of whole-dollar stakes, which PokerStars text writes as the site does (#36)", () => {
@@ -336,11 +388,11 @@ describe("exportCaveats", () => {
 		// A play-money buy-in PokerStars writes is written as it is (#36).
 		const hand = one(fppMtt, parsePokerStars);
 		expect(hand.tournament?.name).toBe("1FPP");
+		const text = exportPokerStars(hand);
+		expect(text).toContain(", 1FPP Hold'em No Limit");
+		expect(one(text, parsePokerStars).tournament?.name).toBe("1FPP");
 		expect(kinds(exportCaveats(hand, "pokerstars"))).not.toContain(
 			"tournamentName",
-		);
-		expect(one(exportPokerStars(hand), parsePokerStars).tournament?.name).toBe(
-			"1FPP",
 		);
 		// The GGPoker tournament name, written as PokerStars text.
 		const caveat = exportCaveats(ggMtt, "pokerstars").find(

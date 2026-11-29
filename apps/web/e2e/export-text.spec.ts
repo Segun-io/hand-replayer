@@ -142,7 +142,7 @@ test("a multiway hand shows the multiway warning", async ({ page }) => {
 	await expect(ante).toContainText("One GGPoker hand");
 	await expect(ante).toContainText("Known");
 	await expect(other.getByTestId("gtow-tested")).toContainText(
-		"a GGPoker tournament hand with an ante from every player",
+		"an 8-max GGPoker tournament hand at 600/1,200 with a 150 ante from every player",
 	);
 });
 

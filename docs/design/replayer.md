@@ -189,7 +189,7 @@ Added for issue #14. The code is in `apps/web/src/replayer/export-text.tsx`; the
 
 | When | Says | Tag | Rests on |
 |---|---|---|---|
-| Always, with text | Of hands of this site and game type, GTO Wizard imported one (PokerStars cash; PokerStars tournament with a big blind ante; GGPoker tournament with an ante from every player), or none has been uploaded (GGPoker cash) | — | `docs/research/gtow/README.md`, "Result" |
+| Always, with text | Of hands of this site and game type, GTO Wizard imported one (a 6-max PokerStars cash hand at $0.50/$1 USD; an 8-max PokerStars tournament hand at 600/1200 with a 1200 big blind ante; an 8-max GGPoker tournament hand at 600/1,200 with a 150 ante from every player), or none has been uploaded (GGPoker cash) | — | `docs/research/gtow/README.md`, "Result" and the file descriptions |
 | No hero, or a hero without cards | GTO Wizard read the hero from the `Dealt to` line in every uploaded hand; no hand like this was uploaded | Not checked | README, "Read correctly" |
 | Ante from every player, GGPoker text | One GGPoker hand like it imported with the hero's ante counted; analysis not confirmed | Known | README, the win/loss figures |
 | Ante from every player, PokerStars text | No PokerStars text like it has been uploaded | Not checked | README, "Not shown by this test" |
@@ -204,14 +204,16 @@ Each is worked out from the record or by reading the text back with the engine's
 
 | When | Says | Rests on |
 |---|---|---|
-| The text hasn't the hand's own number | The hand number is made up, and why: a hand from the other site, one built here, one changed since import, or names hidden | The text's header |
+| The text hasn't the hand's own number | For a hand built here: the text has a made-up hand number and time, and for a tournament, a made-up tournament number and table name. | The text's header and the exporters' doc comments |
 | PokerStars text, raked cash hand with side pots | The split of the rake across pots is an estimate that matched 7 of 10 real hands from 2010 to 2026 | #36, R13 |
 | PokerStars text, a tournament name `namesBuyIn` refuses (such as another site's name) | The buy-in is in its place, and what it reads back as | the exporter's `namesBuyIn` |
 | GGPoker text, raked cash hand with side pots | The split of the rake across pots is an estimate, a rule inferred from real hands that matched 45 of 50 of them | #43, R3 |
 | GGPoker text, a tournament name `namesTitle` refuses | The buy-in is in its place | the exporter's `namesTitle` |
 | GGPoker text, a buy-in that reads back differently | The two buy-ins | #43, R1 |
+| PokerStars cash text with a tournament name the exporter doesn't recognise | The text uses the buy-in in its place and says what the text reads back as | `namesBuyIn` and reading the text back |
+| A GGPoker cash text from a PokerStars hand with rake | The text lists Rake, Jackpot, Bingo, Fortune and Tax; read back, the whole rake is under Rake | the GGPoker exporter and reading the text back |
 | A hand from the other site | Same play; a cash table name is made up, a tournament table is named in the target site's form, and (PokerStars text) the rake is one figure | the exporters' doc comments |
-| Same site, names shown, original text kept | Either the original history line for line, or not, since the record doesn't keep every line | comparing the text with `source.rawText` |
+| Same site, names shown, original text kept | Either the original history line for line, or not: the text can leave out lines the record doesn't keep, write other lines in its own form, or add lines | comparing the text with `source.rawText` |
 | An EV Cashout in the original | Left out | #43, #74 |
 
 One guess made on import has no line of its own: a PokerStars table line from 2005 doesn't say the table's size, and the importer stores such a hand as 9 seats (the most a record allows), so its text is written `9-max` whatever the table was. Two real hands were found like this, both at 9-seat tables. The only thing that tells the viewer is "Not the original history, line for line".
