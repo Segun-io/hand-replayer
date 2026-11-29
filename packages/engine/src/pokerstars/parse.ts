@@ -9,6 +9,7 @@ import {
 } from "../hand";
 import {
 	failValidation,
+	failWrongWinners,
 	type HandResult,
 	handErrors,
 	inferAnte,
@@ -136,7 +137,10 @@ function parseHand(rawLines: string[], firstLine: number): HandResult {
 	let i = 2;
 	for (; i < lines.length && lines[i].startsWith("Seat "); i++) {
 		if (i - 2 >= seatLimit(tableSize)) {
-			fail(i, `More seat lines than the table's ${seatLimit(tableSize)} seats`);
+			fail(
+				i,
+				`More than ${seatLimit(tableSize)} seat lines for a ${tableSize}-max table`,
+			);
 			return done();
 		}
 		const m = SEAT.exec(lines[i]);
@@ -505,21 +509,25 @@ function checkAgainstReplay(
 		});
 	}
 	const net = potTotal - hand.rake;
+	const at = text.collected[0]?.line ?? text.summaryLine;
 	if (sum !== net)
 		fail(
-			text.collected[0]?.line ?? text.summaryLine,
+			at,
 			`Collected amounts add up to ${fmt(sum)}, but the pot less rake is ${fmt(net)}`,
 		);
-	// The record keeps only the hand's rake, and how PokerStars splits it across
-	// pots is only estimated (`potRakes` in export.ts), so each pot is checked
-	// only when there is no rake.
-	else if (hand.rake === 0)
-		for (const [k, pot] of byPot)
-			if (pot.amount !== pots[k].amount)
-				fail(
-					pot.line,
-					`Collected ${fmt(pot.amount)} from ${text.collected.find((c) => c.line === pot.line)?.label}, but that pot is ${fmt(pots[k].amount)}`,
-				);
+	else {
+		failWrongWinners(hand, final, { paid: bySeat, line: at, fail, fmt });
+		// The record keeps only the hand's rake, and how PokerStars splits it
+		// across pots is only estimated (`potRakes` in export.ts), so each pot
+		// is checked only when there is no rake.
+		if (hand.rake === 0)
+			for (const [k, pot] of byPot)
+				if (pot.amount !== pots[k].amount)
+					fail(
+						pot.line,
+						`Collected ${fmt(pot.amount)} from ${text.collected.find((c) => c.line === pot.line)?.label}, but that pot is ${fmt(pots[k].amount)}`,
+					);
+	}
 	for (const s of hand.seats) {
 		const stated = text.summaryWon.get(s.seat);
 		const got = bySeat.get(s.seat) ?? 0;

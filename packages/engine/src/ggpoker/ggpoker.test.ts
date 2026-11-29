@@ -517,6 +517,51 @@ describe("what the text states is checked against the replay", () => {
 		});
 	});
 
+	it("rejects collected lines that pay a hand the cards say lost (#43, R2)", () => {
+		// The pair of aces wins; this history pays the pair of queens.
+		const text = gtowMtt
+			.replace("Hero collected 21,680", "deadbeef collected 21,680")
+			.replace(
+				"and won (21,680) with Pair of Aces",
+				"and lost with Pair of Aces",
+			)
+			.replace(
+				"and lost with Pair of Queens",
+				"and won (21,680) with Pair of Queens",
+			);
+		expect(rejected(text)).toEqual([
+			{
+				line: lineOf(text, "deadbeef collected"),
+				message:
+					"The collected lines pay deadbeef, but the cards give the pot to Hero",
+			},
+		]);
+	});
+
+	it("rejects two winners' amounts swapped when there is no rake (#43, R2)", () => {
+		const text = multiway
+			.replace("ee55ff66 collected 50,250", "ee55ff66 collected 27,075")
+			.replace("aa11bb22 collected 27,075", "aa11bb22 collected 50,250")
+			.replace("won (27,075) with Three Kings", "won (50,250) with Three Kings")
+			.replace(
+				"won (50,250) with Nines-High Straight",
+				"won (27,075) with Nines-High Straight",
+			);
+		const line = lineOf(text, "ee55ff66 collected");
+		expect(rejected(text)).toEqual([
+			{
+				line,
+				message:
+					"The collected lines pay aa11bb22 50,250, but the cards give 27,075",
+			},
+			{
+				line,
+				message:
+					"The collected lines pay ee55ff66 27,075, but the cards give 50,250",
+			},
+		]);
+	});
+
 	it("rejects a street whose board so far isn't the cards dealt", () => {
 		// #43, R7: without its SECOND TURN line the second run took the first
 		// run's turn, although its river line says the turn was the Kc.
@@ -536,6 +581,14 @@ describe("what the text states is checked against the replay", () => {
 			"*** TURN *** [2c ",
 		);
 		expect(rejected(turn)[0].message).toMatch(/^The turn follows \[2c /);
+		// The same cards in another order are the same board.
+		const reordered = sampleCash.replace(
+			"*** TURN *** [9s Ac Ad]",
+			"*** TURN *** [Ac Ad 9s]",
+		);
+		expect(withoutRaw(parseOne(reordered))).toEqual(
+			withoutRaw(parseOne(sampleCash)),
+		);
 	});
 
 	it("rejects run-it-twice amounts that don't add up", () => {
@@ -823,17 +876,13 @@ describe("hostile input", () => {
 		expect(parseGGPoker(text.join("\n"))).toEqual({
 			hands: [],
 			errors: [
-				{ line: 9, message: "More seat lines than the table's 6 seats" },
+				{ line: 9, message: "More than 6 seat lines for a 6-max table" },
 			],
 		});
-		// A table of more than 9 is held to the 9 seats a record allows.
-		const ten = [
-			header,
-			table.replace("6-max", "10-max"),
-			...seats.slice(0, 10),
-		];
-		expect(parseGGPoker(ten.join("\n")).errors).toEqual([
-			{ line: 12, message: "More seat lines than the table's 9 seats" },
+		// A larger table is held to 10 seat lines; validate refuses it anyway.
+		const big = [header, table.replace("6-max", "99999-max"), ...seats];
+		expect(parseGGPoker(big.join("\n")).errors).toEqual([
+			{ line: 13, message: "More than 10 seat lines for a 99999-max table" },
 		]);
 	});
 

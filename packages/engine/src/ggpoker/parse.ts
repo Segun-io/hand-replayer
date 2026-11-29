@@ -10,6 +10,7 @@ import {
 } from "../hand";
 import {
 	failValidation,
+	failWrongWinners,
 	type HandResult,
 	handErrors,
 	inferAnte,
@@ -121,7 +122,10 @@ function parseHand(rawLines: string[], firstLine: number): HandResult {
 	let i = 2;
 	for (; i < lines.length && lines[i].startsWith("Seat "); i++) {
 		if (i - 2 >= seatLimit(tableSize)) {
-			fail(i, `More seat lines than the table's ${seatLimit(tableSize)} seats`);
+			fail(
+				i,
+				`More than ${seatLimit(tableSize)} seat lines for a ${tableSize}-max table`,
+			);
 			return done();
 		}
 		const m = SEAT.exec(lines[i]);
@@ -276,7 +280,9 @@ function parseHand(rawLines: string[], firstLine: number): HandResult {
 						continue;
 					}
 					// The first bracket is the run's board so far: a second run takes
-					// the first run's streets until it was dealt again (#43, R7).
+					// the first run's streets until it was dealt again (#43, R7). Its
+					// order may differ from the flop line's (a real 2020 tournament
+					// hand), so only the cards are compared.
 					const soFar = STREETS.slice(0, STREETS.indexOf(to))
 						.flatMap((s) => {
 							const dealt =
@@ -288,7 +294,8 @@ function parseHand(rawLines: string[], firstLine: number): HandResult {
 									: dealt;
 						})
 						.join(" ");
-					if (next[1] !== soFar) {
+					const sorted = (cards: string) => cards.split(" ").sort().join();
+					if (sorted(next[1]) !== sorted(soFar)) {
 						fail(
 							i,
 							`The ${to} follows [${next[1]}], but the board so far is [${soFar}]`,
@@ -615,11 +622,13 @@ function checkAgainstReplay(
 		bySeat.set(seat, (bySeat.get(seat) ?? 0) + c.amount);
 	}
 	const net = potTotal - hand.rake;
+	const at = text.collected[0]?.line ?? text.summaryLine;
 	if (sum !== net)
 		fail(
-			text.collected[0]?.line ?? text.summaryLine,
+			at,
 			`Collected amounts add up to ${fmt(sum)}, but the pot less rake is ${fmt(net)}`,
 		);
+	else failWrongWinners(hand, final, { paid: bySeat, line: at, fail, fmt });
 	for (const s of hand.seats) {
 		if (text.cashedOut.has(s.seat)) continue;
 		const stated = text.summaryWon.get(s.seat);

@@ -542,6 +542,37 @@ describe("what the text states is checked against the replay (R4)", () => {
 		});
 	});
 
+	it("rejects collected lines that pay a hand the cards say lost (#43, R2)", () => {
+		// Two pair wins; this history pays the pair of fours. The hand is raked,
+		// so only who is paid is compared, not how much.
+		const text = sampleCash
+			.replace("zelittle collected $0.27", "Rihan2 collected $0.27")
+			.replace("and won ($0.27) with two pair", "and lost with two pair")
+			.replace(
+				"and lost with a pair of Fours",
+				"and won ($0.27) with a pair of Fours",
+			);
+		expect(rejected(text)).toEqual([
+			{
+				line: lineOf(text, "Rihan2 collected"),
+				message:
+					"The collected lines pay Rihan2, but the cards give the pot to zelittle",
+			},
+		]);
+		// The side pot's winner paid the main pot too.
+		const both = sidePots
+			.replace("HRfix_Bo collected 3610", "HRfix_Cal collected 3610")
+			.replace("and won (3610) with three", "and lost with three")
+			.replace("and won (2600) with three", "and won (6210) with three");
+		expect(rejected(both)).toEqual([
+			{
+				line: lineOf(both, "HRfix_Cal collected 2600"),
+				message:
+					"The collected lines pay HRfix_Cal, but the cards give the pot to HRfix_Bo, HRfix_Cal",
+			},
+		]);
+	});
+
 	it("checks each pot's collected amount when there is no rake", () => {
 		const text = real2009
 			.replace(
@@ -595,17 +626,13 @@ describe("smaller review findings", () => {
 		expect(parsePokerStars(text.join("\n"))).toEqual({
 			hands: [],
 			errors: [
-				{ line: 9, message: "More seat lines than the table's 6 seats" },
+				{ line: 9, message: "More than 6 seat lines for a 6-max table" },
 			],
 		});
-		// A table of more than 9 is held to the 9 seats a record allows.
-		const ten = [
-			header,
-			table.replace("6-max", "10-max"),
-			...seats.slice(0, 10),
-		];
-		expect(parsePokerStars(ten.join("\n")).errors).toEqual([
-			{ line: 12, message: "More seat lines than the table's 9 seats" },
+		// A larger table is held to 10 seat lines; validate refuses it anyway.
+		const big = [header, table.replace("6-max", "99999-max"), ...seats];
+		expect(parsePokerStars(big.join("\n")).errors).toEqual([
+			{ line: 13, message: "More than 10 seat lines for a 99999-max table" },
 		]);
 	});
 
