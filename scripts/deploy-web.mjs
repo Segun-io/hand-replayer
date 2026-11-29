@@ -5,7 +5,7 @@
 // without deploying, and is the only form agents run.
 import { spawnSync } from "node:child_process";
 // The one place the production Convex URL is kept; the web app's Vite config
-// reads it too, to refuse a Cloudflare build without it.
+// reads it too, for Cloudflare's build of main.
 import production from "../apps/web/production.json" with { type: "json" };
 
 const PRODUCTION_CONVEX_URL = production.convexUrl;
