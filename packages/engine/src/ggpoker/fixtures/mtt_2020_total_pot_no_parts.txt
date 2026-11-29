@@ -1,0 +1,33 @@
+Poker Hand #TM9990000202: Tournament #99900021, Replayer Fixture $25 Hold'em No Limit - Level4 (100/200) - 2020/09/07 14:52:08
+Table '3' 8-max Seat #7 is the button
+Seat 2: Hero (8,940 in chips)
+Seat 4: b1b2b3b4 (12,615 in chips)
+Seat 7: c1c2c3c4 (10,320 in chips)
+Hero: posts the ante 25
+b1b2b3b4: posts the ante 25
+c1c2c3c4: posts the ante 25
+Hero: posts small blind 100
+b1b2b3b4: posts big blind 200
+*** HOLE CARDS ***
+Dealt to Hero [9c 4d]
+Dealt to b1b2b3b4
+Dealt to c1c2c3c4
+c1c2c3c4: raises 300 to 500
+Hero: folds
+b1b2b3b4: calls 300
+*** FLOP *** [8c 8h 2s]
+b1b2b3b4: bets 600
+c1c2c3c4: calls 600
+*** TURN *** [8c 8h 2s] [Ad]
+b1b2b3b4: checks
+c1c2c3c4: bets 1,400
+b1b2b3b4: folds
+Uncalled bet (1,400) returned to c1c2c3c4
+*** SHOWDOWN ***
+c1c2c3c4 collected 2,375 from pot
+*** SUMMARY ***
+Total pot 2,375
+Board [8c 8h 2s Ad]
+Seat 2: Hero (small blind) folded before Flop
+Seat 4: b1b2b3b4 (big blind) folded on the Turn
+Seat 7: c1c2c3c4 (button) won (2,375)

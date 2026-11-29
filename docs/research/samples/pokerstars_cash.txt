@@ -1,46 +1,47 @@
-PokerStars Hand #171563428861:  Hold'em No Limit ($0.01/$0.02 USD) - 2017/06/09 20:26:48 UTC [2017/06/09 16:26:48 ET]
-Table 'Romilda' 6-max Seat #3 is the button
-Seat 1: zelittle ($1.30 in chips) 
-Seat 2: yakka34 ($1.26 in chips) 
-Seat 3: Zaco7319 ($2.16 in chips) 
-Seat 4: Pat10man ($1.57 in chips) 
-Seat 6: Rihan2 ($1.19 in chips) 
-Pat10man: posts small blind $0.01
-jumpshotftw: is sitting out 
-Rihan2: posts big blind $0.02
+PokerStars Hand #999000000302:  Hold'em No Limit ($0.02/$0.05 USD) - 2017/09/18 9:42:07 ET
+Table 'Aldebrook' 6-max Seat #2 is the button
+Seat 2: HRdoc_Nell ($6.83 in chips)
+Seat 3: HRdoc_Opal ($2.29 in chips)
+Seat 4: HRdoc_Lark ($5.12 in chips)
+Seat 5: HRdoc_Moss ($3.47 in chips)
+Seat 6: HRdoc_Kit ($5 in chips)
+HRdoc_Pim: is sitting out
+HRdoc_Opal: posts small blind $0.02
+HRdoc_Lark: posts big blind $0.05
 *** HOLE CARDS ***
-Dealt to yakka34 [Qh As]
-jumpshotftw leaves the table
-zelittle: raises $0.03 to $0.05
-yakka34: calls $0.05
-Zaco7319: folds 
-Pat10man: folds 
-Rihan2: calls $0.03
-*** FLOP *** [4c 6h 2h]
-Rihan2: checks 
-zelittle: checks 
-yakka34: bets $0.02
-Rihan2: calls $0.02
-zelittle: calls $0.02
-*** TURN *** [4c 6h 2h] [Js]
-Rihan2: checks 
-valera207426 joins the table at seat #5 
-zelittle: checks 
-yakka34: checks 
-*** RIVER *** [4c 6h 2h Js] [4d]
-Rihan2: bets $0.02
-zelittle: calls $0.02
-yakka34: calls $0.02
+Dealt to HRdoc_Kit [Qh Jh]
+HRdoc_Moss: folds
+HRdoc_Kit: raises $0.10 to $0.15
+HRdoc_Nell: calls $0.15
+HRdoc_Opal: folds
+HRdoc_Lark: calls $0.10
+*** FLOP *** [Td 8c 4s]
+HRdoc_Lark: checks
+HRdoc_Kit: bets $0.30
+HRdoc_Pim leaves the table
+HRdoc_Nell: calls $0.30
+HRdoc_Lark: calls $0.30
+*** TURN *** [Td 8c 4s] [8h]
+HRdoc_Lark: checks
+HRdoc_Kit: checks
+HRdoc_Nell: bets $0.50
+HRdoc_Lark: calls $0.50
+HRdoc_Kit: calls $0.50
+*** RIVER *** [Td 8c 4s 8h] [Kc]
+HRdoc_Lark: bets $1.20
+HRdoc_Quin joins the table at seat #1
+HRdoc_Kit: calls $1.20
+HRdoc_Nell: calls $1.20
 *** SHOW DOWN ***
-Rihan2: shows [8s 9h] (a pair of Fours)
-zelittle: shows [7d 7h] (two pair, Sevens and Fours)
-yakka34: mucks hand 
-zelittle collected $0.27 from pot
+HRdoc_Lark: shows [As 8s] (three of a kind, Eights)
+HRdoc_Kit: mucks hand
+HRdoc_Nell: shows [8d Qc] (three of a kind, Eights - lower kicker)
+HRdoc_Lark collected $6.15 from pot
 *** SUMMARY ***
-Total pot $0.28 | Rake $0.01 
-Board [4c 6h 2h Js 4d]
-Seat 1: zelittle showed [7d 7h] and won ($0.27) with two pair, Sevens and Fours
-Seat 2: yakka34 mucked [Qh As]
-Seat 3: Zaco7319 (button) folded before Flop (didn't bet)
-Seat 4: Pat10man (small blind) folded before Flop
-Seat 6: Rihan2 (big blind) showed [8s 9h] and lost with a pair of Fours
+Total pot $6.47 | Rake $0.32
+Board [Td 8c 4s 8h Kc]
+Seat 2: HRdoc_Nell (button) showed [8d Qc] and lost with three of a kind, Eights
+Seat 3: HRdoc_Opal (small blind) folded before Flop
+Seat 4: HRdoc_Lark (big blind) showed [As 8s] and won ($6.15) with three of a kind, Eights
+Seat 5: HRdoc_Moss folded before Flop (didn't bet)
+Seat 6: HRdoc_Kit mucked [Qh Jh]
