@@ -376,8 +376,18 @@ test("on the start screen the wordmark is a link marked as the current page, and
 	await expect(wordmark(page)).not.toHaveAttribute("aria-current");
 	await wordmark(page).hover();
 	await expect(wordmark(page)).toHaveCSS("text-decoration-line", "underline");
-	// A 44px target.
+	// A 44px target, 8px wider than its text on each side, so that an
+	// outline inside the box stands clear of the letters.
 	expect((await wordmark(page).boundingBox())?.height).toBe(44);
+	const [left, right] = await wordmark(page).evaluate((link) => {
+		const range = document.createRange();
+		range.selectNodeContents(link);
+		const text = range.getBoundingClientRect();
+		const target = link.getBoundingClientRect();
+		return [text.left - target.left, target.right - text.right];
+	});
+	expect(left).toBeCloseTo(8, 1);
+	expect(right).toBeCloseTo(8, 1);
 });
 
 test.describe("with scripts off", () => {
@@ -532,7 +542,11 @@ test("every control in the top bar shows its whole focus outline, the same way o
 					"2px",
 				]);
 				// Inside the box where the bar is 48px tall, 2px off from 1024px.
-				expect(outline.offset, control).toBe(inside ? "-2px" : "2px");
+				// Inside an accent fill it is 3px further in, so that a rim of
+				// the fill stands around it.
+				expect(outline.offset, control).toBe(
+					!inside ? "2px" : outline.accentFill ? "-5px" : "-2px",
+				);
 				// Never past the top or the sides of the page.
 				expect(outline.top, control).toBeGreaterThanOrEqual(0);
 				expect(outline.left, control).toBeGreaterThanOrEqual(0);

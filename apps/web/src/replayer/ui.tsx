@@ -47,19 +47,27 @@ export function CardFace({ card }: { card: Card }) {
 }
 
 // Below 640px the wordmark is on two lines, which leaves the bar room for
-// the theme control beside three buttons at 360px. Its target is 44px tall.
+// the theme control beside three buttons at 360px. Its target is 44px tall,
+// and 8px wider than its text on each side, so that the focus outline,
+// which is inside the box below 1024px, stands clear of the letters; the
+// text itself starts on the gutter line, and the bar is laid out by the
+// text's width (the link's margins take the 8px back), which at 360px has
+// no 8px to spare beside three buttons.
 const wordmark =
-	"mr-auto inline-flex h-11 shrink-0 items-center text-[13px] font-bold uppercase tracking-[0.14em] outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:w-min max-sm:leading-[1.2] aria-[current=page]:hover:no-underline";
+	"-mx-2 inline-flex h-11 items-center px-2 text-[13px] font-bold uppercase tracking-[0.14em] outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:w-min max-sm:leading-[1.2] aria-[current=page]:hover:no-underline";
 
 // Focus in the bar, the same for every link and button in it (docs/design/
 // replayer.md, "Top bar"). Below 1024px the bar is 48px tall and its
 // controls 44px, so an outline 2px off a control would lose its top edge
-// past the top of the page: there it is inside the control's box, and on an
-// accent fill (the editor's Save) in that fill's text colour, since the
-// accent can't be seen on itself. The rule is the bar's, so that a control
-// put in the bar gets it; it outweighs the control's own offset and colour.
+// past the top of the page: there it is inside the control's box. On an
+// accent fill (the editor's Save) the accent can't be seen on itself, so
+// there it is in that fill's text colour and 3px further in, which leaves
+// a 2px rim of the fill around it: without the rim, the dark theme's
+// outline would only look like a smaller button. The rule is the bar's, so
+// that a control put in the bar gets it; it outweighs the control's own
+// offset and colour.
 const barFocus =
-	"max-lg:[&_:is(a,button):focus-visible]:-outline-offset-2 max-lg:[&_.bg-primary:focus-visible]:outline-primary-foreground";
+	"max-lg:[&_:is(a,button):focus-visible]:-outline-offset-2 max-lg:[&_.bg-primary:focus-visible]:outline-primary-foreground max-lg:[&_.bg-primary:focus-visible]:outline-offset-[-5px]";
 
 /**
  * The top bar: the wordmark, what the page puts in it, and the theme
@@ -72,9 +80,11 @@ export function TopBar({ children }: { children?: ReactNode }) {
 		<header
 			className={`flex h-12 shrink-0 items-center gap-4 border-b border-border px-4 sm:px-6 lg:h-14 ${barFocus}`}
 		>
-			<Link to="/" activeOptions={{ exact: true }} className={wordmark}>
-				Hand Replayer
-			</Link>
+			<div className="mr-auto flex shrink-0">
+				<Link to="/" activeOptions={{ exact: true }} className={wordmark}>
+					Hand Replayer
+				</Link>
+			</div>
 			{children}
 			<ThemeButton />
 		</header>

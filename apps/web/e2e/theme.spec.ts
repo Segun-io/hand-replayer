@@ -501,7 +501,13 @@ test.describe("at 360px", () => {
 						(part) => !part.parentElement?.closest("a, button, span, h1, p"),
 					)
 					.map((part) => {
-						const box = part.getBoundingClientRect();
+						// The wordmark is measured by its text: its link's box is
+						// 8px wider on each side, for the focus outline.
+						const range = document.createRange();
+						range.selectNodeContents(part);
+						const box = (
+							part.matches("a[href='/']") ? range : part
+						).getBoundingClientRect();
 						return {
 							text: part.hasAttribute("data-theme-control")
 								? "the theme control"

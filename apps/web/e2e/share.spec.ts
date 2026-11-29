@@ -363,8 +363,11 @@ test("a link that was never saved says not found", async ({ page }) => {
 	await expect(
 		page.getByRole("heading", { name: "Hand not found" }),
 	).toBeVisible();
+	// It keeps its word: the paste view, not the start screen (whose link
+	// "Replay a hand history" a loose label match would find too).
 	await page.getByRole("link", { name: "Replay a hand" }).click();
-	await expect(page.getByLabel("Hand history")).toBeVisible();
+	await expect(page.getByLabel("Hand history", { exact: true })).toBeVisible();
+	await expect(page).toHaveURL(/\/replay$/);
 });
 
 test("/embed/:id renders the replayer alone, and any site may frame it", async ({
