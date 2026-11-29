@@ -10,9 +10,11 @@ export {
 } from "./layout";
 export { positionNames } from "./positions";
 export {
-	equityDecimals,
+	equityInSight,
 	layoutFor,
 	type Overlay,
+	type PlateForm,
+	plateForm,
 	type RenderOptions,
 	render,
 	statsPerRow,

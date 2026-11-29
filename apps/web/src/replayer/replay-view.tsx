@@ -7,8 +7,10 @@ import {
 } from "@hand-replayer/engine";
 import {
 	buildTimeline,
-	equityDecimals,
+	equityInSight,
 	loadTableFonts,
+	type PlateForm,
+	plateForm,
 	render,
 	type Scene,
 	sceneAt,
@@ -259,13 +261,10 @@ function Replay(props: {
 		[timeline, step],
 	);
 	const equity = useEquity(timeline, step);
-	// One form of equity on the plates for the whole hand (the table's
-	// `equityDecimals`): it changes with the units, never with the step or
-	// with which cards are shown.
-	const decimals = useMemo(
-		() => equityDecimals(timeline, units),
-		[timeline, units],
-	);
+	// One way to write the plates for the whole hand (the table's
+	// `plateForm`): it changes with the units, never with the step or with
+	// which cards are shown.
+	const plates = useMemo(() => plateForm(timeline, units), [timeline, units]);
 
 	// Keys, unless the focus is somewhere that uses them itself.
 	useEffect(() => {
@@ -341,12 +340,13 @@ function Replay(props: {
 				className="flex flex-col lg:min-w-0 lg:flex-1"
 			>
 				<Stage
+					timeline={timeline}
 					scene={scene}
 					names={names}
 					theme={theme}
 					units={units}
 					equity={platesShowEquity(timeline, step) ? equity : NO_PLATE_EQUITY}
-					equityDecimals={decimals}
+					plates={plates}
 					step={step}
 					description={description}
 				/>
@@ -550,23 +550,25 @@ const STAGE_SIZE =
 
 /** The canvas the table is drawn on, at the size of the box it is given. */
 export function Stage(props: {
+	/** The hand's timeline; `scene` is one of its scenes. */
+	timeline: Timeline;
 	scene: Scene;
 	names: Names;
 	theme: ThemeName;
 	units: Units;
 	equity: StepEquity;
 	/**
-	 * Whether the plates write equity to one decimal: the table's
-	 * `equityDecimals` for the hand and the units, the same on every step.
+	 * How the hand's plates are written: the table's `plateForm` for the
+	 * hand and the units, the same on every step.
 	 */
-	equityDecimals: boolean;
+	plates: PlateForm;
 	step: number;
 	description: string;
 	/** The box's size, where it isn't the replay view's. */
 	size?: string;
 }) {
-	const { scene, names, theme, units, equity } = props;
-	const decimals = props.equityDecimals;
+	const { timeline, scene, names, theme, units, equity } = props;
+	const { plates } = props;
 	const box = useRef<HTMLDivElement>(null);
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const [size, setSize] = useState({ width: 0, height: 0 });
@@ -611,7 +613,16 @@ export function Stage(props: {
 		if (element.width !== pixelW) element.width = pixelW;
 		if (element.height !== pixelH) element.height = pixelH;
 		ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-		const overlay = { equity: bySeat, equityDecimals: decimals };
+		const options = {
+			width,
+			height,
+			theme,
+			units,
+			plates,
+			// The step's equity waits for the cards it rests on to be face up:
+			// it is the step's from its start, while a showdown still turns them.
+			overlay: { equity: equityInSight(timeline, scene, bySeat) },
+		};
 		render(
 			ctx,
 			// The names are put in here, so the table and the page hide them alike.
@@ -619,14 +630,14 @@ export function Stage(props: {
 				...scene,
 				seats: scene.seats.map((s) => ({ ...s, name: names.short[s.seat] })),
 			},
-			{ width, height, theme, units, overlay },
+			options,
 		);
 		// The form the plates write equity in, for tests: one for the hand. It
 		// is read off what the renderer was given, so a picture drawn without
 		// it says so.
-		element.dataset.equityForm = overlay.equityDecimals ? "decimal" : "whole";
+		element.dataset.equityForm = options.plates.equity;
 		element.dataset.ready = "true";
-	}, [scene, names, size, theme, units, bySeat, decimals, fonts]);
+	}, [timeline, scene, names, size, theme, units, bySeat, plates, fonts]);
 
 	return (
 		<div ref={box} className={`relative ${props.size ?? STAGE_SIZE}`}>

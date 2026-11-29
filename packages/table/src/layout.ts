@@ -40,6 +40,13 @@ export const SIZE = {
 	betH: 2.9,
 	chipR: 1.4,
 	buttonR: 1.35,
+	/**
+	 * The equity's tab, in a hand whose stacks leave the equity no room
+	 * beside them: how much of it stands above the plate, and the padding
+	 * left and right of its text.
+	 */
+	equityShow: 2.3,
+	equityPad: 0.4,
 	margin: 1.5,
 	potH: 3.1,
 	sidePotsH: 2.3,

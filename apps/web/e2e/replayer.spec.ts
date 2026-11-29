@@ -12,7 +12,7 @@ import {
 	replay,
 	stats,
 } from "@hand-replayer/engine";
-import { buildTimeline, equityDecimals, themes } from "@hand-replayer/table";
+import { buildTimeline, plateForm, themes } from "@hand-replayer/table";
 import { foldShows, foldShowsLate } from "@hand-replayer/table/fixtures";
 import { expect, type Page, test } from "@playwright/test";
 import { openPaste } from "./paste";
@@ -486,11 +486,11 @@ test("the plates write equity in one form for the whole hand: it changes with th
 	// percents from its first step.
 	const timeline = buildTimeline(gg);
 	const alone = (step: number) =>
-		equityDecimals({ record: gg, stills: [timeline.stills[step]] }, "bb");
+		plateForm({ record: gg, stills: [timeline.stills[step]] }, "bb").equity;
 	const last = timeline.frames.length - 1;
-	expect(equityDecimals(timeline, "chips")).toBe(true);
-	expect(equityDecimals(timeline, "bb")).toBe(false);
-	expect([alone(0), alone(last)]).toEqual([true, false]);
+	expect(plateForm(timeline, "chips").equity).toBe("decimal");
+	expect(plateForm(timeline, "bb").equity).toBe("whole");
+	expect([alone(0), alone(last)]).toEqual(["decimal", "whole"]);
 
 	await replayHand(page, ggText);
 	const canvas = table(page);
