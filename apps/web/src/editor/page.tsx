@@ -12,7 +12,7 @@ import {
 } from "@hand-replayer/ui/components/dialog";
 import { Switch } from "@hand-replayer/ui/components/switch";
 import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
-import { useAction } from "convex/react";
+import { useConvex } from "convex/react";
 import {
 	type CSSProperties,
 	type Ref,
@@ -37,6 +37,7 @@ import {
 	failureCode,
 	failureMessage,
 	handPath,
+	NO_BACKEND,
 	ShareDialog,
 	useCreateHand,
 } from "@/replayer/share";
@@ -127,7 +128,8 @@ export function EditorPage(props: {
 	const [creating, setCreating] = useState<HandRecord | null>(null);
 	const navigate = useNavigate();
 	const createHand = useCreateHand();
-	const update = useAction(api.hands.update);
+	// Missing with no backend: a hand is still built, and Save says why it can't.
+	const convex = useConvex();
 
 	// The page is drawn by the server first; this says when it is alive.
 	const [alive, setAlive] = useState(false);
@@ -232,6 +234,7 @@ export function EditorPage(props: {
 		if (target && !dirty && !elsewhere) return leave(target.publicId);
 		const record = recordToSave(compiled.record);
 		setFailure(null);
+		if (!convex || !createHand) return setFailure(NO_BACKEND);
 		// A new hand is saved from the share dialog, after the person check.
 		if (!target) return setCreating(record);
 		setSaving(true);
@@ -242,7 +245,7 @@ export function EditorPage(props: {
 			props.storedAt ?? target.updatedAt,
 		);
 		try {
-			await update({
+			await convex.action(api.hands.update, {
 				publicId: target.publicId,
 				editToken: target.editToken,
 				record,
@@ -269,6 +272,9 @@ export function EditorPage(props: {
 	const saveNew = async (record: HandRecord, turnstileToken: string) => {
 		setSaving(true);
 		try {
+			// Never reached: without a backend the dialog that calls this is
+			// not opened (see where `creating` is set). It narrows the type.
+			if (!createHand) throw new Error(NO_BACKEND);
 			const publicId = await createHand(record, turnstileToken);
 			const copied = await copy(absolute(handPath(publicId)));
 			await leave(publicId, copied ? "copied" : "saved");

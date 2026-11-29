@@ -1,7 +1,11 @@
 {
 	"$schema": "https://turbo.build/schema.json",
 	"tasks": {
-		"build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
+		"build": {
+			"dependsOn": ["^build"],
+			"outputs": ["dist/**"],
+			"env": ["WORKERS_CI"]
+		},
 		"check-types": { "dependsOn": ["^check-types"] },
 		"test": { "dependsOn": ["^build"] },
 		"dev": { "cache": false, "persistent": true }
