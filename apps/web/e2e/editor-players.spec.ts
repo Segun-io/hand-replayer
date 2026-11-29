@@ -42,21 +42,26 @@ const shown = (page: Page) =>
 	);
 
 /**
- * Everything the Setup tab says or names a control with: its text, the value
- * and the label of every field, and every option of every select.
+ * Everything the Setup tab says or names a control with: the text of each
+ * element that holds text of its own (a row's label is "CO", or "1 CO" as it
+ * was), the name, title and placeholder of every control, and every option
+ * of every select.
  */
 const said = (page: Page) =>
 	setup(page).evaluate((panel) => [
-		(panel as HTMLElement).innerText,
-		...[...panel.querySelectorAll("*")].flatMap((element) =>
-			["aria-label", "title", "placeholder"].flatMap(
+		...[...panel.querySelectorAll("*")].flatMap((element) => [
+			...([...element.childNodes].some(
+				(node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
+			)
+				? [element.textContent ?? ""]
+				: []),
+			...["aria-label", "title", "placeholder"].flatMap(
 				(name) => element.getAttribute(name) ?? [],
 			),
-		),
-		...[...panel.querySelectorAll("option")].map((o) => o.textContent ?? ""),
+		]),
 	]);
 /** A seat number, however it is written: "Seat 3", "seat #3", "3 BTN". */
-const SEAT_NUMBER = /\bseats?\s*#?\d|^\d\s+(BTN|SB|BB|UTG|LJ|HJ|CO)\b/im;
+const SEAT_NUMBER = /\bseats?\s*#?\d|^\d\s+(BTN|SB|BB|UTG|LJ|HJ|CO)\b/i;
 
 /** Elements that reach past the sides of the page. */
 const tooWide = (page: Page) =>

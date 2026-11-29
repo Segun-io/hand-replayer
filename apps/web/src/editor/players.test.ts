@@ -907,6 +907,74 @@ describe("a loaded hand keeps its own seats", () => {
 		expect(compile(small).positions[small.heroSeat as number]).toBe("CO");
 	});
 
+	test.each([
+		"straddle_button",
+		"straddle_cutoff",
+		"straddle_big_blind",
+		"restraddle",
+	])(
+		"%s: blinds posted another way stay as they were posted, by the same players, when seats are renumbered",
+		(file) => {
+			const record = imported.find(({ name }) => name.startsWith(file))?.record;
+			if (!record) throw new Error(`No imported hand from ${file}`);
+			expect(record.seats.map((s) => s.seat)).toEqual([1, 2, 3, 4, 5, 6]);
+			// The same hand at a table of nine, with empty seats between its players.
+			const to = [0, 1, 3, 4, 6, 7, 9];
+			const gapped: HandRecord = {
+				...record,
+				tableSize: 9,
+				seats: record.seats.map((s) => ({ ...s, seat: to[s.seat] })),
+				buttonSeat: to[record.buttonSeat],
+				heroSeat: to[record.heroSeat as number],
+				actions: record.actions.map((a) => ({ ...a, seat: to[a.seat] })),
+				showdown: record.showdown?.map((e) => ({ ...e, seat: to[e.seat] })),
+			};
+			expect(validate(gapped)).toEqual([]);
+			const d = draftFromRecord(gapped);
+			expect(compile(d).posts).toEqual({ kind: "kept" });
+			expect(compile(d).record).toEqual(gapped);
+			// Six seats: everyone moves down, and the hand is the one it was made
+			// from, post for post, with its own posts still its own.
+			const small = compile(setTableSize(d, 6));
+			expect(small.posts).toEqual({ kind: "kept" });
+			expect(small.problems).toEqual([]);
+			expect(small.record).toEqual(record);
+			expect(small.positions).toEqual(positionNames(record));
+		},
+	);
+
+	test("a dead blind, with an empty seat between the players: the posts move with the players when the gap is closed", () => {
+		const record = imported.find(({ name }) =>
+			name.startsWith("dead_blind_sitting_out"),
+		)?.record;
+		if (!record) throw new Error("No hand with a dead blind");
+		expect(record.seats.map((s) => s.seat)).toEqual([1, 2, 3, 4, 6]);
+		const d = draftFromRecord(record);
+		expect(compile(d).posts).toEqual({ kind: "kept" });
+		// Five seats: the player in seat 6 moves to seat 5, with their posts.
+		const small = compile(setTableSize(d, 5));
+		expect(small.posts).toEqual({ kind: "kept" });
+		expect(small.problems).toEqual([]);
+		const now = (seat: number) => (seat === 6 ? 5 : seat);
+		expect(small.record).toEqual({
+			...record,
+			tableSize: 5,
+			seats: record.seats.map((s) => ({ ...s, seat: now(s.seat) })),
+			buttonSeat: now(record.buttonSeat),
+			heroSeat: now(record.heroSeat as number),
+			actions: record.actions.map((a) => ({ ...a, seat: now(a.seat) })),
+			...(record.showdown
+				? {
+						showdown: record.showdown.map((e) => ({
+							...e,
+							seat: now(e.seat),
+						})),
+					}
+				: {}),
+		});
+		expect(compile(restorePosts(setTableSize(d, 5))).record).toEqual(record);
+	});
+
 	test("a hand with gaps: a new player takes the nearest empty seat to the hero's right", () => {
 		const { gapped } = withGaps();
 		const d = draftFromRecord(gapped);

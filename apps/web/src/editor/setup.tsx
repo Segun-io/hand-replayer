@@ -369,8 +369,10 @@ export function Setup(props: {
 									className="grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)_2.75rem] items-center gap-2 border-t border-border py-2 sm:grid-cols-[3.5rem_minmax(0,1fr)_6rem_4.75rem_2.75rem]"
 								>
 									<span className="flex flex-col items-start gap-0.5">
-										<span className={`${label} text-foreground tabular-nums`}>
-											{compiled.positions[number]}
+										<span className={label}>
+											<span className="text-foreground">
+												{compiled.positions[number]}
+											</span>
 										</span>
 										{draft.heroSeat === number && (
 											<span className="bg-primary px-1 text-xs font-bold uppercase tracking-[0.06em] text-primary-foreground">
