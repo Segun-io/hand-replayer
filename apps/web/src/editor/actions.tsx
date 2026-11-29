@@ -34,10 +34,16 @@ import {
 	commaProblem,
 	type DealtStreet,
 	type Draft,
+	fitInsert,
+	fitNote,
 	isMoney,
 	legalAt,
 	type Next,
 	NOTE_LENGTH,
+	NOTE_UNITS,
+	type NoteLimit,
+	noteFits,
+	noteLength,
 	type PlayAction,
 	parseAmount,
 	percentOfPot,
@@ -331,7 +337,44 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 	);
 	const note = draft.notes[index] ?? "";
 	// Only another program writes a note longer than the editor's own.
-	const tooLong = note.length > NOTE_LENGTH;
+	const tooLong = !noteFits(note);
+	// The limit that stopped the last key or paste, said until the next one
+	// goes in whole.
+	const [full, setFull] = useState<NoteLimit | null>(null);
+	// Both limits are kept here, not by `maxLength`, which counts code units
+	// and would cut inside a character: what doesn't fit of an input is left
+	// out, and the note's own text stays. An input that says before it goes
+	// in what it puts where (`insertedText`) is kept from going in when it
+	// doesn't fit, and what fits of it is put in by the browser, so the
+	// browser's undo history stays whole: one undo takes out what went in.
+	// Any other input, such as an input method's composition, is cut after
+	// it went in (`onChange` below), which rewrites the field.
+	const area = useRef<HTMLTextAreaElement>(null);
+	useEffect(() => {
+		const box = area.current;
+		if (!box) return;
+		const onBeforeInput = (event: InputEvent) => {
+			const data = insertedText(event);
+			if (data === null || !event.cancelable) return;
+			const start = box.selectionStart;
+			const end = box.selectionEnd;
+			const kept = fitInsert(box.value, start, end, data);
+			if (kept.kept === data) return;
+			event.preventDefault();
+			if (
+				kept.kept !== "" &&
+				!document.execCommand("insertText", false, kept.kept)
+			) {
+				// A browser that can't insert text by script: the field is
+				// written, as an input that is cut after it went in.
+				box.setRangeText(kept.kept, start, end, "end");
+				change((d) => setNote(d, index, box.value, box.selectionEnd));
+			}
+			setFull(kept.cut);
+		};
+		box.addEventListener("beforeinput", onBeforeInput);
+		return () => box.removeEventListener("beforeinput", onBeforeInput);
+	}, [change, index]);
 	// What the engine allows where this action is made.
 	const legal = useMemo(() => {
 		if (!sized || !compiled.shown) return undefined;
@@ -362,20 +405,32 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 						Note
 					</label>
 					<span className={`${label} tabular-nums`}>
-						{note.length} / {NOTE_LENGTH}
+						{noteLength(note)} / {NOTE_LENGTH}
 					</span>
 				</div>
 				<textarea
+					ref={area}
 					id={noteId}
 					rows={3}
-					maxLength={NOTE_LENGTH}
-					aria-describedby={tooLong ? `${noteId}-long` : undefined}
+					aria-describedby={
+						tooLong ? `${noteId}-long` : full ? `${noteId}-full` : undefined
+					}
 					placeholder="What to notice about this action"
 					className={`${field} w-full resize-y px-3 py-2 text-[15px] leading-[1.4] placeholder:text-muted-foreground`}
 					value={note}
-					onChange={(event) =>
-						change((d) => setNote(d, index, event.target.value))
-					}
+					onChange={(event) => {
+						// An input that went in before it could be measured.
+						const box = event.target;
+						const text = box.value;
+						const end = box.selectionEnd;
+						const kept = fitNote(note, text, end);
+						if (kept.note !== text) {
+							box.value = kept.note;
+							box.setSelectionRange(kept.caret, kept.caret);
+						}
+						setFull(kept.note === text ? null : kept.cut);
+						change((d) => setNote(d, index, text, end));
+					}}
 				/>
 				{tooLong && (
 					<p
@@ -383,11 +438,30 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 						className="text-[15px] leading-[1.4] text-muted-foreground"
 					>
 						<span className="font-bold text-foreground">
-							This note is longer than the editor's {NOTE_LENGTH} characters.
+							{noteLength(note) > NOTE_LENGTH
+								? `This note is longer than the editor's ${NOTE_LENGTH} characters.`
+								: "This note takes more room than the editor gives a note."}
 						</span>{" "}
 						It is kept whole as it is. A change here can only make it shorter.
 					</p>
 				)}
+				<p
+					id={`${noteId}-full`}
+					role="status"
+					data-note-full={full ?? undefined}
+					className="text-[15px] leading-[1.4] text-muted-foreground empty:hidden"
+				>
+					{full && (
+						<>
+							<span className="font-bold text-foreground">
+								The note is full.
+							</span>{" "}
+							{full === "length"
+								? `A note has at most ${NOTE_LENGTH} characters, so what didn't fit wasn't added.`
+								: `Its characters are joined from many parts, such as an emoji family or a letter with stacked marks, and a note holds ${NOTE_UNITS.toLocaleString("en-US")} parts, so what didn't fit wasn't added.`}
+						</>
+					)}
+				</p>
 			</div>
 
 			{sized && (
@@ -1043,4 +1117,35 @@ export function Key({
 			{children}
 		</kbd>
 	);
+}
+
+/**
+ * What an input will put in a note, said before it goes in, at the field's
+ * selection: a key, Enter, a paste or a drop. `null` for any other input,
+ * which is measured after it went in: an input method's composition (whose
+ * text changes until it ends, and which some browsers don't let a page
+ * refuse), a replacement such as autocorrect's, a spelling fix or the
+ * system's text replacement (which may replace text other than the
+ * selection), and the rest.
+ */
+function insertedText(event: InputEvent): string | null {
+	if (event.isComposing) return null;
+	let text: string | null | undefined;
+	switch (event.inputType) {
+		case "insertText":
+			text = event.data;
+			break;
+		case "insertLineBreak":
+		case "insertParagraph":
+			text = "\n";
+			break;
+		case "insertFromPaste":
+		case "insertFromDrop":
+			text = event.data ?? event.dataTransfer?.getData("text/plain");
+			break;
+		default:
+			return null;
+	}
+	// A text field holds its line breaks as one character.
+	return text == null ? null : text.replace(/\r\n?/g, "\n");
 }

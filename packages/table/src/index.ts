@@ -17,6 +17,7 @@ export {
 	statsPerRow,
 	type Units,
 } from "./render";
+export { graphemes } from "./text";
 export {
 	contrast,
 	darkTheme,

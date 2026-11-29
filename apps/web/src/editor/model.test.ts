@@ -23,8 +23,13 @@ import {
 	compile,
 	type Draft,
 	draftFromRecord,
+	fitInsert,
+	fitNote,
 	NOTE_LENGTH,
+	NOTE_UNITS,
 	newDraft,
+	noteFits,
+	noteLength,
 	type PlayAction,
 	parseAmount,
 	parseBb,
@@ -52,6 +57,7 @@ import {
 	setTableSize,
 	stackRounded,
 	stackText,
+	stackWaits,
 	standardPosts,
 	undo,
 	undoTarget,
@@ -816,6 +822,101 @@ describe("the unit a stack is shown in never changes the stack (review R1)", () 
 		expect(stackRounded(other, other.seats[0])).toBeNull();
 	});
 
+	test("no stack field shows a number in the wrong unit while the big blind isn't one", () => {
+		// The review's hand: 25 and 33.333 typed in big blinds, 12345 in chips.
+		let d = setStackUnit(allIn(), "bb");
+		d = setSeat(d, 2, { stack: "25" });
+		d = setSeat(d, 3, { stack: "33.333" });
+		d = setStackUnit(d, "chips");
+		d = setSeat(d, 1, { stack: "12345" });
+		const held = d.seats.map(({ stack, stackIn }) => ({ stack, stackIn }));
+		const shown = (draft: Draft) =>
+			draft.seats.map((seat) => stackText(draft, seat));
+		expect(shown(d)).toEqual(["12345", "15000", "20000"]);
+		for (const bb of ["", " ", "abc", "0"]) {
+			const chips = setField(d, "bb", bb);
+			// Under chips, the stacks held in big blinds can't be shown in chips.
+			expect(shown(chips)).toEqual(["12345", "", ""]);
+			expect(chips.seats.map((s) => stackWaits(chips, s))).toEqual([
+				false,
+				true,
+				true,
+			]);
+			// Under big blinds, the one held in chips can't be shown in them.
+			const inBb = setStackUnit(chips, "bb");
+			expect(shown(inBb)).toEqual(["", "25", "33.333"]);
+			// Nothing held changes.
+			for (const draft of [chips, inBb])
+				expect(
+					draft.seats.map(({ stack, stackIn }) => ({ stack, stackIn })),
+				).toEqual(held);
+		}
+		// A big blind on its way to 600 is a big blind: 6 makes 12,345 2057.5.
+		const typing = setStackUnit(setField(d, "bb", "6"), "bb");
+		expect(shown(typing)).toEqual(["2057.5", "25", "33.333"]);
+		// Back at 600, the fields are what they were.
+		expect(shown(setField(setField(d, "bb", ""), "bb", "600"))).toEqual(
+			shown(d),
+		);
+		// A field that waits takes nothing typed: the stack stays held.
+		const cleared = setField(d, "bb", "");
+		expect(setSeat(cleared, 2, { stack: "9000" }).seats).toEqual(cleared.seats);
+		// Its name still changes.
+		expect(setSeat(cleared, 2, { name: "Vi" }).seats[1]).toMatchObject({
+			name: "Vi",
+			stack: "25",
+			stackIn: "bb",
+		});
+		// A seat with no stack held waits for nothing, and takes one typed.
+		const empty = setSeat(d, 2, { stack: "" });
+		const emptyCleared = setStackUnit(
+			setField(setStackUnit(empty, "bb"), "bb", ""),
+			"chips",
+		);
+		expect(stackWaits(emptyCleared, emptyCleared.seats[1])).toBe(false);
+	});
+
+	test("a key typed into a stack field that waits for the big blind loses no stack (review N3)", () => {
+		const held = (draft: Draft) =>
+			draft.seats.map(({ stack, stackIn }) => ({ stack, stackIn }));
+		// A new hand with stacks in big blinds, a loaded cash hand, and a loaded
+		// tournament, each shown in the other unit.
+		let typedBb = setStackUnit(allIn(), "bb");
+		for (const seat of typedBb.seats)
+			typedBb = setSeat(typedBb, seat.seat, { stack: "100" });
+		const drafts = {
+			"new hand": typedBb,
+			cash: draftFromRecord(hand("side_pot_rake")),
+			tournament: draftFromRecord(hand("pokerstars_mtt")),
+		};
+		for (const [kind, start] of Object.entries(drafts)) {
+			const before = compile(start);
+			for (const unit of ["chips", "bb"] as const) {
+				let d = setStackUnit(start, unit);
+				const bb = d.bb;
+				d = setField(d, "bb", "");
+				const waiting = d.seats.filter((s) => stackWaits(d, s));
+				// Every stack waits under the unit it isn't held in, and none under its own.
+				expect(waiting.length, `${kind} ${unit}`).toBe(
+					unit === start.seats[0].stackIn ? 0 : d.seats.length,
+				);
+				// The review's keys: 9, then Backspace, into every field that waits.
+				for (const seat of waiting) {
+					d = setSeat(d, seat.seat, { stack: `${stackText(d, seat)}9` });
+					d = setSeat(d, seat.seat, { stack: "" });
+				}
+				expect(held(d), `${kind} ${unit}`).toEqual(held(start));
+				// Switching the unit while the big blind is missing changes nothing held.
+				d = setStackUnit(setStackUnit(d, unit === "bb" ? "chips" : "bb"), unit);
+				expect(held(d)).toEqual(held(start));
+				// The big blind back: every stack is what it was, and so is the record.
+				d = setStackUnit(setField(d, "bb", bb), start.stackUnit);
+				expect(held(d), `${kind} ${unit}`).toEqual(held(start));
+				expect(compile(d).record, `${kind} ${unit}`).toEqual(before.record);
+			}
+		}
+	});
+
 	test("big blinds that aren't a whole chip are rounded where they are typed, and it shows", () => {
 		expect(readBb("20.58", 600)).toEqual({ amount: 12348, exact: true });
 		expect(readBb("20.581", 600)).toEqual({ amount: 12349, exact: false });
@@ -1312,8 +1413,223 @@ describe("the smaller findings of the review", () => {
 		// The editor's own notes stop at the limit, on a whole character.
 		const fresh = setNote(newDraft(), 0, "x".repeat(NOTE_LENGTH + 20));
 		expect(fresh.notes[0]).toHaveLength(NOTE_LENGTH);
-		const emoji = setNote(newDraft(), 0, `${"x".repeat(NOTE_LENGTH - 1)}🂡`);
-		expect(emoji.notes[0]).toBe("x".repeat(NOTE_LENGTH - 1));
 		expect(setNote(fresh, 0, "").notes).toEqual({});
+	});
+
+	test("a note is counted and cut by characters as a reader sees them (review R11)", () => {
+		const family = "👨‍👩‍👧";
+		const flag = "🇺🇸";
+		const thai = "ผู้เล่น"; // Four characters: ผู้, เ, ล่ and น.
+		expect(noteLength(family)).toBe(1);
+		expect(noteLength(flag)).toBe(1);
+		expect(noteLength(thai)).toBe(4);
+		expect(noteLength("🂡")).toBe(1);
+		// The review's case: the family is the 279th character, not five more.
+		const a = "a".repeat(278);
+		expect(setNote(newDraft(), 0, `${a}${family}`).notes[0]).toBe(
+			`${a}${family}`,
+		);
+		// Past the limit a family, a flag or a Thai letter goes whole or stays.
+		const full = `${"a".repeat(NOTE_LENGTH - 1)}${family}`;
+		expect(noteLength(full)).toBe(NOTE_LENGTH);
+		expect(setNote(newDraft(), 0, `${full}${flag}`).notes[0]).toBe(full);
+		const cut = setNote(newDraft(), 0, `${"a".repeat(279)}${family}${flag}`);
+		expect(cut.notes[0]).toBe(`${"a".repeat(279)}${family}`);
+		const thaiNote = setNote(newDraft(), 0, thai.repeat(80));
+		expect(thaiNote.notes[0]).toBe(thai.repeat(70));
+		expect(noteFits(thaiNote.notes[0] ?? "")).toBe(true);
+		// 280 emoji are a note the editor keeps; the counter counts them so.
+		const emoji = setNote(newDraft(), 0, "🂡".repeat(NOTE_LENGTH + 5));
+		expect(emoji.notes[0]).toBe("🂡".repeat(NOTE_LENGTH));
+		// Even long emoji fit 280 times within the code units.
+		const kiss = "👩🏻‍❤️‍💋‍👨🏼";
+		expect(kiss).toHaveLength(15);
+		expect(noteFits(kiss.repeat(NOTE_LENGTH))).toBe(true);
+		// Letters stacked with marks are cut at the code units, on a whole one.
+		const stacked = `a${"\u0301".repeat(40)}`;
+		expect(noteLength(stacked)).toBe(1);
+		const marks = setNote(newDraft(), 0, stacked.repeat(200)).notes[0] ?? "";
+		expect(marks).toBe(stacked.repeat(Math.floor(NOTE_UNITS / 41)));
+		expect(marks.length).toBeLessThanOrEqual(NOTE_UNITS);
+	});
+
+	test("a key or a paste at the limit never removes the note's own text (review N1)", () => {
+		const family = "👨‍👩‍👧";
+		const flag = "🇺🇸";
+		// Text put in at `at` (code units), as a key or a paste does.
+		const put = (old: string, at: number, text: string) =>
+			fitNote(old, old.slice(0, at) + text + old.slice(at), at + text.length);
+		const notes = {
+			plain: `${"a".repeat(140)}${"b".repeat(140)}`,
+			families: `${family.repeat(140)}${"b".repeat(140)}`,
+		};
+		for (const [kind, full] of Object.entries(notes)) {
+			expect(noteLength(full), kind).toBe(NOTE_LENGTH);
+			const middle = full.indexOf("b");
+			for (const at of [0, middle, full.length]) {
+				for (const key of ["X", family, flag]) {
+					// A key in a full note is refused, and the caret stays where it was.
+					expect(put(full, at, key), `${kind} ${at} ${key}`).toEqual({
+						note: full,
+						kept: "",
+						caret: at,
+						cut: "length",
+					});
+				}
+				// A paste into a full note adds nothing and removes nothing.
+				expect(put(full, at, "P".repeat(100)).note).toBe(full);
+			}
+		}
+		// Near the limit: a 250-character note takes 30 of 100 pasted, wherever.
+		const near = `${"a".repeat(125)}${"b".repeat(125)}`;
+		for (const at of [0, 125, 250]) {
+			const kept = put(near, at, "P".repeat(100));
+			expect(kept.note).toBe(
+				`${near.slice(0, at)}${"P".repeat(30)}${near.slice(at)}`,
+			);
+			expect(kept.caret).toBe(at + 30);
+			expect(kept.cut).toBe("length");
+		}
+		// Joined emoji pasted near the limit go in whole or not at all.
+		const nearFamilies = `${family.repeat(125)}${"b".repeat(153)}`;
+		for (const at of [0, family.length * 125, nearFamilies.length]) {
+			const kept = put(nearFamilies, at, `${family}${flag}${family}`);
+			expect(kept.note).toBe(
+				`${nearFamilies.slice(0, at)}${family}${flag}${nearFamilies.slice(at)}`,
+			);
+			expect(noteLength(kept.note)).toBe(NOTE_LENGTH);
+		}
+		// A key one short of the limit goes in, as anywhere else.
+		const room = "a".repeat(NOTE_LENGTH - 1);
+		expect(put(room, 100, family)).toEqual({
+			note: `${"a".repeat(100)}${family}${"a".repeat(179)}`,
+			kept: family,
+			caret: 100 + family.length,
+			cut: null,
+		});
+		// A paste over a selection takes the selection's place, as far as it fits.
+		const full = notes.plain;
+		const over = fitNote(
+			full,
+			`${full.slice(0, 130)}${"P".repeat(50)}${full.slice(150)}`,
+		);
+		expect(over.note).toBe(
+			`${full.slice(0, 130)}${"P".repeat(20)}${full.slice(150)}`,
+		);
+		// Through setNote, a refused key leaves the draft as it was.
+		const d = setNote(newDraft(), 0, full);
+		expect(setNote(d, 0, `${full.slice(0, 140)}X${full.slice(140)}`)).toBe(d);
+	});
+
+	test("the code-unit cap cuts what was put in, on a whole character, and says so (review N4)", () => {
+		// A letter with 40 marks is 41 code units: 109 of them fill 4,469.
+		const stacked = `a${"\u0301".repeat(40)}`;
+		const note = stacked.repeat(109);
+		expect(note).toHaveLength(4469);
+		const pasted = fitNote(note, `${stacked}${note}`, stacked.length);
+		expect(pasted).toEqual({ note, kept: "", caret: 0, cut: "units" });
+		// Room for 11 more units: a family of three (8) goes in, a second doesn't.
+		const family = "👨‍👩‍👧";
+		const kept = fitNote(
+			note,
+			`${note.slice(0, 41)}${family}${family}${note.slice(41)}`,
+		);
+		expect(kept.note).toBe(`${note.slice(0, 41)}${family}${note.slice(41)}`);
+		expect(kept.cut).toBe("units");
+		// 300 families of four with skin tones keep 235 whole, never a part of one.
+		const tones = "👨🏻‍👩🏻‍👧🏻‍👦🏻";
+		expect(tones).toHaveLength(19);
+		const many = fitNote("", tones.repeat(300));
+		expect(many.note).toBe(tones.repeat(235));
+		expect(many.cut).toBe("units");
+	});
+
+	test("an input that joins the note's last character isn't cut a character early (review N11)", () => {
+		// The mark joins the last a and adds no character, so the b fits too;
+		// the c would be the 281st.
+		const base = "a".repeat(279);
+		const fitted = fitInsert(base, 279, 279, "\u0301bc");
+		expect(fitted.note).toBe(`${base}\u0301b`);
+		expect(noteLength(fitted.note)).toBe(NOTE_LENGTH);
+		expect(fitted.cut).toBe("length");
+	});
+
+	test("what is put in never takes a character the note had with it (review N10)", () => {
+		// The review's first case: a paste ending in a lone regional indicator,
+		// before the note's own one at the limit, is refused, and the 🇷 stays.
+		const flagHalf = `${"a".repeat(279)}🇷`;
+		expect(noteLength(flagHalf)).toBe(NOTE_LENGTH);
+		const refused = { note: flagHalf, kept: "", caret: 279, cut: "length" };
+		expect(fitInsert(flagHalf, 279, 279, "xy🇫")).toEqual(refused);
+		expect(fitNote(flagHalf, `${"a".repeat(279)}xy🇫🇷`, 283)).toEqual(refused);
+		// With room for one, only the x goes in.
+		const room = `${"a".repeat(278)}🇷`;
+		expect(fitInsert(room, 278, 278, "xy🇫").note).toBe(`${"a".repeat(278)}x🇷`);
+		// The second: a combining acute typed at the 4,480 cap is refused, and
+		// the last e stays.
+		const tones = "👨🏻‍👩🏻‍👧🏻‍👦🏻";
+		const cap = `${tones.repeat(235)}${"e".repeat(15)}`;
+		expect(cap).toHaveLength(NOTE_UNITS);
+		const acute = fitInsert(cap, cap.length, cap.length, "\u0301");
+		expect(acute).toEqual({
+			note: cap,
+			kept: "",
+			caret: cap.length,
+			cut: "units",
+		});
+		expect(fitNote(cap, `${cap}\u0301`, cap.length + 1).note).toBe(cap);
+		// A skin tone after the note's own thumb, and a Thai mark after its ก,
+		// at the cap: refused, and the thumb and the ก stay.
+		const thumb = `${tones.repeat(235)}${"e".repeat(13)}👍`;
+		expect(thumb).toHaveLength(NOTE_UNITS);
+		expect(fitNote(thumb, `${thumb}🏽`, thumb.length + 2).note).toBe(thumb);
+		const ko = `${tones.repeat(235)}${"e".repeat(14)}ก`;
+		expect(ko).toHaveLength(NOTE_UNITS);
+		expect(fitInsert(ko, ko.length, ko.length, "\u0e48").note).toBe(ko);
+		// A paste ending in a zero-width joiner or a virama, before an emoji or
+		// a consonant of the note's at 280: refused, and they stay.
+		const emoji = `${"a".repeat(279)}👩`;
+		expect(fitInsert(emoji, 279, 279, "x👨\u200d").note).toBe(emoji);
+		const ka = `${"a".repeat(279)}क`;
+		expect(fitInsert(ka, 279, 279, "xक\u094d").note).toBe(ka);
+		// Below the limits the same marks join the note's characters as typed.
+		expect(fitInsert("e", 1, 1, "\u0301").note).toBe("e\u0301");
+		expect(fitInsert("🇷", 0, 0, "🇫").note).toBe("🇫🇷");
+		// A mark joining the note's last character at 280 adds no character,
+		// so it goes in.
+		const full = "a".repeat(NOTE_LENGTH);
+		expect(fitInsert(full, 280, 280, "\u0301").note).toBe(`${full}\u0301`);
+	});
+
+	test("an input over a selection keeps the note when none of it fits (review N9)", () => {
+		// A selected letter typed over with a family at the code-unit cap: the
+		// family doesn't fit, so the letter isn't taken either.
+		const tones = "👨🏻‍👩🏻‍👧🏻‍👦🏻";
+		const cap = `${tones.repeat(235)}${"e".repeat(15)}`;
+		const at = tones.length * 235;
+		expect(fitInsert(cap, at, at + 1, tones)).toEqual({
+			note: cap,
+			kept: "",
+			caret: at,
+			cut: "units",
+		});
+		// A paste over a selection takes the selection's place, as far as it fits.
+		const note = "a".repeat(NOTE_LENGTH);
+		const over = fitInsert(note, 130, 150, "P".repeat(50));
+		expect(over).toEqual({
+			note: `${note.slice(0, 130)}${"P".repeat(20)}${note.slice(150)}`,
+			kept: "P".repeat(20),
+			caret: 150,
+			cut: "length",
+		});
+		// A note over the limits takes an input only when it gets shorter.
+		const long = "n".repeat(5000);
+		expect(fitInsert(long, 0, 10, "x").note).toBe(`x${long.slice(10)}`);
+		expect(fitInsert(long, 0, 1, "xy")).toEqual({
+			note: long,
+			kept: "",
+			caret: 0,
+			cut: null,
+		});
 	});
 });

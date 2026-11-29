@@ -16,6 +16,7 @@ import {
 } from "@hand-replayer/engine";
 import {
 	buildTimeline,
+	graphemes,
 	positionNames,
 	type Timeline,
 } from "@hand-replayer/table";
@@ -42,8 +43,25 @@ export type ShowdownEntry = NonNullable<HandRecord["showdown"]>[number];
 export type DealtStreet = Exclude<Street, "preflop">;
 
 export const STREETS: readonly Street[] = ["preflop", "flop", "turn", "river"];
-/** The longest note the editor lets an action have. */
+/**
+ * The longest note the editor lets an action have, in characters as a reader
+ * sees them (`noteLength`): an emoji, a flag or a Thai letter with its marks
+ * is one.
+ */
 export const NOTE_LENGTH = 280;
+/**
+ * And in UTF-16 code units, 16 a character, so that a note of letters stacked
+ * with marks can't run to many kilobytes. Real text is inside it: a kiss with
+ * two skin tones, among the longest emoji, takes 15.
+ */
+export const NOTE_UNITS = 16 * NOTE_LENGTH;
+
+/** A note's length in characters as a reader sees them. */
+export const noteLength = (text: string) => graphemes(text).length;
+
+/** Whether a note is within the editor's limits. */
+export const noteFits = (text: string) =>
+	text.length <= NOTE_UNITS && noteLength(text) <= NOTE_LENGTH;
 
 /** Chips (or the currency), or big blinds. */
 export type StackUnit = "chips" | "bb";
@@ -606,12 +624,29 @@ function stackIn(draft: Draft, held: HeldStack, unit: StackUnit) {
 }
 
 /**
+ * Whether a seat's stack can't be shown in the unit the form shows stacks
+ * in: one is held in the other unit, and the big blind isn't a number to
+ * work it out with. Its field is then empty, says it needs the big blind,
+ * and can't be typed into (`setSeat` takes no stack for it), so it never
+ * shows a number in the wrong unit and the stack stays held as typed.
+ */
+export function stackWaits(draft: Draft, seat: SeatDraft): boolean {
+	return (
+		seat.stack.trim() !== "" &&
+		seat.stackIn !== draft.stackUnit &&
+		!parseAmount(draft.bb, moneyOf(draft))
+	);
+}
+
+/**
  * What a seat's stack field shows: the stack in the unit the form shows
- * stacks in. Showing changes nothing: 12,345 chips shown as `20.58` are still
- * 12,345 chips.
+ * stacks in, or nothing while it can't be worked out (`stackWaits`). Showing
+ * changes nothing: 12,345 chips shown as `20.58` are still 12,345 chips.
  */
 export const stackText = (draft: Draft, seat: SeatDraft): string =>
-	stackIn(draft, seat, draft.stackUnit) ?? seat.stack;
+	stackWaits(draft, seat)
+		? ""
+		: (stackIn(draft, seat, draft.stackUnit) ?? seat.stack);
 
 /**
  * The seat's stack in minor units, when its field doesn't say it exactly:
@@ -1186,7 +1221,8 @@ export function removeSeat(draft: Draft, seat: number): Draft {
 /**
  * A seat's name, or its stack as typed into the field, which is in the unit
  * the form shows stacks in. Typing back what the field showed for a stack
- * held in the other unit gives that stack back as it was.
+ * held in the other unit gives that stack back as it was. A stack that waits
+ * for the big blind (`stackWaits`) takes nothing typed.
  */
 export function setSeat(
 	draft: Draft,
@@ -1199,7 +1235,8 @@ export function setSeat(
 		...draft,
 		seats: draft.seats.map((s) => {
 			if (s.seat !== seat) return s;
-			if (typed === undefined) return { ...s, ...rest };
+			// A stack that waits for the big blind is held, not typed over.
+			if (typed === undefined || stackWaits(draft, s)) return { ...s, ...rest };
 			const { stackWas, ...held } = s;
 			const was: HeldStack | undefined =
 				s.stackIn === unit ? stackWas : { stack: s.stack, stackIn: s.stackIn };
@@ -1409,26 +1446,172 @@ export function setShowdown(
 	};
 }
 
+/** Which of the note's limits stopped a change: characters, or code units. */
+export type NoteLimit = "length" | "units";
+
+/** What a change to a note keeps (`fitNote`, `fitInsert`). */
+export interface FittedNote {
+	/** The note after the change. */
+	note: string;
+	/** Of what was put in, what went in. */
+	kept: string;
+	/** Where the caret goes, in code units. */
+	caret: number;
+	/** The limit that cut what was put in, for a note that was within both. */
+	cut: NoteLimit | null;
+}
+
+const lowSurrogate = (unit: number) => unit >= 0xdc00 && unit <= 0xdfff;
+
 /**
- * An action's note. The editor's own notes are at most `NOTE_LENGTH` long. A
- * longer one, which only another program can have written, is never cut: it
- * stays as it is, and a change to it is taken only when it makes the note
- * shorter.
+ * What putting `data` in place of the note's code units `start` to `end` (a
+ * key, a paste, a drop, with the selection it replaces) keeps. The editor's
+ * own notes are within `NOTE_LENGTH` and `NOTE_UNITS` (`noteFits`), and an
+ * input that would take one past them keeps all the text the note had, code
+ * unit for code unit: only what was put in is cut, at a whole character of
+ * it as a reader sees it, to the longest start of it with which the note
+ * still fits, joined to its neighbours as it will be. So a key at the limit
+ * is refused, a paste keeps what fits of its start wherever the caret is, and
+ * a character the note had is never taken with a part of the input it would
+ * join (a lone regional indicator, a combining mark or a skin tone at the
+ * code-unit cap). When none of it fits, nothing changes, not even the
+ * selection it was to replace. A note past the limits, which only another
+ * program can have written, is never cut: an input is taken only when it
+ * makes the note shorter or brings it within the limits.
  */
-export function setNote(draft: Draft, index: number, text: string): Draft {
-	const { [index]: old = "", ...rest } = draft.notes;
-	if (text.length > NOTE_LENGTH && text.length >= old.length) {
-		if (old.length > NOTE_LENGTH) return draft;
-		// By whole characters, so that an emoji is never cut in half.
-		const chars = Array.from(text);
-		let note = "";
-		for (const char of chars) {
-			if (note.length + char.length > NOTE_LENGTH) break;
-			note += char;
-		}
-		return { ...draft, notes: { ...rest, [index]: note } };
+export function fitInsert(
+	old: string,
+	start: number,
+	end: number,
+	data: string,
+): FittedNote {
+	const from = Math.min(Math.max(Math.min(start, end), 0), old.length);
+	const to = Math.min(Math.max(start, end, from), old.length);
+	return fitPut(old, old.slice(0, from), data, old.slice(to));
+}
+
+function fitPut(
+	old: string,
+	head: string,
+	put: string,
+	tail: string,
+): FittedNote {
+	const whole = head + put + tail;
+	const refused: FittedNote = {
+		note: old,
+		kept: "",
+		caret: head.length,
+		cut: null,
+	};
+	if (!noteFits(old)) {
+		return noteFits(whole) || whole.length < old.length
+			? { note: whole, kept: put, caret: head.length + put.length, cut: null }
+			: refused;
 	}
-	return { ...draft, notes: text ? { ...rest, [index]: text } : rest };
+	if (noteFits(whole))
+		return {
+			note: whole,
+			kept: put,
+			caret: head.length + put.length,
+			cut: null,
+		};
+	const chars = graphemes(put);
+	// As many whole characters as the counts allow, then fewer while the note,
+	// joined where they meet, still doesn't fit.
+	let count = noteLength(head + tail);
+	let units = head.length + tail.length;
+	let kept = 0;
+	for (const char of chars) {
+		if (count + 1 > NOTE_LENGTH || units + char.length > NOTE_UNITS) break;
+		count++;
+		units += char.length;
+		kept++;
+	}
+	const note = (n: number) => head + chars.slice(0, n).join("") + tail;
+	while (kept > 0 && !noteFits(note(kept))) kept--;
+	// And more while it does: what joins the note's own character (a mark, a
+	// skin tone, a second half of a flag at the start of the input) adds no
+	// character, so the count above stopped one early (review of #88, N11).
+	while (kept < chars.length && noteFits(note(kept + 1))) kept++;
+	// The limit the next character would pass.
+	const next = note(kept + 1);
+	const cut: NoteLimit | null =
+		put === "" ? null : noteLength(next) > NOTE_LENGTH ? "length" : "units";
+	// Nothing fits: the input is refused whole.
+	if (kept === 0 || !noteFits(note(kept))) return { ...refused, cut };
+	const went = chars.slice(0, kept).join("");
+	return {
+		note: note(kept),
+		kept: went,
+		caret: head.length + went.length,
+		cut,
+	};
+}
+
+/**
+ * The same, for a change already made: the note's text `old` became `text`,
+ * and what was put in ends at `end` in it, in code units (the caret after the
+ * input, `selectionEnd`). The note's own text is what the two share, by code
+ * units, at the start and after `end`; what is between them in `text` was
+ * put in. Without `end`, the change is taken to be where the two texts first
+ * differ, which can't tell where a paste of text the note already repeats
+ * went. It is the editor's way for an input it can't keep from going in,
+ * such as an input method's composition.
+ */
+export function fitNote(old: string, text: string, end?: number): FittedNote {
+	// What follows the caret wasn't put in, so it is shared when it can be.
+	const after =
+		end === undefined
+			? Number.POSITIVE_INFINITY
+			: text.length - Math.min(Math.max(end, 0), text.length);
+	const most = Math.min(old.length, text.length);
+	const shareHead = (limit: number) => {
+		let h = 0;
+		while (h < limit && old[h] === text[h]) h++;
+		// Never between the two halves of a surrogate pair.
+		if (h > 0 && h < text.length && lowSurrogate(text.charCodeAt(h))) h--;
+		return h;
+	};
+	const shareTail = (limit: number) => {
+		let t = 0;
+		while (t < limit && old[old.length - 1 - t] === text[text.length - 1 - t])
+			t++;
+		if (
+			t > 0 &&
+			t < text.length &&
+			lowSurrogate(text.charCodeAt(text.length - t))
+		)
+			t--;
+		return t;
+	};
+	let head: number;
+	let tail: number;
+	if (end === undefined) {
+		head = shareHead(most);
+		tail = shareTail(most - head);
+	} else {
+		tail = shareTail(Math.min(most, after));
+		head = shareHead(most - tail);
+	}
+	return fitPut(
+		old,
+		old.slice(0, head),
+		text.slice(head, text.length - tail),
+		old.slice(old.length - tail),
+	);
+}
+
+/** An action's note, as `fitNote` keeps it. */
+export function setNote(
+	draft: Draft,
+	index: number,
+	text: string,
+	end?: number,
+): Draft {
+	const { [index]: old = "", ...rest } = draft.notes;
+	const { note } = fitNote(old, text, end);
+	if (note === old) return draft;
+	return { ...draft, notes: note ? { ...rest, [index]: note } : rest };
 }
 
 /** Every card the draft has somewhere: hole cards and the board. */
