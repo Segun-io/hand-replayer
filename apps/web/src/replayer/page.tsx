@@ -87,6 +87,18 @@ export default function ReplayerPage() {
 		},
 		[],
 	);
+	// A read belongs to the paste view it was started from. Any move in the
+	// history (back, forward, a replay or another page opened) stops it there
+	// and then, before the next slice, so it never opens its hands over a
+	// view the reader has gone to since.
+	useEffect(
+		() =>
+			history.subscribe(() => {
+				job.current++;
+				setProgress(null);
+			}),
+		[history],
+	);
 
 	const openReplay = () => navigate({ to: "/", state: { replay: true } });
 	// A replay entry is always opened from a paste entry, which is under it.

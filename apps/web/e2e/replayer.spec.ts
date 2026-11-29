@@ -612,10 +612,31 @@ test("a long paste shows its progress, can be stopped, and gives up to 2,000 han
 		long,
 	);
 
+	// At full speed a fast machine reads the paste before an assertion has
+	// had its first look, so an observer this test puts in the page keeps the
+	// first reading line that is drawn. Nothing in the app does this.
+	await page.evaluate(() => {
+		const seen = window as Window & { readingSeen?: string };
+		new MutationObserver(() => {
+			seen.readingSeen ??= [...document.querySelectorAll("p")]
+				.map((line) => line.textContent ?? "")
+				.find((line) => line.startsWith("Reading hands"));
+		}).observe(document.body, {
+			childList: true,
+			subtree: true,
+			characterData: true,
+		});
+	});
 	await page.getByRole("button", { name: "Replay hand" }).click();
 	await expect(table(page)).toHaveAttribute("data-step", "0", {
 		timeout: 60_000,
 	});
+	// The second read showed its progress too.
+	expect(
+		await page.evaluate(
+			() => (window as Window & { readingSeen?: string }).readingSeen,
+		),
+	).toMatch(/^Reading hands · [\d,]+ of 2,000$/);
 	await expect(
 		page.getByText("Imported 2,000 hands. 1 problem in the text."),
 	).toBeVisible();
@@ -629,6 +650,63 @@ test("a long paste shows its progress, can be stopped, and gives up to 2,000 han
 	await expect(row).toContainText(
 		"Only the first 2,000 hands of a paste are imported: the 3 from this line on were left out",
 	);
+});
+
+test("a read stops when the history moves off the paste view, so forward keeps the hand", async ({
+	page,
+	context,
+}) => {
+	test.slow();
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	const box = await openPaste(page);
+	const banner = page.getByRole("banner");
+	await box.fill(ggText);
+	await page.getByRole("button", { name: "Replay hand" }).click();
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await expect(banner).toContainText("GGPoker");
+	const entries = await page.evaluate(() => history.length);
+
+	// Back to the paste box, and paste a long text of other hands: PokerStars
+	// first, so a hand it opened would show.
+	await page.goBack();
+	await expect(box).toHaveValue(ggText);
+	const samples = [cashText, mttText, ggText].map((text) => text.trim());
+	const long = Array.from({ length: 2000 }, (_, i) => samples[i % 3]).join(
+		"\n\n\n",
+	);
+	await page.evaluate((text) => navigator.clipboard.writeText(text), long);
+	// Slowed as a phone is, so the read is still going when forward is pressed.
+	const cdp = await context.newCDPSession(page);
+	await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+	// The paste takes the place of the hand that is in the box.
+	await box.focus();
+	await page.keyboard.press("ControlOrMeta+A");
+	await page.keyboard.press("ControlOrMeta+V");
+	const reading = page.getByText(/^Reading hands · [\d,]+ of 2,000$/);
+	await expect(reading).toBeVisible({ timeout: 30_000 });
+
+	// Forward, while it reads: the hand that was open is back, and stays.
+	await page.goForward();
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await expect(banner).toContainText("GGPoker");
+	await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+
+	// One press of "New hand" is the paste view, and the read is not going on
+	// there: it stopped when the view changed, so it never opened its hands.
+	await page.getByRole("button", { name: "New hand" }).click();
+	await expect(box).toBeVisible();
+	expect(await reading.count()).toBe(0);
+	expect(await table(page).count()).toBe(0);
+	await expect(page.getByRole("button", { name: "Replay hand" })).toBeEnabled();
+	expect(await box.evaluate((area: HTMLTextAreaElement) => area.value)).toBe(
+		long,
+	);
+	// History still holds one replay entry, of the first hand.
+	expect(await page.evaluate(() => history.length)).toBe(entries);
+	await page.goForward();
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await expect(banner).toContainText("GGPoker");
+	expect(await page.evaluate(() => history.length)).toBe(entries);
 });
 
 test("back from the replay returns to the paste view with its text, and a reload starts again", async ({
