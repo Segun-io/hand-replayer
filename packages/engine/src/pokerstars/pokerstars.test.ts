@@ -1217,10 +1217,10 @@ describe("follow-ups from real hands (#36)", () => {
 	});
 
 	it.each([
-		// Hand 16429177523: level 600/1200, "posts big blind 1028 and is
+		// A real hand at level 600/1200, "posts big blind 1028 and is
 		// all-in", then "raises 1372 to 2400".
 		{ sb: 600, bb: 1200, short: 1028, to: 2400, line: "raises 1372 to 2400" },
-		// Hand 61011805711: level 300/600, "posts big blind 480 and is all-in",
+		// A real hand at level 300/600, "posts big blind 480 and is all-in",
 		// then "raises 380 to 860 and is all-in".
 		{
 			sb: 300,

@@ -179,8 +179,8 @@ export function exportPokerStars(
 	let dealt = false;
 	// A big blind all in for less than the blind: PokerStars counts a raise
 	// from the largest bet put in so far, a post or a call, not from the blind
-	// (#36, R18: hands 16429177523 and 61011805711 raise over the short post,
-	// and a third real hand over a call of the full blind, the case
+	// (#36, R18: two real hands raise over the short post, and a third
+	// over a call of the full blind, the case
 	// `fixtures/short_bb_allin_raise_over_call.txt` is written for).
 	const bbPost = actions.find((a) => a.type === "post" && a.kind === "bb");
 	const shortBb =
