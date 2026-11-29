@@ -1,6 +1,6 @@
-import { evaluate } from "./evaluator";
-import type { Action, Board, Card, HandRecord, Seat } from "./hand";
+import type { Action, HandRecord, Seat } from "./hand";
 import { awardPots, type State, validate } from "./rules";
+import { rankShowdown } from "./showdown";
 
 // What the PokerStars and GGPoker importers share (#43, R8): splitting a text
 // into hands, the cap on errors, the ante inferred from the posts, and
@@ -161,79 +161,73 @@ export function failValidation(
 	}
 }
 
-const boardCards = (b: Board | undefined): Card[] =>
-	b
-		? [
-				...(b.flop ?? []),
-				...(b.turn ? [b.turn] : []),
-				...(b.river ? [b.river] : []),
-			]
-		: [];
-
 /**
- * What each seat wins by the cards, read as the table's award step reads them
- * (`packages/table`'s timeline): a mucked hand loses, and a hand nobody saw
- * wins only a pot it is alone in. Undefined when the cards can't say: a pot
- * two or more players contest without all their hands known, or a board too
- * short to rank them on. No rake is taken. `split` says whether a pot was
- * shared, by a tie or between two runs of the board.
+ * What each seat wins by the cards, ranked by `rankShowdown`, the rule the
+ * table's award step uses too. Undefined when the cards can't say (see
+ * `rankShowdown`). No rake is taken.
+ *
+ * `range` is, by seat, the least and the most a site may pay it when the
+ * odd chips of the pots it shares go to any of the players sharing them: in
+ * a pot (or a run of the board) of n chips shared by k players, each gets
+ * n / k rounded down and at most all n mod k odd chips on top. A pot run
+ * twice is halved first, and either half may take the odd chip. A pot one
+ * player wins gives that player exactly what the engine gives.
  */
 export function awardsByCards(
 	hand: HandRecord,
 	final: State,
-): { awards: Record<number, number>; split: boolean } | undefined {
-	const known = new Map<number, readonly [Card, Card]>();
-	for (const s of hand.seats) {
-		const cards =
-			s.cards ??
-			hand.showdown?.find((e) => e.seat === s.seat && e.cards)?.cards;
-		if (cards) known.set(s.seat, cards);
-	}
-	const mucked = (seat: number) =>
-		!!hand.showdown?.some((e) => e.seat === seat && e.type === "muck");
-	let contested = false;
-	for (const pot of final.pots) {
-		const left = pot.eligible.filter((seat) => !mucked(seat));
-		if (left.length > 1) contested = true;
-		if (left.length > 1 && !left.every((seat) => known.has(seat)))
-			return undefined;
-	}
-	const board = boardCards(hand.board);
-	const second = hand.secondBoard && boardCards(hand.secondBoard);
-	if (contested && (board.length < 5 || (second && second.length < 5)))
-		return undefined;
-	const rankOn = (cards: Card[]) => (seat: number) => {
-		const hole = known.get(seat);
-		if (mucked(seat)) return -1;
-		return hole && cards.length === 5 ? evaluate([...hole, ...cards]).value : 0;
-	};
+):
+	| {
+			awards: Record<number, number>;
+			range: Record<number, [number, number]>;
+	  }
+	| undefined {
+	const ranks = rankShowdown(hand, final.pots);
+	if (!ranks) return undefined;
 	const awards: Record<number, number> = {};
-	let split = false;
+	const range: Record<number, [number, number]> = {};
 	for (const pot of final.pots) {
-		const won = awardPots(
-			{ ...final, pots: [pot] },
-			{
-				rank: rankOn(board),
-				secondRank: second ? rankOn(second) : undefined,
-			},
-		);
-		const winners = Object.entries(won).filter(([, n]) => n > 0);
-		if (winners.length > 1) split = true;
-		for (const [seat, n] of winners)
-			awards[Number(seat)] = (awards[Number(seat)] ?? 0) + n;
+		const won = awardPots({ ...final, pots: [pot] }, ranks);
+		for (const [seat, n] of Object.entries(won))
+			if (n > 0) awards[Number(seat)] = (awards[Number(seat)] ?? 0) + n;
+		const half = Math.ceil(pot.amount / 2);
+		const runs = ranks.secondRank
+			? [
+					{ least: pot.amount - half, most: half, rank: ranks.rank },
+					{ least: pot.amount - half, most: half, rank: ranks.secondRank },
+				]
+			: [{ least: pot.amount, most: pot.amount, rank: ranks.rank }];
+		for (const run of runs) {
+			// The players with the best hand in the pot, as `awardPots` finds them.
+			const best = Math.max(...pot.eligible.map(run.rank));
+			const sharers =
+				pot.eligible.length === 1
+					? pot.eligible
+					: pot.eligible.filter((seat) => run.rank(seat) === best);
+			const k = sharers.length;
+			for (const seat of sharers) {
+				const [least, most] = range[seat] ?? [0, 0];
+				range[seat] = [
+					least + Math.floor(run.least / k),
+					most + Math.floor(run.most / k) + (run.most % k),
+				];
+			}
+		}
 	}
-	return { awards, split };
+	return { awards, range };
 }
 
 /**
  * Reports, on `line`, collected lines (`paid`, by seat) that pay other seats
  * than the cards say win (`awardsByCards`), so a history that pays the losing
  * hand is refused (#43, R2). Who wins a pot doesn't depend on the rake. The
- * amounts are compared too when there is no rake and no pot is shared: how a
- * site splits the rake across pots is only estimated (#36, R13 and #43, R3),
- * and who gets the odd chips of a shared pot differs from the engine's rule
- * in real hands (a real GGPoker pot of $0.38 shared three ways paid $0.14,
- * $0.12 and $0.12).
+ * amounts are compared too when there is no rake, since how a site splits the
+ * rake across pots is only estimated (#36, R13 and #43, R3). A seat that
+ * shares a pot is held to an even share and that pot's odd chips (`range`):
+ * who gets the odd chips differs from the engine's rule in real hands (a real GGPoker pot of $0.38 shared three ways paid $0.14, $0.12
+ * and $0.12, where the engine gives $0.13, $0.13 and $0.12), but a pot shared
+ * $16.69 and $0.01 between two equal hands is refused (#72, from the review
+ * of #76, N6).
  */
 export function failWrongWinners(
 	hand: HandRecord,
@@ -247,7 +241,7 @@ export function failWrongWinners(
 ) {
 	const result = awardsByCards(hand, final);
 	if (!result) return;
-	const { awards } = result;
+	const { awards, range } = result;
 	const name = (seat: number) =>
 		hand.seats.find((s) => s.seat === seat)?.name ?? `seat ${seat}`;
 	const seats = (paid: (seat: number) => number) =>
@@ -262,13 +256,14 @@ export function failWrongWinners(
 		);
 		return;
 	}
-	if (hand.rake !== 0 || result.split) return;
+	if (hand.rake !== 0) return;
 	for (const seat of byCards) {
 		const got = text.paid.get(seat) ?? 0;
-		if (got !== awards[seat])
+		const [least, most] = range[seat] ?? [awards[seat], awards[seat]];
+		if (got < least || got > most)
 			text.fail(
 				text.line,
-				`The collected lines pay ${name(seat)} ${text.fmt(got)}, but the cards give ${text.fmt(awards[seat])}`,
+				`The collected lines pay ${name(seat)} ${text.fmt(got)}, but the cards give ${least === most ? text.fmt(least) : `${text.fmt(least)} to ${text.fmt(most)}`}`,
 			);
 	}
 }

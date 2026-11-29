@@ -5,4 +5,5 @@ export * from "./gtow";
 export * from "./hand";
 export * from "./pokerstars";
 export * from "./rules";
+export * from "./showdown";
 export * from "./stats";
