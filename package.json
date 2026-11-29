@@ -15,7 +15,8 @@
 		"screenshots:update": "sh scripts/table-screenshots.sh --update",
 		"check-types": "turbo check-types",
 		"test": "turbo test",
-		"verify": "biome check . && pnpm check-types && pnpm test && pnpm build && pnpm --filter web test:e2e"
+		"test:alert": "bash scripts/test-storage-alert-workflow.sh",
+		"verify": "biome check . && pnpm check-types && pnpm test && pnpm test:alert && pnpm build && pnpm --filter web test:e2e"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.4.16",
