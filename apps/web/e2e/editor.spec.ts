@@ -1848,8 +1848,10 @@ async function savedInTwoBrowsers(page: Page, browser: Browser, folds = 5) {
  * an error that has no refusal code, as a server's uncaught error is, and
  * never sends it.
  * `pauseSave()` keeps the next save back on its way to the backend, and is
- * done once it has; `resumeSave()` sends it on. Set it up before the page
- * opens.
+ * done once it has; `resumeSave()` sends it on. `reconnect()` closes the
+ * connection now, and what it held with it: the page connects again by
+ * itself and hears the hand as it is then, skipping any version between.
+ * Set it up before the page opens.
  */
 async function throughSocket(page: Page) {
 	let holding = false;
@@ -1858,6 +1860,7 @@ async function throughSocket(page: Page) {
 	let flush = () => {};
 	let pausing: (() => void) | null = null;
 	let paused = () => {};
+	let closeNow = () => {};
 	await page.routeWebSocket(/\/sync$/, (ws) => {
 		const server = ws.connectToServer();
 		const held: string[] = [];
@@ -1871,6 +1874,7 @@ async function throughSocket(page: Page) {
 			ws.close();
 			server.close();
 		};
+		closeNow = close;
 		ws.onMessage((message) => {
 			const sent = JSON.parse(String(message)) as {
 				type: string;
@@ -1949,6 +1953,42 @@ async function throughSocket(page: Page) {
 				pausing = done;
 			}),
 		resumeSave: () => paused(),
+		reconnect: () => closeNow(),
+	};
+}
+
+/**
+ * Gives a function that resolves once the page has taken in a message from
+ * the backend's live connection that holds `word` (a player's name in the
+ * hand a query update carries), and the page has drawn twice since: what
+ * the message changes is then on the page. Set it up before the page opens.
+ */
+async function hearing(page: Page, word: string) {
+	await page.addInitScript((word) => {
+		const Native = window.WebSocket;
+		const seen = window as unknown as { heard?: boolean };
+		window.WebSocket = class extends Native {
+			constructor(...args: ConstructorParameters<typeof WebSocket>) {
+				super(...args);
+				// Added before the client's own handler, so it runs first, and
+				// the client has taken the message in by the next frame.
+				this.addEventListener("message", (event) => {
+					if (typeof event.data === "string" && event.data.includes(word))
+						seen.heard = true;
+				});
+			}
+		};
+	}, word);
+	return async () => {
+		await page.waitForFunction(
+			() => (window as unknown as { heard?: boolean }).heard === true,
+		);
+		await page.evaluate(
+			() =>
+				new Promise((done) =>
+					requestAnimationFrame(() => requestAnimationFrame(done)),
+				),
+		);
 	};
 }
 
@@ -2221,6 +2261,128 @@ test("a second “Save changes” after a save whose answer was lost, before the
 	expect(
 		(await alerts()).filter((text) => text.includes("somewhere else")),
 	).toEqual([]);
+});
+
+/**
+ * Loses the answer to a save of "Mine", then presses "Save changes" again
+ * with nothing changed: refused over the version the page opened, the page
+ * reads the hand from the server and finds its own save. The read's answer
+ * is held until the returned function is called.
+ */
+async function findOwnSaveLate(
+	page: Page,
+	socket: Awaited<ReturnType<typeof throughSocket>>,
+	path: string,
+	publicId: string,
+) {
+	await openSaved(page, path);
+	await seatName(page, 2).fill("Mine");
+	await loseSave(page, socket, publicId, "Mine");
+	let read = () => {};
+	const reading = new Promise<void>((done) => {
+		read = done;
+	});
+	let answer = () => {};
+	const answering = new Promise<void>((done) => {
+		answer = done;
+	});
+	await page.route(/\/api\/query$/, async (route) => {
+		const response = await route.fetch();
+		const { value } = (await response.json()) as {
+			value: { record: HandRecord };
+		};
+		expect(value.record.seats.map((s) => s.name)).toContain("Mine");
+		read();
+		await answering;
+		await route.fulfill({ response });
+	});
+	await page.getByRole("button", { name: "Save changes" }).click();
+	await reading;
+	return answer;
+}
+
+test("a second “Save changes” that finds its lost save stored stays when the page has heard meanwhile that the hand was saved over (review of #130, P1)", async ({
+	page,
+	browser,
+}) => {
+	const { path, publicId, other } = await savedInTwoBrowsers(page, browser);
+	try {
+		const socket = await throughSocket(page);
+		const heard = await hearing(page, "Theirs");
+		const answer = await findOwnSaveLate(page, socket, path, publicId);
+
+		// While the read's answer is on its way, another browser saves over
+		// this page's version, and the page hears of it.
+		const second = await other.newPage();
+		await openSaved(second, path);
+		await seatName(second, 2).fill("Theirs");
+		await second.getByRole("button", { name: "Save changes" }).click();
+		await second.waitForURL(new RegExp(`${path}$`));
+		const theirs = await storedAt(page, publicId);
+		// The page hears the hand as it is now, and never the version it saved
+		// itself: what it knows of that is the read's answer, which comes last.
+		socket.reconnect();
+		socket.release();
+		await heard();
+		answer();
+
+		// "Mine" is stored nowhere now: the page stays with it, says the hand
+		// was saved somewhere else, and leaving asks.
+		await expect(page.getByRole("alert")).toContainText(SAVED_ELSEWHERE);
+		expect(new URL(page.url()).pathname).toBe(`${path}/edit`);
+		await expect(seatName(page, 2)).toHaveValue("Mine");
+		await expect(
+			page.getByRole("button", { name: "Save changes" }),
+		).toBeEnabled();
+		expect(await asksBeforeUnload(page)).toBe(true);
+		const names = await storedNames(page, publicId);
+		expect(names).toContain("Theirs");
+		expect(names).not.toContain("Mine");
+		expect(await storedAt(page, publicId)).toBe(theirs);
+	} finally {
+		await other.close();
+	}
+});
+
+test("a second “Save changes” that finds its lost save stored stays when the page has heard meanwhile that the hand was deleted (review of #130, P1)", async ({
+	page,
+	browser,
+}) => {
+	const { path, publicId, other } = await savedInTwoBrowsers(page, browser);
+	try {
+		const socket = await throughSocket(page);
+		const answer = await findOwnSaveLate(page, socket, path, publicId);
+
+		// While the read's answer is on its way, another browser deletes the
+		// hand, and the page hears of it: its Save is now for a new hand.
+		const second = await other.newPage();
+		await second.goto(path);
+		await second.getByRole("button", { name: "Delete" }).click();
+		await second
+			.getByRole("dialog", { name: "Delete this hand?" })
+			.getByRole("button", { name: "Delete hand" })
+			.click();
+		await expect(
+			second.getByRole("heading", { name: "Hand not found" }),
+		).toBeVisible();
+		// The page hears the hand is gone, and never the version it saved
+		// itself: what it knows of that is the read's answer, which comes last.
+		socket.reconnect();
+		socket.release();
+		await expect(
+			page.getByRole("button", { name: "Save as a new hand" }).first(),
+		).toBeVisible();
+		answer();
+
+		await expect(page.getByRole("alert")).toContainText(
+			"This hand was deleted while you were editing it. Your work is still here.",
+		);
+		expect(new URL(page.url()).pathname).toBe(`${path}/edit`);
+		await expect(seatName(page, 2)).toHaveValue("Mine");
+		expect(await asksBeforeUnload(page)).toBe(true);
+	} finally {
+		await other.close();
+	}
 });
 
 test("a page in use stays where it is when it hears that its lost save went through", async ({
@@ -2509,6 +2671,59 @@ test("what is typed while a save is on its way stays on the page, unsaved, when 
 	expect(both).toContain("Typed meanwhile");
 });
 
+test("an amount typed and not played while a save is on its way stays on the page when the save lands, and when the page hears it (review of #130, P2)", async ({
+	page,
+}) => {
+	await openEditor(page);
+	await tab(page, "Actions").click();
+	for (const _ of [4, 5]) await act(page, "Fold");
+	const path = await saveNewHand(page);
+	const publicId = path.slice("/h/".length);
+	const socket = await throughSocket(page);
+	const heard = await hearing(page, "Saved");
+
+	await openSaved(page, path);
+	await seatName(page, 2).fill("Saved");
+	await tab(page, "Actions").click();
+	// The page hears nothing of the version stored until released, and the
+	// save is kept back on its way while an amount is typed in the composer,
+	// which is no part of the draft.
+	socket.hold();
+	const pausedSave = socket.pauseSave();
+	await page.getByRole("button", { name: "Save changes" }).click();
+	await pausedSave;
+	await expect(page.getByRole("button", { name: "Save changes" })).toHaveText(
+		"Saving…",
+	);
+	await field(page, "Raise to").fill("77");
+	socket.resumeSave();
+
+	// The save lands: the page stays, with the amount, and the hand is saved.
+	await expect(savedEarlier(page)).toHaveText(SAVED_EARLIER);
+	expect(new URL(page.url()).pathname).toBe(`${path}/edit`);
+	await expect(field(page, "Raise to")).toHaveValue("77");
+	await expect(
+		page.getByRole("button", { name: "Save changes" }),
+	).toBeEnabled();
+	expect(await storedNames(page, publicId)).toContain("Saved");
+
+	// The page hears the version it saved: it still stays.
+	socket.release();
+	await heard();
+	expect(new URL(page.url()).pathname).toBe(`${path}/edit`);
+	await expect(field(page, "Raise to")).toHaveValue("77");
+	await expect(savedEarlier(page)).toHaveText(SAVED_EARLIER);
+
+	// Played and saved, the raise is stored.
+	await composer(page)
+		.getByRole("button", { name: /^Raise to / })
+		.click();
+	await page.getByRole("button", { name: "Save changes" }).click();
+	await page.waitForURL(new RegExp(`${path}$`));
+	const stored = await storedHand(page, publicId);
+	expect(stored.record.actions.some((a) => a.type === "raise")).toBe(true);
+});
+
 test("a save over this page's own lost save whose retry never arrives leaves the work unsaved: leaving asks (#86's review, R15)", async ({
 	page,
 }) => {
@@ -2701,7 +2916,7 @@ test("a read of the stored hand that never answers gives up: the refusal shows, 
 	expect(names).toContain("More");
 });
 
-test("a read of the stored hand that fails after the page has heard of its own save goes over that save", async ({
+test("a read of the stored hand that fails after the page has heard of its own save made from the same draft saves nothing again", async ({
 	page,
 }) => {
 	const alerts = await recordAlerts(page);
@@ -2715,6 +2930,7 @@ test("a read of the stored hand that fails after the page has heard of its own s
 	await openSaved(page, path);
 	await seatName(page, 2).fill("Mine");
 	await loseSave(page, socket, publicId, "Mine");
+	const first = await storedAt(page, publicId);
 	let fail = () => {};
 	const failing = new Promise<void>((done) => {
 		fail = done;
@@ -2738,6 +2954,10 @@ test("a read of the stored hand that fails after the page has heard of its own s
 	fail();
 	await page.waitForURL(new RegExp(`${path}$`));
 	expect(await storedNames(page, publicId)).toContain("Mine");
+	// The version the page heard was made from the draft on the page: that
+	// save is this one, and nothing is saved a second time (review of #130,
+	// P3).
+	expect(await storedAt(page, publicId)).toBe(first);
 	expect(
 		(await alerts()).filter((text) => text.includes("somewhere else")),
 	).toEqual([]);

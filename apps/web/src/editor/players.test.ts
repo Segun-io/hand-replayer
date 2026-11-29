@@ -1380,6 +1380,81 @@ describe("a loaded hand's button is what was played", () => {
 		}
 	});
 
+	/**
+	 * An unplayed hand built here with a straddle, moved to other seats of a
+	 * bigger table: `to[s]` is the new seat of the player built in seat `s`,
+	 * and `hero` the built seat of the hero. Built, the button is seat 1, the
+	 * blinds seats 2 and 3, and the straddle the next seat (the button,
+	 * three-handed).
+	 */
+	function straddled(
+		count: number,
+		tableSize: number,
+		to: number[],
+		hero: number,
+	): HandRecord {
+		const d = setField(
+			setStackUnit(setTableSize(newDraft(), count), "chips"),
+			"straddle",
+			"4",
+		);
+		const built = compile(d).record as HandRecord;
+		const record: HandRecord = {
+			...built,
+			tableSize,
+			seats: built.seats
+				.map((s) => ({ ...s, seat: to[s.seat] }))
+				.sort((a, b) => a.seat - b.seat),
+			buttonSeat: to[built.buttonSeat],
+			heroSeat: to[hero],
+			actions: built.actions.map((a) => ({ ...a, seat: to[a.seat] })),
+		};
+		expect(validate(record)).toEqual([]);
+		return record;
+	}
+	const addedTo = (record: HandRecord) => {
+		const taken = new Set(record.seats.map((s) => s.seat));
+		const more = addPlayer(draftFromRecord(record));
+		const c = compile(more);
+		return {
+			seat: more.seats.find((s) => !taken.has(s.seat))?.seat,
+			sb: posted(c.base, "sb"),
+			bb: posted(c.base, "bb"),
+			straddle: posted(c.base, "straddle"),
+			button: c.base?.buttonSeat,
+		};
+	};
+
+	test("a straddle on the button, three-handed: no seat keeps every post, and the new player sits where the blinds stay (review of #130, P4)", () => {
+		// Seats 1, 3 and 5 of six: the button and the straddle in seat 1, the
+		// blinds in seats 3 and 5, the hero in the big blind. A new player in
+		// seat 2 or 4 would post a blind; in seat 6 they post the straddle.
+		const record = straddled(3, 6, [0, 1, 3, 5], 3);
+		expect(posted(record, "straddle")).toBe(1);
+		expect(addedTo(record)).toEqual({
+			seat: 6,
+			sb: 3,
+			bb: 5,
+			straddle: 6,
+			button: 1,
+		});
+	});
+
+	test("an empty seat between the big blind and the straddle comes before one inside the blinds (review of #130, P4)", () => {
+		// Seats 1, 2, 4 and 5 of six: the button in seat 5, the blinds in
+		// seats 1 and 2, the straddle in seat 4, the hero in the small blind.
+		// Nothing is empty after the straddle before the button. Seat 3 keeps
+		// both blinds; seat 6 would post the small blind.
+		const record = straddled(4, 6, [0, 5, 1, 2, 4], 2);
+		expect(addedTo(record)).toEqual({
+			seat: 3,
+			sb: 1,
+			bb: 2,
+			straddle: 3,
+			button: 5,
+		});
+	});
+
 	test("the player on the button leaves: the button stays on the seat, now empty, and the blinds with the same players", () => {
 		const { gapped } = withGaps();
 		// Players in seats 2, 4, 5 (the hero, in the cutoff), 7 and 9: P2 is on

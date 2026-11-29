@@ -1557,11 +1557,14 @@ const blankSeat = (draft: Draft, seat: number): SeatDraft => {
  *
  * A loaded hand keeps its button, so a new player who sits between the
  * button and the big blind posts a blind, and the blinds go to other players
- * than in the hand as played. There the empty seats where a new player posts
- * nothing are tried first, in the same order: from the big blind (or the
- * straddle) round to the button, the button's own seat included when it is
- * empty (issue #95, N23). Only when there is none, as heads-up, does the
- * first rule choose.
+ * than in the hand as played. There the empty seats are tried first by what
+ * a new player there keeps, each in the same order: those after the
+ * straddle round to the button, where every forced post stays with its
+ * player; then those after the big blind round to the button, where the
+ * small and big blind do (the straddle passes to the new player); and only
+ * then the first rule. The button's own seat counts as after both when it is
+ * empty. A straddle on the button, three-handed, leaves no seat after it, and
+ * heads-up every new player changes who posts (issue #95, N23).
  */
 function emptySeat(draft: Draft): number | null {
 	const taken = new Set(draft.seats.map((s) => s.seat));
@@ -1569,32 +1572,36 @@ function emptySeat(draft: Draft): number | null {
 	const seats = [...order.slice(1).reverse(), order[0]]
 		.map((seat) => (seat % draft.tableSize) + 1)
 		.filter((seat) => !taken.has(seat));
-	const free = loaded(draft) ? postFree(draft) : new Set<number>();
-	return seats.find((seat) => free.has(seat)) ?? seats[0] ?? null;
+	if (loaded(draft) && draft.seats.length >= 3) {
+		const blinds = blindSeats(draft);
+		const after = [blinds.bb];
+		if (draft.straddle.trim() !== "" && blinds.straddle !== null)
+			after.unshift(blinds.straddle);
+		for (const last of after) {
+			const free = upToButton(draft, last);
+			const seat = seats.find((s) => free.has(s));
+			if (seat !== undefined) return seat;
+		}
+	}
+	return seats[0] ?? null;
 }
 
 /**
- * The empty seats where a new player would post nothing, the button staying
- * where it is: those after the last forced blind (the big blind, or the
- * straddle while the hand has one) up to the button's seat. None heads-up,
- * where every new player changes who posts.
+ * The empty seats after `seat` going round to the button, the button's own
+ * seat included when it is empty: none when `seat` is the button. A new
+ * player there sits after `seat` and before the small blind, so every post
+ * from the small blind round to `seat` stays with its player.
  */
-function postFree(draft: Draft): Set<number> {
-	const free = new Set<number>();
-	if (draft.seats.length < 3) return free;
+function upToButton(draft: Draft, seat: number): Set<number> {
 	const taken = new Set(draft.seats.map((s) => s.seat));
-	const blinds = blindSeats(draft);
-	const last =
-		draft.straddle.trim() !== "" && blinds.straddle !== null
-			? blinds.straddle
-			: blinds.bb;
+	const free = new Set<number>();
 	for (
-		let seat = (last % draft.tableSize) + 1;
-		seat !== last;
-		seat = (seat % draft.tableSize) + 1
+		let next = seat, n = 0;
+		next !== draft.buttonSeat && n < draft.tableSize;
+		n++
 	) {
-		if (!taken.has(seat)) free.add(seat);
-		if (seat === draft.buttonSeat) break;
+		next = (next % draft.tableSize) + 1;
+		if (!taken.has(next)) free.add(next);
 	}
 	return free;
 }

@@ -158,7 +158,13 @@ export function EditorPage(props: {
 	// The version this page's work is over: the one that was opened, or a
 	// later one this page saved itself without hearing the answer.
 	const [base, setBase] = useState(saved?.updatedAt ?? 0);
-	const baseRef = useRef(base);
+	// That version and the draft it was saved from (`savedDraft`), together,
+	// for what a save on its way finds when it is answered.
+	const baseRef = useRef({ at: base, draft: props.initial });
+	// The hand as the server has it now, for what a save on its way finds
+	// when it is answered: a newer version or a deletion may have come since.
+	const nowRef = useRef(now);
+	nowRef.current = now;
 	// The version a refused save was told is stored: the hand was saved again.
 	const [refusedAt, setRefusedAt] = useState<number | null>(null);
 	// Saves sent without an answer; one of them may be the version stored.
@@ -324,13 +330,47 @@ export function EditorPage(props: {
 	 * A version this page saved itself becomes the one its work is over, with
 	 * `draft` the draft that save was sent from.
 	 */
-	const adopt = (at: number, draft?: Draft) => {
-		baseRef.current = at;
+	const adopt = (at: number, draft: Draft) => {
+		baseRef.current = { at, draft };
 		setBase(at);
-		if (draft) setSavedDraft(draft);
+		setSavedDraft(draft);
 		setUnanswered([]);
 		setRefusedAt((was) => (was !== null && was <= at ? null : was));
 	};
+
+	/**
+	 * Whether the version a save of `sent` made (stored at `at` when the page
+	 * knows it, over the version `over`) is still the newest the page has
+	 * heard of: not deleted since, nor saved over with another record. Read
+	 * when the save ends, not when it was sent: a newer version or a deletion
+	 * may have come meanwhile.
+	 */
+	const newest = (sent: Unanswered, over: number, at?: number) => {
+		const latest = nowRef.current;
+		if (latest === undefined) return true;
+		if (latest === null) return false;
+		// A version not later than this save's is one before it, not yet
+		// gone by; a later one is this save, heard, or someone else's.
+		return (
+			latest.updatedAt <= (at ?? over) || sameAsStored(sent.key, latest.record)
+		);
+	};
+
+	/**
+	 * Whether the page may go to the hand now that `sent` is saved: only when
+	 * leaving loses nothing, judged as the page is at this moment, not as it
+	 * was when the save was sent. Nothing was put in or changed on the page
+	 * since that save was pressed (a name, an amount typed and not played
+	 * yet, a picker opened: `useInputCount`), and the version it made is
+	 * still the `newest`. Every way a save ends that would leave asks this,
+	 * and an answer of no keeps the page, with its work and the notice that
+	 * says what is saved, or the block when the version is gone (R12 to R14
+	 * of #86's review, and the review of #130; issue #95).
+	 */
+	const mayLeave = (sent: Unanswered, over: number, at?: number) =>
+		draftRef.current === sent.draft &&
+		inputs.current === sent.inputs &&
+		newest(sent, over, at);
 
 	/**
 	 * Whether the version stored at `at`, which a refusal named, is one this
@@ -346,14 +386,16 @@ export function EditorPage(props: {
 	 * Whether it answers or not, the page may have heard of its own save
 	 * while it waited, and that settles it.
 	 *
-	 * Gives the save found stored, `"heard"` when the page has already taken
-	 * that version for its own, or `null`.
+	 * Gives the draft that save was made from, or `null`. When the page has
+	 * already taken that version for its own (heard of it while the save was
+	 * on its way, say), that is the draft its work is over, kept with it in
+	 * `baseRef`, so the answer is the same whichever way the page learnt it.
 	 */
 	const isOwn = async (
 		target: { publicId: string },
 		at: number,
-	): Promise<Unanswered | "heard" | null> => {
-		if (at === baseRef.current) return "heard";
+	): Promise<Draft | null> => {
+		if (at === baseRef.current.at) return baseRef.current.draft;
 		const sent = unansweredRef.current;
 		if (!sent.length || !convex) return null;
 		const stored = await new ConvexHttpClient(convex.url, {
@@ -363,14 +405,15 @@ export function EditorPage(props: {
 			.query(api.hands.get, { publicId: target.publicId })
 			.then((hand) => hand as Stored | null)
 			.catch(() => null);
-		if (at === baseRef.current) return "heard";
+		if (at === baseRef.current.at) return baseRef.current.draft;
 		if (!stored || stored.updatedAt !== at) return null;
-		return sent.find((s) => sameAsStored(s.key, stored.record)) ?? null;
+		return sent.find((s) => sameAsStored(s.key, stored.record))?.draft ?? null;
 	};
 
 	// The page hears of a version it saved itself: the save is done. Only a
 	// page left exactly as it was when that save was sent goes on as a save
-	// does; one that is in use stays, and says the save went through.
+	// does (`mayLeave`); one that is in use stays, and says the save went
+	// through.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: runs when a version is found to be this page's own.
 	useEffect(() => {
 		if (!saved || !own || ownAt === null) return;
@@ -382,11 +425,7 @@ export function EditorPage(props: {
 		// "Couldn't save the hand" is about that save when it was the last one
 		// sent, and wrong now. About a later save, it stays.
 		if (own === last) setFailure(null);
-		if (
-			own === last &&
-			draftRef.current === own.draft &&
-			inputs.current === own.inputs
-		)
+		if (own === last && mayLeave(own, ownAt, ownAt))
 			return void leave(saved.publicId);
 		setSavedEarlier(true);
 	}, [own]);
@@ -410,7 +449,7 @@ export function EditorPage(props: {
 		if (!target) return setCreating(record);
 		setSaving(true);
 		setSavedEarlier(false);
-		const from = baseRef.current;
+		const from = baseRef.current.at;
 		// The newest version this page has heard of: the refusal's, or the
 		// server's now.
 		const stored = Math.max(refusedAt ?? from, now?.updatedAt ?? from);
@@ -442,13 +481,12 @@ export function EditorPage(props: {
 				// it goes over that one, once.
 				const mine = at !== null && !retried ? await isOwn(target, at) : null;
 				if (at !== null && mine) {
+					adopt(at, mine);
 					// That save was made from this very draft: it is this one, saved
-					// already. Nothing is sent again (R13 of #86's review).
-					if (mine !== "heard" && mine.draft === draft) {
-						adopt(at, mine.draft);
-						return await landed(mine, record, over, at);
-					}
-					adopt(at, mine === "heard" ? undefined : mine.draft);
+					// already, whether the page found it or had heard of it. Nothing
+					// is sent again (R13 of #86's review), and the page ends as for
+					// this press's own save.
+					if (mine === sent.draft) return await landed(sent, record, over, at);
 					over = at;
 					continue;
 				}
@@ -481,11 +519,12 @@ export function EditorPage(props: {
 
 	/**
 	 * A save the server holds: `sent`, over the version `over`, stored at `at`
-	 * when the page knows it. The page goes to the hand, unless the draft was
-	 * changed while the save was on its way: then it stays, with those
-	 * changes and the notice that says what is saved and what isn't (R14 of
-	 * #86's review). The stored version is this page's own when it is seen
-	 * (as for a save whose answer was lost), and until then leaving asks.
+	 * when the page knows it. The page goes to the hand when `mayLeave` says
+	 * it loses nothing. Otherwise it stays, with what was put in while the
+	 * save was on its way and the notice that says what is saved and what
+	 * isn't (R14 of #86's review), or the block when the version is gone. The
+	 * stored version is this page's own when it is seen (as for a save whose
+	 * answer was lost), and until then leaving asks.
 	 */
 	const landed = async (
 		sent: Unanswered,
@@ -494,9 +533,10 @@ export function EditorPage(props: {
 		at?: number,
 	) => {
 		if (!saved) return;
-		// The start screen's list says what the hand is now (issue #102).
-		editedHand(saved.publicId, record);
-		if (draftRef.current === sent.draft)
+		// The start screen's list says what the hand is now (issue #102),
+		// unless it has been deleted or saved over since.
+		if (newest(sent, over, at)) editedHand(saved.publicId, record);
+		if (mayLeave(sent, over, at))
 			// The page is leaving: it stays "Saving…" until it has.
 			return void (await leave(saved.publicId, {
 				ownSave: { record, after: over },
@@ -504,7 +544,7 @@ export function EditorPage(props: {
 		// Saved, at a version the page learns when it sees it stored: the
 		// work is over this save now, and nothing it went over is in the way.
 		if (at === undefined) {
-			baseRef.current = over;
+			baseRef.current = { at: over, draft: sent.draft };
 			setBase(over);
 			setSavedDraft(sent.draft);
 			setRefusedAt(null);
