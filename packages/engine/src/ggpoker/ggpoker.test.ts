@@ -214,6 +214,21 @@ describe("parseGGPoker", () => {
 		);
 	});
 
+	it("checks any other amount on a summary line with an EV Cashout", () => {
+		// #43, R4: a cashed-out seat the summary says won money it didn't collect.
+		const text = evCashout.replace(
+			"lost with Three Queens, EV Cashout ($7.8)",
+			"won ($5) with Three Queens, EV Cashout ($7.8)",
+		);
+		expect(rejected(text)).toEqual([
+			{
+				line: lineOf(text, "Seat 3: Hero (button)"),
+				message:
+					"The summary says Hero won $5, but the collected lines give $0",
+			},
+		]);
+	});
+
 	it("reads a big blind ante and a straddle", () => {
 		const ante = parseOne(bbAnte);
 		expect(ante).toMatchObject({ ante: 800, anteType: "bb" });

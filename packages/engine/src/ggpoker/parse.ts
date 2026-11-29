@@ -241,9 +241,10 @@ function parseHand(rawLines: string[], firstLine: number): HandResult {
 			}
 			// A player who took an EV Cashout may be shown as winning $0 while
 			// the collected lines still pay that player (3 of 47,676 real hands).
-			if (any && !line.includes(", EV Cashout ("))
-				summaryWon.set(seat, { line: i, amount: won });
-			else if (line.includes(", EV Cashout (")) cashedOut.add(seat);
+			// Any other amount on such a line is checked (#43, R4).
+			if (any && won === 0 && line.includes(", EV Cashout ("))
+				cashedOut.add(seat);
+			else if (any) summaryWon.set(seat, { line: i, amount: won });
 			continue;
 		}
 		if (line.startsWith("*** ")) {
