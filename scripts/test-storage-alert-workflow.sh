@@ -33,13 +33,13 @@ GH
 chmod +x "$tmp/bin/curl" "$tmp/bin/gh"
 
 run_case() {
-  local name="$1" bytes="$2" threshold="$3" issues="$4" comments="$5" expected="$6" expected_gh="$7" dry_run="${8:-false}"
+  local name="$1" bytes="$2" threshold="$3" issues="$4" comments="$5" expected="$6" expected_gh="$7" dry_run="${8:-false}" convex_url="${9-https://example.test}"
   : > "$tmp/gh.log"
   local response
   response="$(jq -cn --argjson b "$bytes" '{status:"success",value:{bytes:$b,ceiling:100,percentage:($b)}}')"
   if [[ "$name" == error ]]; then response='{"status":"error","errorMessage":"offline"}'; fi
   if CURL_RESPONSE="$response" ISSUES="$issues" COMMENTS="$comments" GH_LOG="$tmp/gh.log" PATH="$tmp/bin:$PATH" \
-      CONVEX_URL=https://example.test GH_REPO=owner/repo THRESHOLD="$threshold" DRY_RUN="$dry_run" \
+      CONVEX_URL="$convex_url" GH_REPO=owner/repo THRESHOLD="$threshold" DRY_RUN="$dry_run" \
       bash "$tmp/run.sh" >"$tmp/out" 2>&1; then result=ok; else result=error; fi
   [[ "$result" == "$expected" ]] || { cat "$tmp/out"; echo "$name: expected $expected, got $result" >&2; exit 1; }
   if [[ "$expected_gh" == none ]]; then
@@ -96,3 +96,9 @@ run_case more_than_30 81 80 "$more_issues" '[]' ok commented
 run_case stranger_comment 81 80 "$own_issue" "$stranger_comment" ok commented
 run_case dry_run 81 80 "$own_issue" '[]' ok none true
 run_case error 81 80 '[]' '[]' error none
+# A threshold that is not a percentage, or no Convex URL, stops the run
+# before anything is read: 150 would never alert, and -5 always would.
+run_case threshold_over_100 81 150 '[]' '[]' error none
+run_case threshold_negative 81 -5 '[]' '[]' error none
+run_case threshold_not_a_number 81 high '[]' '[]' error none
+run_case no_convex_url 81 80 '[]' '[]' error none false ''
