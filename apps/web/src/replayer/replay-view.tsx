@@ -30,6 +30,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useSoundChoice, useSoundGestures } from "../sound";
 import { usePageTheme } from "../theme";
 import {
 	awaitsHands,
@@ -56,6 +57,7 @@ import {
 	rowWords,
 	STREET_NAMES,
 } from "./hand-text";
+import { player } from "./sound/player";
 import {
 	CardFace,
 	field,
@@ -195,6 +197,7 @@ export function ReplayView(props: {
 					speed={speed}
 					onSpeed={setSpeed}
 					exportable={!props.embed}
+					embed={props.embed ?? false}
 				/>
 			) : (
 				<main className="flex flex-col gap-6 p-4 sm:p-6">
@@ -226,10 +229,14 @@ function Replay(props: {
 	onSpeed: (speed: Speed) => void;
 	/** Offers the hand-history and video exports; the embed doesn't. */
 	exportable: boolean;
+	/** The embed's sound is off at first and kept nowhere. */
+	embed: boolean;
 }) {
 	const { timeline, units, anonymize, speed, onUnits } = props;
 	const { record, frames } = timeline;
-	const playback = usePlayback(timeline, speed);
+	const [sound, setSound] = useSoundChoice(props.embed);
+	useSoundGestures(sound);
+	const playback = usePlayback(timeline, speed, sound ? player : undefined);
 	const { t, step, playing, goTo, stepForward, stepBack, toggle } = playback;
 	const frame = frames[step];
 	const last = frames.length - 1;
@@ -462,6 +469,7 @@ function Replay(props: {
 								onChange={props.onShowAll}
 								switchRef={showAllSwitch}
 							/>
+							<Toggle label="Sound" checked={sound} onChange={setSound} />
 							{props.exportable && (
 								<>
 									<ExportTextButton timeline={timeline} anonymize={anonymize} />
