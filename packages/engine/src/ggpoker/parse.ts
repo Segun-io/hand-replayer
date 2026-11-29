@@ -9,11 +9,16 @@ import {
 	type Seat,
 } from "../hand";
 import {
-	MAX_ERRORS,
-	type ParseError,
+	failValidation,
+	failWrongWinners,
+	type HandResult,
+	handErrors,
+	inferAnte,
 	type ParseResult,
-} from "../pokerstars/parse";
-import { replay, validate } from "../rules";
+	parseHands,
+	seatLimit,
+} from "../parse-shared";
+import { replay } from "../rules";
 import { formatAmount, parseAmount, parseTime } from "./format";
 
 // Lines are trimmed at the end before matching, and no pattern has two
@@ -47,48 +52,7 @@ const CASHOUT = [
  * against replaying its actions.
  */
 export function parseGGPoker(text: string): ParseResult {
-	const lines = text.replace(/^﻿/, "").split(/\r?\n/);
-	const hands: HandRecord[] = [];
-	const errors: ParseError[] = [];
-	let dropped = false;
-	const report = (e: ParseError) => {
-		if (errors.length < MAX_ERRORS) errors.push(e);
-		else dropped = true;
-	};
-	let start = -1;
-	let inSummary = false;
-	let inJunk = false;
-	const flush = (end: number) => {
-		if (start < 0) return;
-		let last = end;
-		while (last > start && lines[last - 1].trim() === "") last--;
-		const result = parseHand(lines.slice(start, last), start + 1);
-		if (result.hand) hands.push(result.hand);
-		for (const e of result.errors) report(e);
-		start = -1;
-	};
-	for (const [i, line] of lines.entries()) {
-		if (HAND_START.test(line)) {
-			flush(i);
-			start = i;
-			inSummary = false;
-			inJunk = false;
-		} else if (start >= 0) {
-			// A hand ends at the first blank line after its summary starts.
-			if (line.trim() === "*** SUMMARY ***") inSummary = true;
-			else if (inSummary && line.trim() === "") flush(i);
-		} else if (line.trim() !== "" && !inJunk) {
-			inJunk = true;
-			report({ line: i + 1, message: "Expected a GGPoker hand header" });
-		}
-	}
-	flush(lines.length);
-	if (dropped)
-		errors.push({
-			line: errors[errors.length - 1].line,
-			message: `Too many errors: only the first ${MAX_ERRORS} are listed`,
-		});
-	return { hands, errors };
+	return parseHands(text, { start: HAND_START, name: "GGPoker" }, parseHand);
 }
 
 interface Collected {
@@ -97,19 +61,9 @@ interface Collected {
 	amount: number;
 }
 
-function parseHand(
-	rawLines: string[],
-	firstLine: number,
-): { hand?: HandRecord; errors: ParseError[] } {
+function parseHand(rawLines: string[], firstLine: number): HandResult {
 	const lines = rawLines.map((l) => l.trimEnd());
-	const errors: ParseError[] = [];
-	const fail = (i: number, message: string) => {
-		if (errors.length <= MAX_ERRORS)
-			errors.push({
-				line: firstLine + Math.min(i, lines.length - 1),
-				message,
-			});
-	};
+	const { errors, fail } = handErrors(lines.length, firstLine);
 	const done = () => ({ errors });
 
 	const cash = CASH_HEADER.exec(lines[0]);
@@ -134,12 +88,22 @@ function parseHand(
 	if (tour) {
 		const name = tour[3].trim();
 		// The buy-in is the first dollar amount in the name, as in "$5.50" or
-		// "H-04: $1,050 GGMasters High Rollers"; 0 when the name has none.
-		const buyIn = /\$(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?\b/.exec(name);
+		// "H-04: $1,050 GGMasters High Rollers"; 0 when the name has none. A
+		// name that is PokerStars' buy-in, as in "$10.00+$1.00 USD", which the
+		// exporter writes for a PokerStars hand, is the sum of its parts (#43,
+		// R1); no real GGPoker name checked has that form.
+		const parts = /^\$\d+(?:\.\d{2})?(?:\+\$\d+(?:\.\d{2})?)+(?: USD)?$/.test(
+			name,
+		)
+			? [...name.matchAll(/\$\d+(?:\.\d{2})?/g)]
+			: [/\$(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?\b/.exec(name)];
 		tournament = {
 			id: tour[2],
 			name,
-			buyIn: buyIn ? (parseAmount(buyIn[0], true) ?? 0) : 0,
+			buyIn: parts.reduce(
+				(sum, m) => sum + (m ? (parseAmount(m[0], true) ?? 0) : 0),
+				0,
+			),
 			level: Number(tour[4]),
 			playersLeft: 0,
 			payouts: [],
@@ -157,6 +121,13 @@ function parseHand(
 	const seats: Seat[] = [];
 	let i = 2;
 	for (; i < lines.length && lines[i].startsWith("Seat "); i++) {
+		if (i - 2 >= seatLimit(tableSize)) {
+			fail(
+				i,
+				`More than ${seatLimit(tableSize)} seat lines for a ${tableSize}-max table`,
+			);
+			return done();
+		}
 		const m = SEAT.exec(lines[i]);
 		const stack = m ? amount(m[3]) : null;
 		if (!m || stack === null) fail(i, "Unrecognised seat line");
@@ -279,9 +250,10 @@ function parseHand(
 			}
 			// A player who took an EV Cashout may be shown as winning $0 while
 			// the collected lines still pay that player (3 of 47,676 real hands).
-			if (any && !line.includes(", EV Cashout ("))
-				summaryWon.set(seat, { line: i, amount: won });
-			else if (line.includes(", EV Cashout (")) cashedOut.add(seat);
+			// Any other amount on such a line is checked (#43, R4).
+			if (any && won === 0 && line.includes(", EV Cashout ("))
+				cashedOut.add(seat);
+			else if (any) summaryWon.set(seat, { line: i, amount: won });
 			continue;
 		}
 		if (line.startsWith("*** ")) {
@@ -302,12 +274,35 @@ function parseHand(
 					}
 					target.flop = flop.slice(1) as [Card, Card, Card];
 				} else {
-					const next = /^\[[^\]]*\] \[(\S\S)\]$/.exec(rest);
-					if (!next || !card(next[1])) {
+					const next = /^\[([^\]]*)\] \[(\S\S)\]$/.exec(rest);
+					if (!next || !card(next[2])) {
 						fail(i, `Unrecognised ${to}`);
 						continue;
 					}
-					target[to] = next[1];
+					// The first bracket is the run's board so far: a second run takes
+					// the first run's streets until it was dealt again (#43, R7). Its
+					// order may differ from the flop line's (a real 2020 tournament
+					// hand), so only the cards are compared.
+					const soFar = STREETS.slice(0, STREETS.indexOf(to))
+						.flatMap((s) => {
+							const dealt =
+								(run === "SECOND" ? second[s] : undefined) ?? board[s];
+							return dealt === undefined
+								? []
+								: typeof dealt === "string"
+									? [dealt]
+									: dealt;
+						})
+						.join(" ");
+					const sorted = (cards: string) => cards.split(" ").sort().join();
+					if (sorted(next[1]) !== sorted(soFar)) {
+						fail(
+							i,
+							`The ${to} follows [${next[1]}], but the board so far is [${soFar}]`,
+						);
+						continue;
+					}
+					target[to] = next[2];
 				}
 				if (run !== "SECOND") street = to;
 				continue;
@@ -436,7 +431,11 @@ function parseHand(
 			showdown.push({ seat, type: "muck" });
 			continue;
 		}
-		// A player may show one card; the summary then gives both.
+		// A player may show one card. The record has no place for one card, so
+		// the show is kept only when the summary gives both. Of 318 such lines in
+		// 49,511 real GGPoker hands that import (cash and tournament, counted
+		// once per hand id), the summary gives both cards in 129, one card in 19
+		// and none in 170, so the show is dropped in 189 (#43, R9).
 		if (/^shows \[\S\S\](?: \([^()]*\))?$/.test(rest)) continue;
 		const shows = /^shows \[(\S\S) (\S\S)\](?: \([^()]*\))?$/.exec(rest);
 		if (shows) {
@@ -497,19 +496,6 @@ function parseHand(
 					),
 				);
 
-	const antes = actions.filter((a) => a.type === "post" && a.kind === "ante");
-	const bbSeat = actions.find(
-		(a) => a.type === "post" && a.kind === "bb",
-	)?.seat;
-	const bbAnte = antes.length === 1 && antes[0].seat === bbSeat;
-	const anteAmounts = antes.map((a) => ("amount" in a ? a.amount : 0));
-	// A short big blind who is all-in on the posts paid less than the nominal
-	// ante, which is taken to equal the big blind.
-	const bbAllIn =
-		actions
-			.filter((a) => a.type === "post" && a.seat === bbSeat)
-			.reduce((sum, a) => sum + ("amount" in a ? a.amount : 0), 0) ===
-		seats.find((s) => s.seat === bbSeat)?.stack;
 	const hand: HandRecord = {
 		version: 2,
 		schemaVersion: 2,
@@ -517,13 +503,7 @@ function parseHand(
 		tableSize,
 		sb,
 		bb,
-		ante:
-			antes.length === 0
-				? 0
-				: bbAnte && bbAllIn
-					? bb
-					: Math.max(...anteAmounts),
-		anteType: antes.length === 0 ? "none" : bbAnte ? "bb" : "each",
+		...inferAnte(actions, seats, bb),
 		...(straddle === undefined ? {} : { straddle }),
 		currency: money ? "USD" : "chips",
 		seats: seats.map((s) => {
@@ -549,11 +529,7 @@ function parseHand(
 			rawText: rawLines.join("\n"),
 		},
 	};
-	for (const e of validate(hand)) {
-		const index = /^actions\.(\d+)/.exec(e.path);
-		const at = index ? (actionLines[Number(index[1])] ?? summaryLine) : 0;
-		fail(at, `${e.reason} (${e.path})`);
-	}
+	failValidation(hand, actionLines, summaryLine, fail);
 	if (errors.length) return done();
 	checkAgainstReplay(hand, {
 		fail,
@@ -650,11 +626,13 @@ function checkAgainstReplay(
 		bySeat.set(seat, (bySeat.get(seat) ?? 0) + c.amount);
 	}
 	const net = potTotal - hand.rake;
+	const at = text.collected[0]?.line ?? text.summaryLine;
 	if (sum !== net)
 		fail(
-			text.collected[0]?.line ?? text.summaryLine,
+			at,
 			`Collected amounts add up to ${fmt(sum)}, but the pot less rake is ${fmt(net)}`,
 		);
+	else failWrongWinners(hand, final, { paid: bySeat, line: at, fail, fmt });
 	for (const s of hand.seats) {
 		if (text.cashedOut.has(s.seat)) continue;
 		const stated = text.summaryWon.get(s.seat);

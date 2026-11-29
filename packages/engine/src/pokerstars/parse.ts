@@ -7,22 +7,20 @@ import {
 	type HandRecord,
 	type Seat,
 } from "../hand";
-import { replay, validate } from "../rules";
+import {
+	failValidation,
+	failWrongWinners,
+	type HandResult,
+	handErrors,
+	inferAnte,
+	type ParseResult,
+	parseHands,
+	seatLimit,
+} from "../parse-shared";
+import { replay } from "../rules";
 import { formatAmount, fromRoman, parseAmount, parseTime } from "./format";
 
-export interface ParseError {
-	/** 1-based line number in the text given to the parser. */
-	line: number;
-	message: string;
-}
-
-export interface ParseResult {
-	hands: HandRecord[];
-	errors: ParseError[];
-}
-
-/** The most errors reported for one text; past it the list says it stopped. */
-export const MAX_ERRORS = 100;
+export type { ParseError, ParseResult } from "../parse-shared";
 
 // Lines are trimmed at the end before matching, so no pattern ends in `\s*$`:
 // that and other overlapping repeats made long pasted lines take seconds.
@@ -74,64 +72,12 @@ const IGNORED = [
 
 /** Parses one or more PokerStars No Limit Hold'em hand histories, cash or tournament. */
 export function parsePokerStars(text: string): ParseResult {
-	const lines = text.replace(/^﻿/, "").split(/\r?\n/);
-	const hands: HandRecord[] = [];
-	const errors: ParseError[] = [];
-	let dropped = false;
-	const report = (e: ParseError) => {
-		if (errors.length < MAX_ERRORS) errors.push(e);
-		else dropped = true;
-	};
-	let start = -1;
-	let inSummary = false;
-	// Text outside a hand gives one error per stretch, not one per line.
-	let inJunk = false;
-	const flush = (end: number) => {
-		if (start < 0) return;
-		let last = end;
-		while (last > start && lines[last - 1].trim() === "") last--;
-		const result = parseHand(lines.slice(start, last), start + 1);
-		if (result.hand) hands.push(result.hand);
-		for (const e of result.errors) report(e);
-		start = -1;
-	};
-	for (const [i, line] of lines.entries()) {
-		if (HAND_START.test(line)) {
-			flush(i);
-			start = i;
-			inSummary = false;
-			inJunk = false;
-		} else if (start >= 0) {
-			// A hand ends at the first blank line after its summary starts.
-			if (line.trim() === "*** SUMMARY ***") inSummary = true;
-			else if (inSummary && line.trim() === "") flush(i);
-		} else if (line.trim() !== "" && !inJunk) {
-			inJunk = true;
-			report({ line: i + 1, message: "Expected a PokerStars hand header" });
-		}
-	}
-	flush(lines.length);
-	if (dropped)
-		errors.push({
-			line: errors[errors.length - 1].line,
-			message: `Too many errors: only the first ${MAX_ERRORS} are listed`,
-		});
-	return { hands, errors };
+	return parseHands(text, { start: HAND_START, name: "PokerStars" }, parseHand);
 }
 
-function parseHand(
-	rawLines: string[],
-	firstLine: number,
-): { hand?: HandRecord; errors: ParseError[] } {
+function parseHand(rawLines: string[], firstLine: number): HandResult {
 	const lines = rawLines.map((l) => l.trimEnd());
-	const errors: ParseError[] = [];
-	const fail = (i: number, message: string) => {
-		if (errors.length <= MAX_ERRORS)
-			errors.push({
-				line: firstLine + Math.min(i, lines.length - 1),
-				message,
-			});
-	};
+	const { errors, fail } = handErrors(lines.length, firstLine);
 	const done = () => ({ errors });
 
 	const cash = CASH_HEADER.exec(lines[0]);
@@ -190,6 +136,17 @@ function parseHand(
 	const absent = new Set<string>();
 	let i = 2;
 	for (; i < lines.length && lines[i].startsWith("Seat "); i++) {
+		if (i - 2 >= seatLimit(tableSize)) {
+			// A table line with no size gives no "N-max" to name (review of
+			// #76, N9).
+			fail(
+				i,
+				table[2]
+					? `More than ${seatLimit(tableSize)} seat lines for a ${tableSize}-max table`
+					: `More than ${seatLimit(tableSize)} seat lines; a hand record holds ${tableSize} seats`,
+			);
+			return done();
+		}
 		const m = SEAT.exec(lines[i]);
 		const stack = m ? amount(m[3]) : null;
 		if (!m || stack === null) {
@@ -426,19 +383,6 @@ function parseHand(
 	if (!sawSummary) fail(lines.length - 1, "Missing *** SUMMARY ***");
 	if (errors.length || sb === null || bb === null || !playedAt) return done();
 
-	const antes = actions.filter((a) => a.type === "post" && a.kind === "ante");
-	const bbSeat = actions.find(
-		(a) => a.type === "post" && a.kind === "bb",
-	)?.seat;
-	const bbAnte = antes.length === 1 && antes[0].seat === bbSeat;
-	const anteAmounts = antes.map((a) => ("amount" in a ? a.amount : 0));
-	// A short big blind who is all-in on the posts paid less than the nominal
-	// ante, which PokerStars sets equal to the big blind.
-	const bbAllIn =
-		actions
-			.filter((a) => a.type === "post" && a.seat === bbSeat)
-			.reduce((sum, a) => sum + ("amount" in a ? a.amount : 0), 0) ===
-		seats.find((s) => s.seat === bbSeat)?.stack;
 	const hand: HandRecord = {
 		version: 2,
 		schemaVersion: 2,
@@ -446,13 +390,7 @@ function parseHand(
 		tableSize,
 		sb,
 		bb,
-		ante:
-			antes.length === 0
-				? 0
-				: bbAnte && bbAllIn
-					? bb
-					: Math.max(...anteAmounts),
-		anteType: antes.length === 0 ? "none" : bbAnte ? "bb" : "each",
+		...inferAnte(actions, seats, bb),
 		currency,
 		seats: seats.map((s) => {
 			const hole = cards.get(s.seat);
@@ -474,11 +412,7 @@ function parseHand(
 			rawText: rawLines.join("\n"),
 		},
 	};
-	for (const e of validate(hand)) {
-		const index = /^actions\.(\d+)/.exec(e.path);
-		const at = index ? (actionLines[Number(index[1])] ?? summaryLine) : 0;
-		fail(at, `${e.reason} (${e.path})`);
-	}
+	failValidation(hand, actionLines, summaryLine, fail);
 	if (errors.length) return done();
 	checkAgainstReplay(hand, {
 		fail,
@@ -579,21 +513,25 @@ function checkAgainstReplay(
 		});
 	}
 	const net = potTotal - hand.rake;
+	const at = text.collected[0]?.line ?? text.summaryLine;
 	if (sum !== net)
 		fail(
-			text.collected[0]?.line ?? text.summaryLine,
+			at,
 			`Collected amounts add up to ${fmt(sum)}, but the pot less rake is ${fmt(net)}`,
 		);
-	// The record keeps only the hand's rake, and how PokerStars splits it across
-	// pots is only estimated (`potRakes` in export.ts), so each pot is checked
-	// only when there is no rake.
-	else if (hand.rake === 0)
-		for (const [k, pot] of byPot)
-			if (pot.amount !== pots[k].amount)
-				fail(
-					pot.line,
-					`Collected ${fmt(pot.amount)} from ${text.collected.find((c) => c.line === pot.line)?.label}, but that pot is ${fmt(pots[k].amount)}`,
-				);
+	else {
+		failWrongWinners(hand, final, { paid: bySeat, line: at, fail, fmt });
+		// The record keeps only the hand's rake, and how PokerStars splits it
+		// across pots is only estimated (`potRakes` in export.ts), so each pot
+		// is checked only when there is no rake.
+		if (hand.rake === 0)
+			for (const [k, pot] of byPot)
+				if (pot.amount !== pots[k].amount)
+					fail(
+						pot.line,
+						`Collected ${fmt(pot.amount)} from ${text.collected.find((c) => c.line === pot.line)?.label}, but that pot is ${fmt(pots[k].amount)}`,
+					);
+	}
 	for (const s of hand.seats) {
 		const stated = text.summaryWon.get(s.seat);
 		const got = bySeat.get(s.seat) ?? 0;
