@@ -203,7 +203,7 @@ test("a hand on the clipboard is two actions from its replay: the choice, then t
 	await expect(table(page)).toHaveAttribute("data-step", "0");
 });
 
-test("the wordmark returns to the start screen from a replay, a saved hand and its not-found page, and from the editor when nothing was changed", async ({
+test("the wordmark returns to the start screen from a replay, a saved hand and its not-found page, and from the editor when nothing was changed; the embed has none", async ({
 	page,
 	context,
 }) => {
@@ -253,6 +253,18 @@ test("the wordmark returns to the start screen from a replay, a saved hand and i
 		expect(path(page)).toBe("/");
 		await expect(page.getByRole("dialog")).toHaveCount(0);
 	}
+
+	// The embed has no top bar, so no wordmark, and no link at all: nothing
+	// in it can load this site's pages inside another site's frame.
+	await page.goto(`/embed/${hand.publicId}`);
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await expect(page.getByRole("banner")).toHaveCount(0);
+	await expect(page.locator("a[href]")).toHaveCount(0);
+	await page.goto("/embed/0123456789abcdef");
+	await expect(
+		page.getByRole("heading", { name: "Hand not found" }),
+	).toBeVisible();
+	await expect(page.locator("a[href]")).toHaveCount(0);
 });
 
 test("from the editor with unsaved work the wordmark asks first, with the dialog Cancel opens", async ({

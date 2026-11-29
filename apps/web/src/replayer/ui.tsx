@@ -73,7 +73,8 @@ const barFocus =
  * The top bar: the wordmark, what the page puts in it, and the theme
  * control. The wordmark is a link to the start screen on every page; on the
  * start screen itself the router marks it as the current page
- * (`aria-current="page"`).
+ * (`aria-current="page"`), and only there: a link to `/` is active on no
+ * other address.
  */
 export function TopBar({ children }: { children?: ReactNode }) {
 	return (
@@ -81,7 +82,7 @@ export function TopBar({ children }: { children?: ReactNode }) {
 			className={`flex h-12 shrink-0 items-center gap-4 border-b border-border px-4 sm:px-6 lg:h-14 ${barFocus}`}
 		>
 			<div className="mr-auto flex shrink-0">
-				<Link to="/" activeOptions={{ exact: true }} className={wordmark}>
+				<Link to="/" className={wordmark}>
 					Hand Replayer
 				</Link>
 			</div>
