@@ -24,7 +24,9 @@ interface Opened {
  * Once the editor is open it stays open, whatever the server says about the
  * hand afterwards: what is being edited is only on this page. If the hand is
  * deleted or saved again somewhere else meanwhile, the editor says so and
- * offers to save the work as a new hand.
+ * offers to save the work as a new hand, or, once it was saved again, over
+ * that version. A save sends the `updatedAt` the editor opened, so the
+ * backend refuses one that would overwrite another save unseen.
  */
 export function EditSavedHand({ publicId }: { publicId: string }) {
 	const hand = useQuery(convexQuery(api.hands.get, { publicId }));
@@ -52,7 +54,14 @@ export function EditSavedHand({ publicId }: { publicId: string }) {
 				: updatedAt !== undefined && updatedAt !== opened.updatedAt
 					? "changed"
 					: null;
-		return <Loaded opened={opened} publicId={publicId} elsewhere={elsewhere} />;
+		return (
+			<Loaded
+				opened={opened}
+				publicId={publicId}
+				elsewhere={elsewhere}
+				storedAt={updatedAt}
+			/>
+		);
 	}
 	if (hand.isPending || !alive || openable)
 		return <Message title="Loading the hand…" />;
@@ -89,14 +98,22 @@ function Loaded(props: {
 	opened: Opened;
 	publicId: string;
 	elsewhere: Elsewhere | null;
+	/** When the hand was last saved, as the server says now. */
+	storedAt: number | undefined;
 }) {
 	const [initial] = useState(() => draftFromRecord(props.opened.record));
 	const [saved] = useState(() => ({
 		publicId: props.publicId,
 		editToken: props.opened.editToken,
+		updatedAt: props.opened.updatedAt,
 	}));
 	return (
-		<EditorPage initial={initial} saved={saved} elsewhere={props.elsewhere} />
+		<EditorPage
+			initial={initial}
+			saved={saved}
+			elsewhere={props.elsewhere}
+			storedAt={props.storedAt}
+		/>
 	);
 }
 

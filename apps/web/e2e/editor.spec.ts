@@ -792,6 +792,88 @@ test("an open editor keeps its work when the hand is saved again or deleted some
 	await expect(field(page, "Name of seat 2")).toHaveValue("Somebody");
 });
 
+test("a save over a version saved somewhere else since is refused, and the work can still be saved over it or as a new hand", async ({
+	page,
+	browser,
+}) => {
+	await openEditor(page);
+	await tab(page, "Actions").click();
+	for (const _ of [4, 5, 6, 1, 2]) await act(page, "Fold");
+	const path = await saveNewHand(page);
+	const publicId = path.slice("/h/".length);
+	const tokens = await page.evaluate(() =>
+		localStorage.getItem("hand-replayer.editTokens"),
+	);
+	// A second browser that holds the same edit token: no storage event
+	// between them, only the server.
+	const other = await browser.newContext();
+	try {
+		await other.addInitScript((value) => {
+			if (value) localStorage.setItem("hand-replayer.editTokens", value);
+		}, tokens);
+		const second = await other.newPage();
+		const notice = second.getByRole("alert");
+		const refused =
+			"Your changes weren't saved: this hand was saved again somewhere else while you were editing it. Your work is still here.";
+		/** Both open the hand, the first saves, and the second's save is refused. */
+		const race = async (first: string, mine: string) => {
+			await openSaved(page, path);
+			await openSaved(second, path);
+			await field(page, "Name of seat 2").fill(first);
+			await page.getByRole("button", { name: "Save changes" }).click();
+			await page.waitForURL(new RegExp(`${path}$`));
+			await field(second, "Name of seat 3").fill(mine);
+			await second.getByRole("button", { name: "Save changes" }).click();
+			await expect(notice).toContainText(refused);
+			// Nothing left the page, and the work is as it was.
+			expect(new URL(second.url()).pathname).toBe(`${path}/edit`);
+			await expect(second.getByRole("dialog")).toHaveCount(0);
+			await expect(field(second, "Name of seat 3")).toHaveValue(mine);
+			await expect(field(second, "Name of seat 2")).not.toHaveValue(first);
+		};
+		const names = async (at: string) => {
+			const response = await page.request.post(
+				"http://127.0.0.1:3210/api/query",
+				{
+					data: {
+						path: "hands:get",
+						args: { publicId: at },
+						format: "json",
+					},
+				},
+			);
+			const { value } = (await response.json()) as {
+				value: { record: HandRecord };
+			};
+			return value.record.seats.map((s) => s.name);
+		};
+
+		// Saved as a new hand: the other version stays where it was.
+		await race("First", "Second");
+		await notice.getByRole("button", { name: "Save as a new hand" }).click();
+		await saveInDialog(second.getByRole("dialog"));
+		await second.waitForURL(
+			(url) =>
+				/^\/h\/[0-9A-Za-z]{16}$/.test(url.pathname) && url.pathname !== path,
+			{ timeout: CLOUDFLARE_WAIT },
+		);
+		const copy = new URL(second.url()).pathname.slice("/h/".length);
+		expect(await names(publicId)).toContain("First");
+		expect(await names(publicId)).not.toContain("Second");
+		expect(await names(copy)).toContain("Second");
+		expect(await names(copy)).not.toContain("First");
+
+		// Saved anyway: this page's work replaces the other version.
+		await race("Third", "Fourth");
+		await notice.getByRole("button", { name: "Save anyway" }).click();
+		await second.waitForURL(new RegExp(`${path}$`));
+		expect(await names(publicId)).toContain("Fourth");
+		expect(await names(publicId)).not.toContain("Third");
+	} finally {
+		await other.close();
+	}
+});
+
 test("the editor makes no request to Cloudflare until its save dialog opens", async ({
 	page,
 	request,
