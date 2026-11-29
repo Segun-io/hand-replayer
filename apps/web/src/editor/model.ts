@@ -366,7 +366,10 @@ type PostFields = Pick<
 >;
 
 /** Who posts what in a hand built in the editor. */
-function blindSeats(r: Pick<HandRecord, "seats" | "buttonSeat">) {
+function blindSeats(r: {
+	seats: readonly { seat: number }[];
+	buttonSeat: number;
+}) {
 	const order = clockwise(
 		r.seats.map((s) => s.seat),
 		r.buttonSeat,
@@ -408,11 +411,25 @@ export function standardPosts(r: PostFields): PostAction[] {
 	return posts;
 }
 
-const sameAction = (a: Action, b: Action) =>
-	JSON.stringify(a) === JSON.stringify(b);
+/**
+ * Two posts are the same post when their fields are: compared field by
+ * field, never as text, because a record from the backend has its keys in
+ * another order than the importer writes them (issue #95).
+ */
+const samePost = (a: PostAction, b: PostAction) =>
+	a.seat === b.seat &&
+	a.street === b.street &&
+	a.kind === b.kind &&
+	a.amount === b.amount;
+
+/** Whether two lists of cards hold the same cards, in any order. */
+const sameCards = (a: readonly Card[] | undefined, b: readonly Card[]) =>
+	a !== undefined &&
+	a.length === b.length &&
+	b.every((card) => a.includes(card));
 
 const samePosts = (a: readonly PostAction[], b: readonly PostAction[]) =>
-	a.length === b.length && b.every((s) => a.some((p) => sameAction(p, s)));
+	a.length === b.length && b.every((s) => a.some((p) => samePost(p, s)));
 
 /** Whether the posts a record has are the standard ones, in any order. */
 const postsAreStandard = (
@@ -1000,11 +1017,17 @@ export function compile(draft: Draft): Compiled {
 	const notes = Object.entries(draft.notes).filter(
 		([k, v]) => v && Number(k) >= firstNote && Number(k) < draft.actions.length,
 	);
+	// A shown hand shows the seat's cards. An entry that already lists them,
+	// in whatever order (a GGPoker showdown can list them in another order
+	// than the deal), keeps its own order, so a loaded hand compiles to the
+	// identical record (issue #95).
 	const showdown = draft.showdown
 		.filter((e) => seatNumbers.includes(e.seat))
 		.map((e) => {
 			const cards = draft.seats.find((s) => s.seat === e.seat)?.cards;
-			return e.type === "show" && cards ? { ...e, cards } : e;
+			return e.type === "show" && cards && !sameCards(e.cards, cards)
+				? { ...e, cards }
+				: e;
 		});
 	let candidate: HandRecord = {
 		...base,
@@ -1531,15 +1554,56 @@ const blankSeat = (draft: Draft, seat: number): SeatDraft => {
  * The empty seat a new player takes: going round from the anchor's right,
  * the seat after the first player who has an empty seat after them. In a
  * hand seated in order that is seat n + 1, so the new player is the last row.
+ *
+ * A loaded hand keeps its button, so a new player who sits between the
+ * button and the big blind posts a blind, and the blinds go to other players
+ * than in the hand as played. There the empty seats are tried first by what
+ * a new player there keeps, each in the same order: those after the
+ * straddle round to the button, where every forced post stays with its
+ * player; then those after the big blind round to the button, where the
+ * small and big blind do (the straddle passes to the new player); and only
+ * then the first rule. The button's own seat counts as after both when it is
+ * empty. A straddle on the button, three-handed, leaves no seat after it, and
+ * heads-up every new player changes who posts (issue #95, N23).
  */
 function emptySeat(draft: Draft): number | null {
 	const taken = new Set(draft.seats.map((s) => s.seat));
 	const order = tableOrder(draft).map((s) => s.seat);
-	for (const seat of [...order.slice(1).reverse(), order[0]]) {
-		const next = (seat % draft.tableSize) + 1;
-		if (!taken.has(next)) return next;
+	const seats = [...order.slice(1).reverse(), order[0]]
+		.map((seat) => (seat % draft.tableSize) + 1)
+		.filter((seat) => !taken.has(seat));
+	if (loaded(draft) && draft.seats.length >= 3) {
+		const blinds = blindSeats(draft);
+		const after = [blinds.bb];
+		if (draft.straddle.trim() !== "" && blinds.straddle !== null)
+			after.unshift(blinds.straddle);
+		for (const last of after) {
+			const free = upToButton(draft, last);
+			const seat = seats.find((s) => free.has(s));
+			if (seat !== undefined) return seat;
+		}
 	}
-	return null;
+	return seats[0] ?? null;
+}
+
+/**
+ * The empty seats after `seat` going round to the button, the button's own
+ * seat included when it is empty: none when `seat` is the button. A new
+ * player there sits after `seat` and before the small blind, so every post
+ * from the small blind round to `seat` stays with its player.
+ */
+function upToButton(draft: Draft, seat: number): Set<number> {
+	const taken = new Set(draft.seats.map((s) => s.seat));
+	const free = new Set<number>();
+	for (
+		let next = seat, n = 0;
+		next !== draft.buttonSeat && n < draft.tableSize;
+		n++
+	) {
+		next = (next % draft.tableSize) + 1;
+		if (!taken.has(next)) free.add(next);
+	}
+	return free;
 }
 
 /**
