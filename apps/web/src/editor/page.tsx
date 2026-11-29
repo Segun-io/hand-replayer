@@ -15,6 +15,7 @@ import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
 import { useAction } from "convex/react";
 import {
 	type CSSProperties,
+	type Ref,
 	useCallback,
 	useEffect,
 	useId,
@@ -33,6 +34,7 @@ import { Stage, useSystemTheme } from "@/replayer/replay-view";
 import {
 	absolute,
 	copy,
+	failureCode,
 	failureMessage,
 	handPath,
 	ShareDialog,
@@ -96,16 +98,21 @@ const blankTimeline = () => {
  * preview of the hand as far as it has been built. `saved` is the hand being
  * edited, with this browser's token for it; without it the hand is new.
  * `elsewhere` says the saved hand is no longer the one that was opened; the
- * work on this page stays, and can be saved as a new hand.
+ * work on this page stays, and can be saved as a new hand. `saved.updatedAt`
+ * is the version that was opened and `storedAt` the one the server has now.
  */
 export function EditorPage(props: {
 	initial: Draft;
-	saved?: { publicId: string; editToken: string };
+	saved?: { publicId: string; editToken: string; updatedAt: number };
 	elsewhere?: Elsewhere | null;
+	storedAt?: number;
 }) {
 	const { saved } = props;
+	// The version a refused save was told is stored: the hand was saved again.
+	const [refusedAt, setRefusedAt] = useState<number | null>(null);
+	const elsewhere = props.elsewhere ?? (refusedAt !== null ? "changed" : null);
 	// A deleted hand can't be saved over: what is here becomes a new hand.
-	const gone = props.elsewhere === "deleted";
+	const gone = elsewhere === "deleted";
 	const [initial] = useState(props.initial);
 	const [draft, setDraft] = useState(initial);
 	const compiled = useMemo(() => compile(draft), [draft]);
@@ -209,26 +216,52 @@ export function EditorPage(props: {
 		});
 	};
 
-	const save = async (asNew = false) => {
+	const notice = useRef<HTMLDivElement>(null);
+
+	/**
+	 * Saves the hand: over the version that was opened, or with `anyway` over
+	 * the one stored now, or with `asNew` as a new hand.
+	 */
+	const save = async ({ asNew = false, anyway = false } = {}) => {
 		const target = asNew || gone ? undefined : saved;
 		if (!compiled.record) {
 			setListed(true);
 			if (compiled.problems[0]) goToProblem(compiled.problems[0]);
 			return;
 		}
-		if (target && !dirty && !props.elsewhere) return leave(target.publicId);
+		if (target && !dirty && !elsewhere) return leave(target.publicId);
 		const record = recordToSave(compiled.record);
 		setFailure(null);
 		// A new hand is saved from the share dialog, after the person check.
 		if (!target) return setCreating(record);
 		setSaving(true);
+		// The newest version this page has heard of: the refusal's, or the
+		// server's now.
+		const stored = Math.max(
+			refusedAt ?? target.updatedAt,
+			props.storedAt ?? target.updatedAt,
+		);
 		try {
-			await update({ ...target, record });
+			await update({
+				publicId: target.publicId,
+				editToken: target.editToken,
+				record,
+				updatedAt: anyway ? stored : target.updatedAt,
+			});
 			await leave(target.publicId);
 			// The page is leaving: it stays "Saving…" until it has.
 		} catch (error) {
-			setFailure(failureMessage(error, "Couldn't save the hand. Try again."));
 			setSaving(false);
+			const at = staleAt(error);
+			if (at === null)
+				return setFailure(
+					failureMessage(error, "Couldn't save the hand. Try again."),
+				);
+			// Saved again somewhere else: nothing was saved, and the notice says so.
+			setRefusedAt(at);
+			requestAnimationFrame(() =>
+				notice.current?.scrollIntoView({ block: "nearest" }),
+			);
 		}
 	};
 
@@ -347,10 +380,13 @@ export function EditorPage(props: {
 				{/* The panel comes first for the keyboard; from 1024px the preview is on its left. */}
 				<div className="flex flex-col border-border lg:w-[440px] lg:shrink-0 lg:border-l xl:w-[480px]">
 					<Tabs tab={tab} onTab={setTab} counts={counts} />
-					{props.elsewhere && !saving && (
+					{elsewhere && !saving && (
 						<ElsewhereNotice
-							what={props.elsewhere}
-							onSaveAsNew={() => save(true)}
+							ref={notice}
+							what={elsewhere}
+							refused={refusedAt !== null}
+							onSaveAnyway={() => save({ anyway: true })}
+							onSaveAsNew={() => save({ asNew: true })}
 						/>
 					)}
 					{listed && compiled.problems.length > 0 && (
@@ -526,35 +562,55 @@ function Tabs(props: {
 
 /**
  * Says that the saved hand was deleted or saved again somewhere else while
- * it was open here, and offers to keep the work on this page as a new hand.
+ * it was open here, or that a save was refused because it was saved again,
+ * and offers the ways on: a new hand, or once it was saved again, over that
+ * version.
  */
-function ElsewhereNotice(props: { what: Elsewhere; onSaveAsNew: () => void }) {
+function ElsewhereNotice(props: {
+	ref: Ref<HTMLDivElement>;
+	what: Elsewhere;
+	refused: boolean;
+	onSaveAnyway: () => void;
+	onSaveAsNew: () => void;
+}) {
 	const deleted = props.what === "deleted";
 	return (
 		<div
+			ref={props.ref}
 			role="alert"
-			className="mx-4 mt-3 flex flex-col gap-2 border-l-4 border-destructive bg-card px-3 py-2 text-[15px] leading-[1.4] sm:mx-6 lg:mx-4"
+			className="mx-4 mt-3 flex scroll-mt-3 flex-col gap-2 border-l-4 border-destructive bg-card px-3 py-2 text-[15px] leading-[1.4] sm:mx-6 lg:mx-4"
 		>
 			<p>
 				<span className="font-bold">
 					{deleted
 						? "This hand was deleted while you were editing it."
-						: "This hand was saved again somewhere else while you were editing it."}
+						: props.refused
+							? "Your changes weren't saved: this hand was saved again somewhere else while you were editing it."
+							: "This hand was saved again somewhere else while you were editing it."}
 				</span>{" "}
 				{deleted
 					? "Your work is still here. Save it as a new hand to keep it; it gets a new link."
-					: "Your work is still here. “Save changes” replaces that other version with yours. To keep both, save yours as a new hand; it gets a new link."}
+					: "Your work is still here. “Save anyway” replaces that version with yours. “Save as a new hand” keeps both; yours gets a new link."}
 			</p>
-			<Button
-				variant="outline"
-				size="touch"
-				className="self-start"
-				onClick={props.onSaveAsNew}
-			>
-				Save as a new hand
-			</Button>
+			<div className="flex flex-wrap gap-2">
+				{!deleted && (
+					<Button variant="outline" size="touch" onClick={props.onSaveAnyway}>
+						Save anyway
+					</Button>
+				)}
+				<Button variant="outline" size="touch" onClick={props.onSaveAsNew}>
+					Save as a new hand
+				</Button>
+			</div>
 		</div>
 	);
+}
+
+/** The `updatedAt` a refusal says is stored, when the hand was saved again. */
+function staleAt(error: unknown): number | null {
+	if (failureCode(error) !== "stale") return null;
+	const at = (error as { data: { updatedAt?: unknown } }).data.updatedAt;
+	return typeof at === "number" ? at : null;
 }
 
 /** What stands in the way of saving; a row goes to its place. */
