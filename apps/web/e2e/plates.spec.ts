@@ -125,6 +125,9 @@ test("a hand in Swiss francs at 360px draws every stack whole and the equity on 
 	page,
 	request,
 }) => {
+	// It reads all 23 steps and then two more pages: about 9 s alone, and it
+	// took 34.5 s in a full `pnpm verify` beside the other tests.
+	test.slow();
 	const timeline = buildTimeline(francs, { showCards: "known" });
 	// In francs every stack is too long for an equity beside it, in chips
 	// and in big blinds alike.

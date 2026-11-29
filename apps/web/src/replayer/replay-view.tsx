@@ -7,6 +7,7 @@ import {
 } from "@hand-replayer/engine";
 import {
 	buildTimeline,
+	equityInSight,
 	loadTableFonts,
 	type PlateForm,
 	plateForm,
@@ -607,7 +608,9 @@ export function Stage(props: {
 			theme,
 			units,
 			plates,
-			overlay: { equity: bySeat },
+			// The step's equity waits for the cards it rests on to be face up:
+			// it is the step's from its start, while a showdown still turns them.
+			overlay: { equity: equityInSight(scene, bySeat) },
 		};
 		render(
 			ctx,

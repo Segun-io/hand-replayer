@@ -1,3 +1,4 @@
+import { equity as exactEquity, type HandRecord } from "@hand-replayer/engine";
 import {
 	buildTimeline,
 	plateForm,
@@ -8,14 +9,16 @@ import {
 } from "@hand-replayer/table";
 import {
 	fixtures,
+	francs,
 	headsUpCash,
 	runTwice,
 	sidePotShowdown,
 } from "@hand-replayer/table/fixtures";
 import { describe, expect, it } from "vitest";
-import { leavesOutHands } from "../equity";
+import { leavesOutHands, spotAt } from "../equity";
 import { namesOf } from "../hand-text";
 import {
+	drawAt,
 	drawFrame,
 	equityRunCaption,
 	FPS,
@@ -208,8 +211,8 @@ describe("the caption band", () => {
 	});
 });
 
-/** The text a frame draws, read off a context that only records. */
-const textsOf = (plan: ReturnType<typeof videoPlan>, i: number) => {
+/** The text drawn at time `t`, read off a context that only records. */
+const textsAt = (plan: ReturnType<typeof videoPlan>, t: number) => {
 	const texts: string[] = [];
 	let font = "";
 	const ctx = new Proxy(
@@ -235,13 +238,24 @@ const textsOf = (plan: ReturnType<typeof videoPlan>, i: number) => {
 			has: () => true,
 		},
 	);
-	drawFrame(ctx as Parameters<typeof drawFrame>[0], plan, i);
+	drawAt(ctx as Parameters<typeof drawAt>[0], plan, t);
 	return texts;
 };
+/** The text frame `i` draws. */
+const textsOf = (plan: ReturnType<typeof videoPlan>, i: number) =>
+	textsAt(plan, frameTime(plan, i));
 describe("equity on a video's plates", () => {
 	// Heads-up at $1/$2: in dollars every stack of the hand has room for the
-	// decimal, in big blinds `146.25 BB` doesn't.
-	const timeline = buildTimeline(headsUpCash, { showCards: "known" });
+	// decimal, in big blinds `146.25 BB` doesn't. The villain's cards are
+	// known here, so both hands are face up with "Show all cards" and both
+	// plates may carry an equity (`equityInSight`).
+	const record: HandRecord = {
+		...headsUpCash,
+		seats: headsUpCash.seats.map((s) =>
+			s.seat === 2 ? { ...s, cards: ["Jc", "Jd"] as const } : s,
+		),
+	};
+	const timeline = buildTimeline(record, { showCards: "known" });
 	const equity = timeline.frames.map(() => ({ 1: 0.7912, 2: 0.2088 }));
 	const forms = { decimal: ["79.1%", "20.9%"], whole: ["79%", "21%"] };
 	const planIn = (units: "chips" | "bb") =>
@@ -273,6 +287,61 @@ describe("equity on a video's plates", () => {
 			}
 			// Most of the video has equity on its plates.
 			expect(seen).toBeGreaterThan(plan.frameCount / 2);
+		}
+	});
+});
+
+describe("equity on a video's plates while a hand turns over (#117, review R1)", () => {
+	// Nine-handed in Swiss francs, all in on the turn, with cards hidden until
+	// they were shown: the showdown step turns seat 4's hand up against the
+	// hero's. The equity is the step's, worked out as the export does it, and
+	// it is there from the step's start, while seat 4's cards are still face
+	// down and then turning.
+	const timeline = buildTimeline(francs);
+	const equity = timeline.frames.map((_, step) => {
+		const spot = spotAt(timeline, step);
+		if (!spot) return undefined;
+		const result = exactEquity(spot);
+		return Object.fromEntries(
+			spot.seats.map((seat, i) => [seat, result.hands[i].equity]),
+		);
+	});
+	const plan = videoPlan(timeline, options(1), namesOf(timeline, true), equity);
+	const showdown = plan.timeline.frames.find(
+		(f) => f.kind === "showdown" && equity[f.step],
+	);
+	if (!showdown) throw new Error("No showdown with equity");
+	const shares = equity[showdown.step] ?? {};
+	const percents = Object.values(shares).map((e) => `${Math.round(e * 100)}%`);
+	const at = (q: number) =>
+		showdown.start + q * (showdown.settled - showdown.start);
+
+	it("has two hands, one of them face down as the showdown starts", () => {
+		expect(plan.plates.equity).toBe("tab");
+		expect(Object.keys(shares)).toEqual(["4", "5"]);
+		expect(percents).toEqual(["5%", "95%"]);
+		const faces = (q: number) =>
+			sceneAt(plan.timeline, at(q))
+				.seats.filter((s) => s.seat === 4 || s.seat === 5)
+				.map((s) => s.cards.map((c) => c.face));
+		expect(faces(0)).toEqual([
+			[0, 0],
+			[1, 1],
+		]);
+		const middle = faces(0.7)[0][0];
+		expect(middle).toBeGreaterThan(0);
+		expect(middle).toBeLessThan(1);
+	});
+
+	it("draws no equity until both hands are face up, then both", () => {
+		for (const q of [0, 0.25, 0.5, 0.7, 0.9, 0.99]) {
+			const texts = textsAt(plan, at(q));
+			for (const text of percents)
+				expect(texts, `${text} at ${q} of the turn`).not.toContain(text);
+		}
+		for (const t of [showdown.settled, (showdown.settled + showdown.end) / 2]) {
+			const texts = textsAt(plan, t);
+			for (const text of percents) expect(texts).toContain(text);
 		}
 	});
 });

@@ -51,7 +51,9 @@ export interface Overlay {
 	stats?: readonly { label: string; value: string }[];
 	/**
 	 * Equity by seat number, from 0 to 1. Shown on the seat's plate, where
-	 * the hand's `PlateForm` puts it.
+	 * the hand's `PlateForm` puts it. Pass it through `equityInSight` with
+	 * the scene drawn, so that no equity is drawn while a hand it rests on is
+	 * face down on the table.
 	 */
 	equity?: Readonly<Record<number, number | null | undefined>>;
 	/**
@@ -59,6 +61,37 @@ export interface Overlay {
 	 * on the current action; pass null to show none.
 	 */
 	note?: string | null;
+}
+
+/**
+ * The equity a caller may draw on `scene`: all of `equity` when every hand
+ * it is for is face up in the scene as drawn and no hand that was shown is
+ * still turning over, otherwise none.
+ *
+ * A caller works equity out for a step, and a step's equity holds from the
+ * moment the step starts, while the hands the step turns over (a showdown, a
+ * fold that shows) are still face down and then turning. Drawn then, a number
+ * would tell what the cards don't show yet: the equity of the hand being
+ * turned, and the hero's new one, which moves because of it. So every plate
+ * waits until the last of those cards is face up, and then all of them show
+ * their equity at once. A seat that has folded has none drawn, so it is not
+ * asked about, except for the shown cards it keeps (`SceneCard.muted`),
+ * which count among the dead cards from the step that turns them.
+ */
+export function equityInSight(
+	scene: Scene,
+	equity: Overlay["equity"],
+): Overlay["equity"] {
+	if (!equity) return undefined;
+	const faceUp = (seat: SceneSeat) =>
+		seat.cards.length > 0 && seat.cards.every((c) => c.face >= 1);
+	const named = scene.seats.filter(
+		(s) => !s.folded && typeof equity[s.seat] === "number",
+	);
+	const turning = scene.seats.some((s) =>
+		s.cards.some((c) => c.muted !== undefined && c.face < 1),
+	);
+	return named.every(faceUp) && !turning ? equity : undefined;
 }
 
 export interface RenderOptions {

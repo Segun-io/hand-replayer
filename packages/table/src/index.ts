@@ -10,6 +10,7 @@ export {
 } from "./layout";
 export { positionNames } from "./positions";
 export {
+	equityInSight,
 	layoutFor,
 	type Overlay,
 	type PlateForm,

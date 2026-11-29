@@ -1,5 +1,6 @@
 import { formatAmount, formatRatio, stats } from "@hand-replayer/engine";
 import {
+	equityInSight,
 	FONT_FAMILY,
 	type Overlay,
 	type PlateForm,
@@ -213,7 +214,8 @@ export function drawAt(ctx: Ctx2D, plan: VideoPlan, t: number) {
 		note: options.notes ? undefined : null,
 		...(options.stats && {
 			stats: statsAt(timeline, step, options.units),
-			equity: plan.equity[step],
+			// As on the page: none while a hand it rests on is still face down.
+			equity: equityInSight(scene, plan.equity[step]),
 		}),
 	};
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
