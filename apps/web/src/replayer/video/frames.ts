@@ -1,8 +1,9 @@
 import { formatAmount, formatRatio, stats } from "@hand-replayer/engine";
 import {
-	equityDecimals,
 	FONT_FAMILY,
 	type Overlay,
+	type PlateForm,
+	plateForm,
 	playLength,
 	render,
 	sceneAt,
@@ -59,10 +60,10 @@ export interface VideoPlan {
 	/** Equity by seat at each step, where it is known. */
 	equity: readonly (Record<number, number> | undefined)[];
 	/**
-	 * Whether the plates write equity to one decimal: the table's
-	 * `equityDecimals` for the hand in the video's units, as on the page.
+	 * How the hand's plates are written: the table's `plateForm` for the hand
+	 * in the video's units, as on the page.
 	 */
-	equityDecimals: boolean;
+	plates: PlateForm;
 	/**
 	 * The rows of the band under the table, kept for the whole video so the
 	 * table never moves; each says its line only at the steps it holds for.
@@ -141,7 +142,7 @@ export function videoPlan(
 		duration,
 		frameCount: Math.max(1, Math.ceil((duration * FPS) / 1000)),
 		equity,
-		equityDecimals: equityDecimals(timeline, options.units),
+		plates: plateForm(timeline, options.units),
 		captions,
 	};
 }
@@ -213,7 +214,6 @@ export function drawAt(ctx: Ctx2D, plan: VideoPlan, t: number) {
 		...(options.stats && {
 			stats: statsAt(timeline, step, options.units),
 			equity: plan.equity[step],
-			equityDecimals: plan.equityDecimals,
 		}),
 	};
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -229,6 +229,7 @@ export function drawAt(ctx: Ctx2D, plan: VideoPlan, t: number) {
 			height: height - band,
 			theme: options.theme,
 			units: options.units,
+			plates: plan.plates,
 			overlay,
 		},
 	);

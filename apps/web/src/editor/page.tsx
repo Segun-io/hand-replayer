@@ -1,6 +1,11 @@
 import { api } from "@hand-replayer/backend/api";
 import { formatAmount, type HandRecord } from "@hand-replayer/engine";
-import { sceneAt, type Timeline, type Units } from "@hand-replayer/table";
+import {
+	plateForm,
+	sceneAt,
+	type Timeline,
+	type Units,
+} from "@hand-replayer/table";
 import { Button } from "@hand-replayer/ui/components/button";
 import {
 	Dialog,
@@ -915,6 +920,8 @@ function Preview(props: {
 	const theme = usePageTheme();
 	const scrubberId = useId();
 	const scene = useMemo(() => sceneAt(timeline, t), [timeline, t]);
+	// As the replay writes the hand's plates (the table's `plateForm`).
+	const plates = useMemo(() => plateForm(timeline, units), [timeline, units]);
 	const rows = useMemo(
 		() => logRows(timeline, names, amount),
 		[timeline, names, amount],
@@ -946,7 +953,7 @@ function Preview(props: {
 					theme={theme}
 					units={units}
 					equity={NO_EQUITY}
-					equityDecimals={false}
+					plates={plates}
 					step={step}
 					description={description}
 					size="h-[min(133vw,calc(100dvh-14rem))] min-h-80 sm:h-[min(72vw,calc(100dvh-14rem))] lg:h-auto lg:min-h-0 lg:flex-1"

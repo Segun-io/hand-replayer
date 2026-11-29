@@ -1,6 +1,6 @@
 import {
 	buildTimeline,
-	equityDecimals,
+	plateForm,
 	playLength,
 	readingTime,
 	sceneAt,
@@ -253,10 +253,10 @@ describe("equity on a video's plates", () => {
 		);
 
 	it("is in the form the table gives the hand, as on the page", () => {
-		expect(equityDecimals(timeline, "chips")).toBe(true);
-		expect(equityDecimals(timeline, "bb")).toBe(false);
-		expect(planIn("chips").equityDecimals).toBe(true);
-		expect(planIn("bb").equityDecimals).toBe(false);
+		expect(plateForm(timeline, "chips").equity).toBe("decimal");
+		expect(plateForm(timeline, "bb").equity).toBe("whole");
+		expect(planIn("chips").plates).toEqual(plateForm(timeline, "chips"));
+		expect(planIn("bb").plates).toEqual(plateForm(timeline, "bb"));
 	});
 
 	it("is in that one form on every frame", () => {

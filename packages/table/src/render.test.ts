@@ -13,7 +13,7 @@ import {
 	sidePotShowdown,
 	winnerNotRecorded,
 } from "./fixtures";
-import { layoutTable } from "./layout";
+import { layoutTable, TYPE } from "./layout";
 import { layoutFor, type RenderOptions, render } from "./render";
 import { themes } from "./theme";
 import { buildTimeline, READING, readingTime, sceneAt } from "./timeline";
@@ -667,8 +667,8 @@ describe("overlay", () => {
 					{ label: "SPR", value: "0.4" },
 				],
 				equity: { 3: 0.0455, 4: 0.9318, 1: 0.5 },
-				equityDecimals: true,
 			},
+			plates: { equity: "decimal", stack: TYPE.amount },
 		}).texts();
 		expect(texts).toEqual(
 			expect.arrayContaining([
@@ -687,9 +687,13 @@ describe("overlay", () => {
 	});
 
 	it("writes equity in whole percents unless the caller asks for the decimal", () => {
-		const equity = { 3: 0.0455, 4: 0.9318 };
-		for (const overlay of [{ equity }, { equity, equityDecimals: false }]) {
-			const texts = draw(shoveScene, { overlay }).texts();
+		const overlay = { equity: { 3: 0.0455, 4: 0.9318 } };
+		for (const plates of [
+			undefined,
+			{ equity: "whole", stack: TYPE.amount } as const,
+			{ equity: "tab", stack: TYPE.amount } as const,
+		]) {
+			const texts = draw(shoveScene, { overlay, plates }).texts();
 			expect(texts).toEqual(expect.arrayContaining(["5%", "93%"]));
 			expect(texts.some((text) => /\.\d%$/.test(text))).toBe(false);
 		}
