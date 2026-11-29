@@ -6,7 +6,7 @@ Build, replay, and share poker hands.
 
 Production Convex is deployment `accurate-gerbil-318` in the `angel-santos/hand-replayer` project. The `Deploy Convex` GitHub Actions workflow deploys it on every push to `main` using the repository's `CONVEX_DEPLOY_KEY` secret.
 
-The web app deploys to the Cloudflare Worker `hand-replayer-web` on every push to `main`, from Cloudflare's Git integration (Workers Builds), at the same time as the Convex deploy. Every merge to `main` is a release, once Cloudflare's build has the production Convex URL (issue #2 says whether it does). The build settings live in the Cloudflare dashboard and are listed in `AGENTS.md`; a build there (`WORKERS_CI` set) fails unless `VITE_CONVEX_URL` is the production Convex URL, kept in `apps/web/production.json`.
+The web app deploys to the Cloudflare Worker `hand-replayer-web` on every push to `main`, from Cloudflare's Git integration (Workers Builds), at the same time as the Convex deploy. Every merge to `main` is a release. The build settings live in the Cloudflare dashboard and are listed in `AGENTS.md`; a build of `main` there takes the production Convex URL from `apps/web/production.json` by itself, and a build of any other branch fails, so no preview of unreviewed code is deployed against production.
 
 Production web URL: `https://hand-replayer-web.segun.workers.dev`.
 

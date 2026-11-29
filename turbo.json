@@ -4,7 +4,7 @@
 		"build": {
 			"dependsOn": ["^build"],
 			"outputs": ["dist/**"],
-			"env": ["WORKERS_CI"]
+			"env": ["WORKERS_CI", "WORKERS_CI_BRANCH"]
 		},
 		"check-types": { "dependsOn": ["^check-types"] },
 		"test": { "dependsOn": ["^build"] },
