@@ -1,6 +1,7 @@
 import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
+	newEditToken,
 	SAVE_TIME_LIMIT,
 	SaveNotSent,
 	SaveUnanswered,
@@ -13,6 +14,18 @@ const offline = (value: boolean | undefined) =>
 afterEach(() => {
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
+});
+
+describe("newEditToken", () => {
+	test("is 32 random bytes as base64url, as the server's tokens are", () => {
+		const tokens = Array.from({ length: 200 }, newEditToken);
+		for (const token of tokens) {
+			expect(token).toMatch(/^[0-9A-Za-z_-]{43}$/);
+			const base64 = token.replaceAll("-", "+").replaceAll("_", "/");
+			expect(atob(`${base64}=`)).toHaveLength(32);
+		}
+		expect(new Set(tokens).size).toBe(tokens.length);
+	});
 });
 
 describe("sendSave", () => {

@@ -4,6 +4,21 @@
  */
 export const SAVE_TIME_LIMIT = 20_000;
 
+/**
+ * A new hand's edit token, made by the page (issue #129): 32 random bytes as
+ * base64url, as the server makes them when none is sent. `hands:create`
+ * gives the hand this token and keeps only its SHA-256, and takes it as the
+ * save's key too: the same save sent again with it gets the hand the first
+ * one made, not a second copy.
+ */
+export function newEditToken(): string {
+	const bytes = crypto.getRandomValues(new Uint8Array(32));
+	return btoa(String.fromCharCode(...bytes))
+		.replaceAll("+", "-")
+		.replaceAll("/", "_")
+		.replace(/=+$/, "");
+}
+
 /** The browser is offline, so the save wasn't sent: nothing was saved. */
 export class SaveNotSent extends Error {
 	constructor() {

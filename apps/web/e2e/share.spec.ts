@@ -10,6 +10,7 @@ import {
 import { buildTimeline } from "@hand-replayer/table";
 import {
 	expect,
+	type Locator,
 	type Page,
 	type Route,
 	test,
@@ -18,6 +19,10 @@ import {
 import { openPaste } from "./paste";
 import { CLOUDFLARE_WAIT, saveInDialog } from "./person-check";
 import { BACKEND } from "./servers";
+
+// The words, once: the dialog says what a lost answer leaves (issue #129).
+const NO_ANSWER_NEW =
+	"No answer came from the server, so this page can't tell whether the hand was saved. Save again from this dialog: if the first save went through, you get its link, not a second copy. Once the dialog is closed, this page can't get that link.";
 
 // These tests save hands in this run's local Convex backend.
 
@@ -555,9 +560,7 @@ test("a save that gets no answer gives up at its time limit, says the hand may h
 	const waited = Date.now() - sent;
 	expect(waited).toBeGreaterThanOrEqual(19_000);
 	expect(waited).toBeLessThan(30_000);
-	await expect(dialog.getByRole("alert")).toHaveText(
-		"No answer came from the server, so this page can't tell whether the hand was saved. If it was, it has a link this page never got, and this browser can't edit or delete it. Saving again makes a second copy if the first one went through.",
-	);
+	await expect(dialog.getByRole("alert")).toHaveText(NO_ANSWER_NEW);
 	// A token is good for one attempt: a new check runs for the next one,
 	// which only the person starts.
 	await expect(save).toBeEnabled({ timeout: CLOUDFLARE_WAIT });
@@ -568,6 +571,123 @@ test("a save that gets no answer gives up at its time limit, says the hand may h
 	await dialog.getByRole("button", { name: "Cancel" }).click();
 	await handStillThere(page);
 	expect(calls.count).toBe(1);
+	await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+/**
+ * Lets the first call to `hands:create` reach the backend, which saves the
+ * hand, and then drops its answer, as a connection lost in the second the
+ * save takes would; later calls go through. Returns the arguments each call
+ * sent and the hand the first one made, which the page never heard of.
+ */
+async function loseFirstAnswer(page: Page) {
+	const sent: { record: unknown; editToken?: unknown }[] = [];
+	const lost: { publicId?: string } = {};
+	const calls = await routeCreate(page, async (route) => {
+		// The HTTP client sends the arguments as a list of one.
+		sent.push(route.request().postDataJSON().args[0]);
+		if (sent.length > 1) return route.continue();
+		const response = await route.fetch();
+		const body = (await response.json()) as { value?: { publicId: string } };
+		lost.publicId = body.value?.publicId;
+		await route.abort();
+	});
+	return { calls, sent, lost };
+}
+
+const editTokens = (page: Page) =>
+	page.evaluate(() => {
+		const stored = localStorage.getItem("hand-replayer.editTokens");
+		return stored === null ? null : JSON.parse(stored);
+	});
+
+/** The link the share dialog shows, once the save is done. */
+async function savedLink(dialog: Locator) {
+	await expect(dialog).toHaveAccessibleName(
+		/^(Saved\. The link is copied\.|Share this hand)$/,
+		{ timeout: CLOUDFLARE_WAIT },
+	);
+	const link = await dialog.getByRole("textbox", { name: "Link" }).inputValue();
+	expect(link).toMatch(/\/h\/[0-9A-Za-z]{16}$/);
+	return link;
+}
+
+test("a save whose answer was lost, saved again from the same dialog, gets the hand it made: one hand, whose link and edit token this browser holds (#129)", async ({
+	page,
+}) => {
+	const { calls, sent, lost } = await loseFirstAnswer(page);
+	const { dialog, save } = await openSaveDialog(page);
+	await save.click();
+	await expect(dialog).toHaveAccessibleName("The hand may have been saved", {
+		timeout: CLOUDFLARE_WAIT,
+	});
+	await expect(dialog.getByRole("alert")).toHaveText(NO_ANSWER_NEW);
+	// The save reached the backend and made a hand the page never heard of.
+	expect(lost.publicId).toMatch(/^[0-9A-Za-z]{16}$/);
+	expect(await editTokens(page)).toBeNull();
+
+	// Saved again from the same dialog, with a fresh check.
+	await saveInDialog(dialog);
+	const link = await savedLink(dialog);
+	expect(calls.count).toBe(2);
+	const [first, second] = sent;
+	expect(first.editToken).toMatch(/^[0-9A-Za-z_-]{43}$/);
+	expect(second.editToken).toBe(first.editToken);
+	// The link of the hand the first save made: a new save always gets a new
+	// id, so no second hand was made.
+	expect(link.slice(-16)).toBe(lost.publicId);
+	// This browser holds that hand's token, and only that one.
+	expect(await editTokens(page)).toEqual({
+		[link.slice(-16)]: first.editToken,
+	});
+	// And the server has that hand under that token, with this record: sent
+	// once more, the same save gets the same hand, and another record is
+	// refused.
+	const again = await createDirectly({
+		record: first.record,
+		turnstileToken: DUMMY_TOKEN,
+		editToken: first.editToken,
+	});
+	expect(again.value?.publicId).toBe(lost.publicId);
+	const other = await createDirectly({
+		record: { ...mtt, bb: mtt.bb * 2 },
+		turnstileToken: DUMMY_TOKEN,
+		editToken: first.editToken,
+	});
+	expect(other.errorData?.code).toBe("token_used");
+
+	// The hand's own page offers this browser Edit and Delete.
+	await dialog.getByRole("button", { name: "Close" }).click();
+	await page.goto(new URL(link).pathname);
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await expect(page.getByRole("link", { name: "Edit" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Delete" })).toBeVisible();
+	await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("after a lost answer, a dialog opened again saves a new hand, as its message says (#129)", async ({
+	page,
+}) => {
+	const { sent, lost } = await loseFirstAnswer(page);
+	const { dialog, save } = await openSaveDialog(page);
+	await save.click();
+	await expect(dialog).toHaveAccessibleName("The hand may have been saved", {
+		timeout: CLOUDFLARE_WAIT,
+	});
+	await dialog.getByRole("button", { name: "Cancel" }).click();
+	await page.getByRole("button", { name: "Save & share" }).click();
+	await saveInDialog(page.getByRole("dialog"));
+	const link = await savedLink(page.getByRole("dialog"));
+	// Its own token, so its own hand; the first is the one whose link this
+	// page never got.
+	expect(sent).toHaveLength(2);
+	expect(sent[1].editToken).toMatch(/^[0-9A-Za-z_-]{43}$/);
+	expect(sent[1].editToken).not.toBe(sent[0].editToken);
+	expect(lost.publicId).toMatch(/^[0-9A-Za-z]{16}$/);
+	expect(link.slice(-16)).not.toBe(lost.publicId);
+	expect(await editTokens(page)).toEqual({
+		[link.slice(-16)]: sent[1].editToken,
+	});
 	await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
@@ -707,6 +827,7 @@ async function createDirectly(args: Record<string, unknown>) {
 	});
 	return (await response.json()) as {
 		status: string;
+		value?: { publicId: string };
 		errorData?: { code: string };
 	};
 }
