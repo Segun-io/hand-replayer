@@ -69,55 +69,55 @@ describe("parsePokerStars", () => {
 		expect(hand.source?.rawText).toBe(text.replace(/\n+$/, ""));
 	});
 
-	it("reads the real cash sample", () => {
+	it("reads the cash sample", () => {
 		const hand = parseOne(sampleCash);
 		expect(hand).toMatchObject({
 			tableSize: 6,
-			sb: 1,
-			bb: 2,
+			sb: 2,
+			bb: 5,
 			currency: "USD",
-			buttonSeat: 3,
-			heroSeat: 2,
-			rake: 1,
+			buttonSeat: 4,
+			heroSeat: 3,
+			rake: 12,
 			anteType: "none",
-			board: { flop: ["4c", "6h", "2h"], turn: "Js", river: "4d" },
+			board: { flop: ["9c", "5d", "2s"], turn: "Kh", river: "9h" },
 			source: {
 				site: "PokerStars",
-				originalHandId: "171563428861",
-				playedAt: "2017-06-09T20:26:48.000Z",
+				originalHandId: "999000000302",
+				playedAt: "2017-09-18T15:12:40.000Z",
 			},
 		});
 		// The player sitting out is not dealt in, and the mucked hand is the hero's.
 		expect(hand.seats.map((s) => s.seat)).toEqual([1, 2, 3, 4, 6]);
 		expect(hand.showdown).toEqual([
-			{ seat: 6, type: "show", cards: ["8s", "9h"] },
-			{ seat: 1, type: "show", cards: ["7d", "7h"] },
-			{ seat: 2, type: "muck" },
+			{ seat: 1, type: "show", cards: ["Ad", "9d"] },
+			{ seat: 3, type: "muck" },
+			{ seat: 4, type: "show", cards: ["Kc", "Qc"] },
 		]);
-		expect(hand.seats[1].cards).toEqual(["Qh", "As"]);
+		expect(hand.seats[2].cards).toEqual(["Qh", "Jh"]);
 	});
 
 	it("reads tournament headers, antes and all-ins", () => {
 		const hand = parseOne(sampleMtt);
 		expect(hand).toMatchObject({
 			currency: "chips",
-			sb: 300,
-			bb: 600,
-			ante: 90,
+			sb: 250,
+			bb: 500,
+			ante: 60,
 			anteType: "each",
 			tournament: {
-				id: "1618015625",
-				name: "$2.00+$2.00+$0.40 USD",
-				buyIn: 440,
-				level: 18,
+				id: "999000301",
+				name: "$3.00+$3.00+$0.60 USD",
+				buyIn: 660,
+				level: 16,
 			},
-			source: { playedAt: "2016-07-29T20:25:05.000Z" },
+			source: { playedAt: "2016-10-22T19:14:51.000Z" },
 		});
 		expect(hand.actions).toContainEqual({
-			seat: 6,
+			seat: 8,
 			street: "preflop",
 			type: "raise",
-			amount: 8150,
+			amount: 7780,
 		});
 		const bbAnte = parseOne(gtowMtt);
 		expect(bbAnte).toMatchObject({ ante: 1200, anteType: "bb" });
@@ -144,7 +144,7 @@ describe("parsePokerStars", () => {
 		expect(result.errors).toEqual([]);
 		expect(result.hands.map((h) => h.source?.originalHandId)).toEqual([
 			"999000000001",
-			"156605842579",
+			"999000000301",
 		]);
 		expect(result.hands[1].source?.rawText).toBe(sampleMtt.trimEnd());
 	});
@@ -424,8 +424,8 @@ describe("tournament seats marked sitting out (R1)", () => {
 
 	it("keeps the seat in the repo's tournament sample with the mark added", () => {
 		const text = sampleMtt.replace(
-			"Seat 2: Gr0z3LB (27895 in chips)",
-			"Seat 2: Gr0z3LB (27895 in chips) is sitting out",
+			"Seat 2: HRdoc_Bram (13090 in chips)",
+			"Seat 2: HRdoc_Bram (13090 in chips) is sitting out",
 		);
 		const hand = parseOne(text);
 		expect(hand.seats.map((s) => s.seat)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
@@ -469,11 +469,11 @@ describe("side-pot showdown order (R2)", () => {
 
 describe("tournament winner line (R3)", () => {
 	it.each([
-		"nossoff wins the tournament and receives $60.00 - congratulations!",
-		"nossoff wins the tournament and received $60.00 - congratulations!",
+		"HRdoc_Eli wins the tournament and receives $60.00 - congratulations!",
+		"HRdoc_Eli wins the tournament and received $60.00 - congratulations!",
 	])("ignores %s", (line) => {
 		parseOne(
-			sampleMtt.replace("Hero finished the tournament in 5028th place", line),
+			sampleMtt.replace("Hero finished the tournament in 2417th place", line),
 		);
 	});
 });
@@ -485,53 +485,53 @@ describe("what the text states is checked against the replay (R4)", () => {
 			sampleCash.indexOf("*** SUMMARY ***") + "*** SUMMARY ***".length,
 		);
 		expect(rejected(cut)).toEqual([
-			{ line: 39, message: "Missing the Total pot line" },
+			{ line: 38, message: "Missing the Total pot line" },
 		]);
 	});
 
 	it("rejects a hand missing its last call", () => {
 		expect(
-			rejected(sampleCash.replace("yakka34: calls $0.02\n", "")),
+			rejected(sampleCash.replace("HRdoc_Nell: calls $0.50\n", "")),
 		).toContainEqual({
-			line: 38,
-			message: "The hand has not finished: seat 2 is still to act",
+			line: 37,
+			message: "The hand has not finished: seat 4 is still to act",
 		});
 	});
 
 	it("rejects collected and Total pot amounts the actions don't give", () => {
 		const errors = rejected(
 			sampleCash
-				.replace("collected $0.27", "collected $9.99")
-				.replace("Total pot $0.28", "Total pot $5")
-				.replace("won ($0.27)", "won ($9.99)"),
+				.replace("collected $2.45", "collected $9.99")
+				.replace("Total pot $2.57", "Total pot $5")
+				.replace("won ($2.45)", "won ($9.99)"),
 		);
 		expect(errors).toContainEqual({
-			line: 40,
-			message: "Total pot $5 does not match the actions, which give $0.28",
+			line: 39,
+			message: "Total pot $5 does not match the actions, which give $2.57",
 		});
 		expect(errors).toContainEqual({
-			line: 38,
+			line: 37,
 			message:
-				"Collected amounts add up to $9.99, but the pot less rake is $0.27",
+				"Collected amounts add up to $9.99, but the pot less rake is $2.45",
 		});
 	});
 
 	it("rejects a summary amount that differs from the collected lines", () => {
-		expect(rejected(sampleCash.replace("won ($0.27)", "won ($0.20)"))).toEqual([
+		expect(rejected(sampleCash.replace("won ($2.45)", "won ($0.20)"))).toEqual([
 			{
-				line: 42,
+				line: 41,
 				message:
-					"The summary says zelittle won $0.20, but the collected lines give $0.27",
+					"The summary says HRdoc_Lark won $0.20, but the collected lines give $2.45",
 			},
 		]);
 	});
 
 	it("rejects a rake larger than the pot", () => {
 		expect(
-			rejected(sampleCash.replace("Rake $0.01", "Rake $5")),
+			rejected(sampleCash.replace("Rake $0.12", "Rake $5")),
 		).toContainEqual({
-			line: 40,
-			message: "Rake $5 is more than the pot, $0.28",
+			line: 39,
+			message: "Rake $5 is more than the pot, $2.57",
 		});
 	});
 
@@ -723,7 +723,7 @@ describe("smaller review findings", () => {
 		const result = parsePokerStars(`${sampleCash}\n\nThanks!\n`);
 		expect(result.hands).toHaveLength(1);
 		expect(result.errors).toEqual([
-			{ line: 49, message: "Expected a PokerStars hand header" },
+			{ line: 48, message: "Expected a PokerStars hand header" },
 		]);
 		const two = parsePokerStars(
 			`${gtowCash}\nsome note between hands\n\n${gtowMtt}`,
@@ -776,7 +776,7 @@ describe("smaller review findings", () => {
 
 	it("caps the errors from one hand instead of throwing (R6)", () => {
 		const lines = sampleCash.trimEnd().split("\n");
-		const junk = Array.from({ length: 130000 }, () => "Rihan2: dances");
+		const junk = Array.from({ length: 130000 }, () => "HRdoc_Lark: dances");
 		const text = [...lines.slice(0, 20), ...junk, ...lines.slice(20)];
 		const result = parsePokerStars(text.join("\n"));
 		expect(result.hands).toEqual([]);
@@ -799,7 +799,7 @@ describe("smaller review findings", () => {
 		],
 		[
 			"a finished-the-tournament line",
-			sampleMtt.replace("5028th", `${"1".repeat(n)}x`),
+			sampleMtt.replace("2417th", `${"1".repeat(n)}x`),
 		],
 	];
 	it.each(lines(100000).map(([label], i) => [label, i] as const))(
@@ -852,7 +852,7 @@ describe("smaller review findings", () => {
 			"999000000201",
 		);
 		expect(
-			rejected(sampleCash.replace("($0.01/$0.02 USD)", "($0.01/$0.02)")),
+			rejected(sampleCash.replace("($0.02/$0.05 USD)", "($0.02/$0.05)")),
 		).toEqual([
 			{
 				line: 1,

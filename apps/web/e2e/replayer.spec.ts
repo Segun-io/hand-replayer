@@ -96,7 +96,7 @@ for (const [name, viewport] of [
 		}) => {
 			await replayHand(page, mttText);
 			await expect(
-				page.getByRole("heading", { name: "Tournament #1618015625" }),
+				page.getByRole("heading", { name: "Tournament #999000301" }),
 			).toBeVisible();
 
 			// What the engine says the table holds once the river is dealt.
@@ -109,7 +109,7 @@ for (const [name, viewport] of [
 			const state = states[river.state];
 			expect(state.street).toBe("river");
 			const pot = state.pots.reduce((sum, p) => sum + p.amount, 0);
-			expect(pot).toBe(18010);
+			expect(pot).toBe(17450);
 
 			// Step there one step at a time.
 			const forward = page.getByRole("button", { name: "Step forward" });
@@ -122,25 +122,25 @@ for (const [name, viewport] of [
 			);
 
 			await expect(stat(page, "pot")).toHaveText(formatAmount(pot, mtt));
-			await expect(stat(page, "pot")).toHaveText("18,010");
+			await expect(stat(page, "pot")).toHaveText("17,450");
 			for (const player of state.players)
 				await expect(cell(page, player.seat, "stack")).toHaveText(
 					formatAmount(player.stack, mtt),
 				);
-			await expect(cell(page, 1, "stack")).toHaveText("14,604");
-			await expect(cell(page, 6, "stack")).toHaveText("0");
-			await expect(table(page)).toHaveAccessibleName(/river.*Pot 18,010\./);
+			await expect(cell(page, 5, "stack")).toHaveText("17,137");
+			await expect(cell(page, 8, "stack")).toHaveText("0");
+			await expect(table(page)).toHaveAccessibleName(/river.*Pot 17,450\./);
 
 			// The same step in big blinds.
 			await page.getByRole("switch", { name: "BB" }).click();
 			await expect(stat(page, "pot")).toHaveText(formatAmount(pot, mtt, "bb"));
-			await expect(stat(page, "pot")).toHaveText("30.02 BB");
+			await expect(stat(page, "pot")).toHaveText("34.9 BB");
 			for (const player of state.players)
 				await expect(cell(page, player.seat, "stack")).toHaveText(
 					formatAmount(player.stack, mtt, "bb"),
 				);
-			await expect(cell(page, 1, "stack")).toHaveText("24.34 BB");
-			await expect(table(page)).toHaveAccessibleName(/Pot 30\.02 BB\./);
+			await expect(cell(page, 5, "stack")).toHaveText("34.27 BB");
+			await expect(table(page)).toHaveAccessibleName(/Pot 34\.9 BB\./);
 		});
 
 		test("the stats of a step are the engine's, and M is shown in a tournament", async ({
@@ -172,7 +172,7 @@ for (const [name, viewport] of [
 			await expect(stat(page, "bet-size")).toHaveText(
 				formatRatio(figures.facing.betPct, "percent"),
 			);
-			await expect(stat(page, "to-act")).toHaveText("UTG+1Gr0z3LB");
+			await expect(stat(page, "to-act")).toHaveText("UTG+1HRdoc_Gil");
 			for (const stack of figures.stacks)
 				await expect(cell(page, stack.seat, "m")).toHaveText(
 					formatRatio(stack.m),
@@ -181,8 +181,8 @@ for (const [name, viewport] of [
 				page.getByRole("region", { name: "Action log" }).getByRole("listitem"),
 			).toHaveText([
 				"Preflop",
-				/^SB 300 · BB 600 · Antes 810$/,
-				"nossoff raises to 1,200",
+				/^SB 250 · BB 500 · Antes 540$/,
+				"HRdoc_Fen raises to 1,100",
 			]);
 		});
 	});
@@ -239,17 +239,17 @@ test("equity on the flop matches the engine to within 0.1%, and is worked out in
 	await streetTab(page, "Flop").click();
 	const headsUp = equity({
 		hands: [
-			["Qd", "Ah"],
-			["Jd", "Ac"],
+			["Jc", "Jd"],
+			["Ac", "Kd"],
 		],
-		board: ["7h", "2h", "5s"],
+		board: ["Kc", "8s", "3d"],
 	});
-	await expect(cell(page, 1, "equity")).toHaveText(/%$/);
+	await expect(cell(page, 5, "equity")).toHaveText(/%$/);
 	expect(
-		Math.abs((await shown(1)) - headsUp.hands[0].equity * 100),
+		Math.abs((await shown(5)) - headsUp.hands[0].equity * 100),
 	).toBeLessThanOrEqual(0.1);
 	expect(
-		Math.abs((await shown(6)) - headsUp.hands[1].equity * 100),
+		Math.abs((await shown(8)) - headsUp.hands[1].equity * 100),
 	).toBeLessThanOrEqual(0.1);
 });
 
@@ -268,12 +268,12 @@ test("the keyboard steps, plays and switches to big blinds", async ({
 	// A step back lands on the settled step, with no tween.
 	await expect(canvas).toHaveAttribute("data-settled", "true");
 
-	await expect(stat(page, "pot")).toHaveText("1,710");
+	await expect(stat(page, "pot")).toHaveText("1,290");
 	await page.keyboard.press("b");
-	await expect(stat(page, "pot")).toHaveText("2.85 BB");
+	await expect(stat(page, "pot")).toHaveText("2.58 BB");
 	await expect(page.getByRole("switch", { name: "BB" })).toBeChecked();
 	await page.keyboard.press("b");
-	await expect(stat(page, "pot")).toHaveText("1,710");
+	await expect(stat(page, "pot")).toHaveText("1,290");
 
 	await page.keyboard.press("Space");
 	await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
@@ -323,7 +323,7 @@ test.describe("on a 360px phone", () => {
 		await fits();
 
 		// With a list of problems under the paste box.
-		await box.fill(mttText.replace("(7005 in chips)", "(70x5 in chips)"));
+		await box.fill(mttText.replace("(13090 in chips)", "(130x0 in chips)"));
 		await page.getByRole("button", { name: "Replay hand" }).click();
 		await expect(page.getByRole("alert")).toBeVisible();
 		await fits();
@@ -382,7 +382,7 @@ test("pasting into the box opens the replay at once", async ({
 	await page.keyboard.press("ControlOrMeta+V");
 	await expect(table(page)).toHaveAttribute("data-step", "0");
 	await expect(
-		page.getByRole("heading", { name: "Tournament #1618015625" }),
+		page.getByRole("heading", { name: "Tournament #999000301" }),
 	).toBeVisible();
 });
 
@@ -392,34 +392,34 @@ test("several hands in one paste give a list to pick from", async ({
 	await replayHand(page, `${mttText}\n\n${cashText}`);
 	const picker = page.getByLabel("Hand 1 of 2");
 	await expect(picker.locator("option")).toHaveText([
-		/^1 · #156605842579 · J♦︎ A♣︎$/,
-		/^2 · #171563428861 · Q♥︎ A♠︎$/,
+		/^1 · #999000000301 · A♣︎ K♦︎$/,
+		/^2 · #999000000302 · Q♥︎ J♥︎$/,
 	]);
 	await expect(stat(page, "pot")).toHaveText("0");
 	await page.keyboard.press("ArrowRight");
-	await expect(stat(page, "pot")).toHaveText("1,710");
+	await expect(stat(page, "pot")).toHaveText("1,290");
 
 	// The second hand starts from its own deal, in dollars.
 	await picker.selectOption("1");
 	await expect(
-		page.getByRole("heading", { name: "$0.01/$0.02 cash game" }),
+		page.getByRole("heading", { name: "$0.02/$0.05 cash game" }),
 	).toBeVisible();
 	await expect(page.getByLabel("Hand 2 of 2")).toBeVisible();
 	await expect(table(page)).toHaveAttribute("data-step", "0");
 	await page.keyboard.press("ArrowRight");
-	await expect(stat(page, "pot")).toHaveText("$0.03");
+	await expect(stat(page, "pot")).toHaveText("$0.07");
 	// No M-ratio in a cash game.
 	await expect(page.locator('[data-col="m"]')).toHaveCount(0);
 });
 
 test("a problem in the text is shown with its line", async ({ page }) => {
-	const broken = mttText.replace("(7005 in chips)", "(70x5 in chips)");
+	const broken = mttText.replace("(13090 in chips)", "(130x0 in chips)");
 	const { hands, errors } = parsePokerStars(broken);
 	expect(hands).toHaveLength(0);
 	// The seat line, and the two lines of the player it would have seated.
 	expect(errors).toHaveLength(3);
 	const [problem] = errors;
-	const line = "Seat 3: yarikkkkk (70x5 in chips)";
+	const line = "Seat 2: HRdoc_Bram (130x0 in chips)";
 	expect(broken.split("\n")[problem.line - 1]).toBe(line);
 
 	const box = await openPaste(page);
@@ -463,10 +463,10 @@ test("a pasted GGPoker hand replays with the engine's pot and stacks", async ({
 }) => {
 	await replayHand(page, ggText);
 	await expect(
-		page.getByRole("heading", { name: "$0.05/$0.10 cash game" }),
+		page.getByRole("heading", { name: "$0.25/$0.50 cash game" }),
 	).toBeVisible();
 	await expect(page.getByRole("banner")).toContainText(
-		"GGPoker · Hand #HD1593691261 · 4 players",
+		"GGPoker · Hand #HD9990000201 · 5 players",
 	);
 
 	// What the engine says the table holds once the river is dealt.
@@ -478,27 +478,27 @@ test("a pasted GGPoker hand replays with the engine's pot and stacks", async ({
 	const state = replay(gg)[river.state];
 	expect(state.street).toBe("river");
 	const pot = state.pots.reduce((sum, p) => sum + p.amount, 0);
-	expect(pot).toBe(230);
+	expect(pot).toBe(575);
 
 	await streetTab(page, "River").click();
 	await expect(table(page)).toHaveAttribute("data-step", String(river.step));
 	await expect(stat(page, "pot")).toHaveText(formatAmount(pot, gg));
-	await expect(stat(page, "pot")).toHaveText("$2.30");
+	await expect(stat(page, "pot")).toHaveText("$5.75");
 	for (const player of state.players)
 		await expect(cell(page, player.seat, "stack")).toHaveText(
 			formatAmount(player.stack, gg),
 		);
-	await expect(cell(page, 1, "stack")).toHaveText("$9.19");
-	await expect(cell(page, 2, "stack")).toHaveText("$5.63");
+	await expect(cell(page, 3, "stack")).toHaveText("$58.60");
+	await expect(cell(page, 6, "stack")).toHaveText("$48.00");
 
 	// The last step: the winner collects the pot less the rake, as the text says.
 	await page
 		.getByRole("slider", { name: "Step" })
 		.fill(String(timeline.frames.length - 1));
 	await expect(page.getByRole("region", { name: "Action log" })).toContainText(
-		"719055e9 wins $2.19",
+		"a2a3a4a5 wins $13.54",
 	);
-	await expect(cell(page, 1, "stack")).toHaveText("$11.38");
+	await expect(cell(page, 6, "stack")).toHaveText("$57.29");
 	// This hand has one board, so nothing is said about a second.
 	await expect(page.getByText("Run twice.")).toHaveCount(0);
 });
@@ -521,12 +521,12 @@ test("a hand run twice says that only the first board is shown", async ({
 test("one paste can hold hands from both sites, and problems keep their lines", async ({
 	page,
 }) => {
-	const broken = mttText.replace("(7005 in chips)", "(70x5 in chips)");
+	const broken = mttText.replace("(13090 in chips)", "(130x0 in chips)");
 	const [problem] = parsePokerStars(broken).errors;
 	const mixed = `${cashText}\n\n${ggText}\n\n${broken}\n\n${runTwiceText}`;
 	// The broken hand's lines, counted in the whole paste.
 	const before = `${cashText}\n\n${ggText}\n\n`.split("\n").length - 1;
-	const line = "Seat 3: yarikkkkk (70x5 in chips)";
+	const line = "Seat 2: HRdoc_Bram (130x0 in chips)";
 	expect(mixed.split("\n")[before + problem.line - 1]).toBe(line);
 
 	await replayHand(page, mixed);
@@ -535,14 +535,14 @@ test("one paste can hold hands from both sites, and problems keep their lines", 
 	).toBeVisible();
 	const picker = page.getByLabel("Hand 1 of 3");
 	await expect(picker.locator("option")).toHaveText([
-		/^1 · #171563428861 · Q♥︎ A♠︎$/,
-		/^2 · #HD1593691261 · 2♣︎ 2♦︎$/,
+		/^1 · #999000000302 · Q♥︎ J♥︎$/,
+		/^2 · #HD9990000201 · 6♠︎ 4♣︎$/,
 		/^3 · #HD9990000101 · A♥︎ K♥︎$/,
 	]);
 	await expect(page.getByRole("banner")).toContainText("PokerStars · Hand #");
 	await picker.selectOption("1");
 	await expect(page.getByRole("banner")).toContainText(
-		"GGPoker · Hand #HD1593691261",
+		"GGPoker · Hand #HD9990000201",
 	);
 
 	await page.getByRole("button", { name: "Review" }).click();
@@ -759,15 +759,15 @@ test("hiding names shows Hero and villains by position, in the page and on the t
 	const panel = page.getByRole("complementary");
 	await page.keyboard.press("ArrowRight");
 	await page.keyboard.press("ArrowRight");
-	await expect(panel).toContainText("nossoff raises to 1,200");
-	await expect(table(page)).toHaveAccessibleName(/nossoff raises to 1,200\./);
+	await expect(panel).toContainText("HRdoc_Fen raises to 1,100");
+	await expect(table(page)).toHaveAccessibleName(/HRdoc_Fen raises to 1,100\./);
 
 	await page.getByRole("switch", { name: "Hide names" }).click();
-	await expect(panel).toContainText("Villain UTG raises to 1,200");
+	await expect(panel).toContainText("Villain UTG raises to 1,100");
 	await expect(table(page)).toHaveAccessibleName(
-		/Villain UTG raises to 1,200\./,
+		/Villain UTG raises to 1,100\./,
 	);
-	await expect(page.locator('tr[data-seat="6"] [data-col="name"]')).toHaveText(
+	await expect(page.locator('tr[data-seat="8"] [data-col="name"]')).toHaveText(
 		"Hero",
 	);
 	await expect(page.locator('tr[data-seat="1"] [data-col="name"]')).toHaveText(
