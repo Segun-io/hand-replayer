@@ -7,9 +7,9 @@ import {
 	advance,
 	boardAt,
 	buildTimeline,
-	equityDecimals,
 	loadTableFonts,
 	type Overlay,
+	plateForm,
 	render,
 	type Scene,
 	sceneAt,
@@ -151,8 +151,6 @@ function overlayFor(
 			},
 		],
 		equity,
-		// One form for the whole hand, as the page and a video pass it.
-		equityDecimals: equityDecimals(timeline, units),
 	};
 }
 
@@ -193,6 +191,10 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 		const data = overlay ? overlayFor(timeline, step, scene, units) : undefined;
 		return initial.note === undefined ? data : { ...data, note: initial.note };
 	}, [overlay, timeline, step, scene, units, initial.note]);
+
+	// One way to write the plates for the whole hand, as the page and a
+	// video pass it.
+	const plates = useMemo(() => plateForm(timeline, units), [timeline, units]);
 
 	// The font has to be there before the first draw.
 	useEffect(() => {
@@ -247,6 +249,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 			theme,
 			units,
 			anonymize,
+			plates,
 			overlay: overlayData,
 		});
 		canvas.dataset.ready = "true";
@@ -258,6 +261,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 		theme,
 		units,
 		anonymize,
+		plates,
 		overlayData,
 		fontsReady,
 	]);
