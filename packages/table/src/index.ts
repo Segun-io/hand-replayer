@@ -38,6 +38,7 @@ export {
 	type Frame,
 	type HandAmounts,
 	holdLength,
+	INSTANT,
 	type Outcome,
 	playLength,
 	READING,
@@ -55,7 +56,9 @@ export {
 	type Tag,
 	type Timeline,
 	type TimelineOptions,
+	type Timing,
 	type Tween,
 	timelineTimeAt,
+	timingAt,
 	withoutNotes,
 } from "./timeline";

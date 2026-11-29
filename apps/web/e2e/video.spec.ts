@@ -40,17 +40,20 @@ const runTwice: HandRecord = parseGGPoker(runTwiceText).hands[0];
 const NOTE = "Shove or fold at ten big blinds.";
 /**
  * The note's step stands still for its reading time, 1 s and 50 ms for each
- * of its 32 characters, 2.6 s at any speed, where an action holds 0.75 s at
- * normal speed.
+ * of its 32 characters, 2.6 s at any speed, in place of the step's own hold
+ * (well under a second at normal speed), which the tests read off the
+ * timeline.
  */
 const NOTE_READ = 1000 + 50 * NOTE.length;
-const ACTION_HOLD = 750;
 
 const table = (page: Page) => page.locator('canvas[data-ready="true"]');
 
 /** The timeline's length at a speed, in seconds, for a hand with no notes. */
 const lengthAt = (record: HandRecord, speed: number) =>
 	buildTimeline(record, { showCards: "known" }).duration / speed / 1000;
+/** A length under a minute as the dialog writes it, to the nearest second. */
+const clock = (seconds: number) =>
+	`0:${String(Math.round(seconds)).padStart(2, "0")}`;
 
 async function pasteHand(page: Page, text: string) {
 	const box = await openPaste(page);
@@ -174,26 +177,31 @@ test("a saved hand with a note exports as a 9:16 H.264 MP4 of the replay's lengt
 	await expect(
 		dialog.getByRole("switch", { name: "Stats and equity" }),
 	).toBeChecked();
-	// The length the dialog gives follows the Notes switch: 24.85 s with the
-	// note held, 23.0 s without it.
+	// The replay's length at normal speed, with the note's step held for its
+	// reading time instead of the step's own hold. Both come from the
+	// timeline, whatever the table's motion makes them.
+	const timeline = buildTimeline(mtt, { showCards: "known" });
+	const noted = timeline.frames.find((f) => f.actions.includes(bet));
+	if (!noted) throw new Error("No step for the noted action");
+	const ownHold = noted.end - noted.settled;
+	expect(ownHold).toBeGreaterThan(0);
+	expect(ownHold).toBeLessThan(1000);
+	const expected = (timeline.duration + NOTE_READ - ownHold) / 1000;
+	// The length the dialog gives follows the Notes switch: with the note
+	// held, and without it, which is more than a second less.
+	const [held, bare] = [clock(expected), clock(lengthAt(mtt, 1))];
+	expect(held).not.toBe(bare);
 	const plan = dialog.locator("[data-video-plan]");
-	await expect(plan).toContainText("1080 × 1920 · 30 fps · 0:25");
+	await expect(plan).toContainText(`1080 × 1920 · 30 fps · ${held}`);
 	await dialog.getByRole("switch", { name: "Notes" }).click();
-	await expect(plan).toContainText("1080 × 1920 · 30 fps · 0:23");
+	await expect(plan).toContainText(`1080 × 1920 · 30 fps · ${bare}`);
 	await dialog.getByRole("switch", { name: "Notes" }).click();
-	await expect(plan).toContainText("1080 × 1920 · 30 fps · 0:25");
+	await expect(plan).toContainText(`1080 × 1920 · 30 fps · ${held}`);
 	// Which cards are face up changes no step, so the length stays.
 	await dialog.getByRole("switch", { name: "Show all cards" }).click();
-	await expect(plan).toContainText("1080 × 1920 · 30 fps · 0:25");
+	await expect(plan).toContainText(`1080 × 1920 · 30 fps · ${held}`);
 	await dialog.getByRole("switch", { name: "Show all cards" }).click();
 	const video = await exportVideo(page);
-	// The replay's length at normal speed, with the note's step held for its
-	// reading time instead of an action's hold.
-	const expected =
-		(buildTimeline(mtt, { showCards: "known" }).duration +
-			NOTE_READ -
-			ACTION_HOLD) /
-		1000;
 	console.log(
 		`Exported ${expected.toFixed(1)} s of 9:16 video (${video.frames} frames, ${(video.size / 1e6).toFixed(1)} MB) in ${video.seconds.toFixed(1)} s`,
 	);
@@ -213,11 +221,12 @@ test("a saved hand with a note exports as a 9:16 H.264 MP4 of the replay's lengt
 	expect(Math.abs(video.frames - video.duration * 30)).toBeLessThanOrEqual(1);
 	expect(video.frames).toBe(Math.ceil(expected * 30));
 	// 2.6 s is between the rule's floor of 2 s and its cap of 15 s, and a
-	// whole tenth of a second, so the rule keeps it as it is. 23.0 s of hand
-	// and 2.6 − 0.75 = 1.85 s more for the note: 24.85 s, 745.5 frames.
+	// whole tenth of a second, so the rule keeps it as it is: the video is
+	// the hand's length and 2.6 s less the step's own hold more for the note.
 	expect(NOTE_READ).toBe(2600);
-	expect(expected).toBeCloseTo(24.85, 6);
-	expect(video.frames).toBe(746);
+	expect(
+		buildTimeline(record, { showCards: "known" }).frames[noted.step].read,
+	).toBe(NOTE_READ);
 
 	// The same hand with Notes off: no bubble, so no step waits for the
 	// note, and the video is the hand without its note, here at 4×.
@@ -232,13 +241,13 @@ test("a saved hand with a note exports as a 9:16 H.264 MP4 of the replay's lengt
 	await expect(again.getByRole("switch", { name: "Notes" })).not.toBeChecked();
 	await again.getByLabel("Speed").selectOption("4");
 	await expect(again.locator("[data-video-plan]")).toContainText(
-		"1080 × 1920 · 30 fps · 0:06",
+		`1080 × 1920 · 30 fps · ${clock(lengthAt(mtt, 4))}`,
 	);
 	const off = await exportVideo(page);
-	// 23.0 s over 4 is 5.75 s, 172.5 frames.
-	expect(lengthAt(mtt, 4)).toBeCloseTo(5.75, 6);
+	// The hand's length over 4, with nothing added for the note.
+	expect(lengthAt(mtt, 4)).toBe(timeline.duration / 4000);
 	expect(off.frames).toBe(Math.ceil(lengthAt(mtt, 4) * 30));
-	expect(off.frames).toBe(173);
+	expect(off.frames).toBeLessThan(video.frames / 4);
 });
 
 // The square is exported in the test after this one, which reads its frames.
@@ -270,13 +279,18 @@ test("a hand run twice exports both runs: the video is as long as the timeline w
 	await expect(dialog).toContainText("Run twice. The video shows both boards.");
 	await expect(dialog).not.toContainText("first board only");
 	// The length is the timeline's, and the timeline has the second run's
-	// steps: three more than the same hand with one board, 6.1 s at 1×.
+	// steps: three more than the same hand with one board, longer by the
+	// time those three take.
 	const timeline = buildTimeline(runTwice, { showCards: "known" });
 	const { secondBoard: _, ...oneBoard } = runTwice;
 	const once = buildTimeline(oneBoard, { showCards: "known" });
-	expect(timeline.frames.filter((f) => f.run === 2)).toHaveLength(3);
+	const second = timeline.frames.filter((f) => f.run === 2);
+	expect(second.map((f) => f.kind)).toEqual(["street", "street", "award"]);
 	expect(timeline.frames.length - once.frames.length).toBe(3);
-	expect(timeline.duration - once.duration).toBe(6100);
+	expect(timeline.duration - once.duration).toBe(
+		second.reduce((ms, f) => ms + f.end - f.start, 0),
+	);
+	expect(timeline.duration - once.duration).toBeGreaterThan(3000);
 	const seconds = lengthAt(runTwice, 4);
 	await expect(dialog.locator("[data-video-plan]")).toContainText(
 		`1920 × 1080 · 30 fps · 0:${String(Math.round(seconds)).padStart(2, "0")}`,

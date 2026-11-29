@@ -1,8 +1,9 @@
 import {
 	advance,
-	type Frame,
+	realTimeAt,
 	stepAt,
 	type Timeline,
+	timelineTimeAt,
 } from "@hand-replayer/table";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -21,12 +22,18 @@ const reducedMotion = () =>
 
 /**
  * Where Play puts the clock under reduced motion, `elapsed` ms of real time
- * after it started at `from`. It stands only on settled steps, each for
- * 1000 ms divided by the speed, or for its note's reading time when that is
- * longer, and then goes straight to the next. While a step waits for its note
- * the clock runs through the step's hold, where nothing moves, so the note's
- * pages turn each in its share of the reading time. Play ends on the last
- * step: settled, or once its note has been read.
+ * after it started at `from`. It stands only on settled steps: each is on
+ * screen from the moment its move would have begun, for as long as the step
+ * takes with motion (its move and its hold over the speed, or its move and
+ * its note's reading time when that is longer), and then the next is. So a
+ * hand plays as stills at the pace it has with motion. While a step waits
+ * for its note the clock runs through the step's hold, where nothing moves,
+ * so the note's pages turn each in its share of the reading time. Play ends
+ * on the last step: as it appears, or once its note has been read.
+ *
+ * A step Play starts on stands for its whole length from then; started part
+ * of the way through a note's hold, as after a pause, it carries on from
+ * there.
  */
 export function stillPlay(
 	timeline: Timeline,
@@ -34,37 +41,30 @@ export function stillPlay(
 	elapsed: number,
 	speed: number,
 ): { t: number; done: boolean } {
-	const { frames } = timeline;
-	const last = frames.length - 1;
-	const wait = (f: Frame) => Math.max(1000 / speed, f.read);
-	const through = (f: Frame, t: number) =>
-		Math.min(1, Math.max(0, (t - f.settled) / (f.end - f.settled)));
-	let step = stepAt(timeline, from);
-	// Started part of the way through a note's hold, as after a pause.
-	let left =
-		elapsed +
-		(frames[step].read ? through(frames[step], from) * wait(frames[step]) : 0);
-	for (;;) {
-		const f = frames[step];
-		if (step === last && !f.read) return { t: f.settled, done: true };
-		const w = wait(f);
-		if (left < w)
-			return {
-				t: f.read ? f.settled + (left / w) * (f.end - f.settled) : f.settled,
-				done: false,
-			};
-		if (step === last) return { t: f.end, done: true };
-		left -= w;
-		step++;
-	}
+	const { frames, duration } = timeline;
+	const first = frames[stepAt(timeline, from)];
+	const began = realTimeAt(
+		timeline,
+		from > first.settled ? from : first.start,
+		speed,
+	);
+	// The moment the hand has reached with motion, and its step, standing still.
+	const t = timelineTimeAt(timeline, began + elapsed, speed);
+	const f = frames[stepAt(timeline, t)];
+	if (f.step === frames.length - 1 && !f.read)
+		return { t: f.settled, done: true };
+	if (t >= duration) return { t: f.end, done: true };
+	return { t: f.read ? Math.max(t, f.settled) : f.settled, done: false };
 }
 
 /**
  * The replay's clock. Play runs it to the end of the hand; a step forward
- * runs it through the move into the next step and stops there; everything
- * else puts it straight on a settled step. Under reduced motion it only
- * ever stands on settled steps (`stillPlay`). A step with a note is held until the note
- * can be read (`holdLength` in `@hand-replayer/table`), at every speed.
+ * runs it through the move into the next step and stops there, and a second
+ * one doesn't wait for the first: it goes on to the next step's move;
+ * everything else puts it straight on a settled step. Under reduced motion
+ * it only ever stands on settled steps (`stillPlay`). A step with a note is
+ * held until the note can be read (`holdLength` in `@hand-replayer/table`),
+ * at every speed.
  */
 export function usePlayback(timeline: Timeline, speed: Speed) {
 	const { frames, duration } = timeline;
