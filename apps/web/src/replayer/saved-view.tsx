@@ -7,7 +7,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { asStored, sameAsStored, sentKey } from "@/editor/own-save";
 import { ReplayView } from "./replay-view";
-import { useEditToken } from "./saved-hands";
+import { forgetHand, newer, useEditToken } from "./saved-hands";
 import { DeleteButton, ShareDialog } from "./share";
 import { TopBar } from "./ui";
 
@@ -47,6 +47,15 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 	// hand does, so the replay keeps its place and its switches until then.
 	const record = hand.data?.record as HandRecord | undefined;
 	const updatedAt = hand.data?.updatedAt;
+	// The server says there is no such hand (its own answer, `null`; while
+	// nothing has come, nothing is known), and this browser holds its edit
+	// token: the token unlocks nothing now, so it goes, and the hand leaves
+	// the start screen's list (issue #102). Not in an embed, which sits in
+	// another site's page.
+	const gone = hand.data === null && editToken !== undefined && !embed;
+	useEffect(() => {
+		if (gone) forgetHand(publicId);
+	}, [gone, publicId]);
 	// After "Save changes" the page shows the record that save sent, at once:
 	// the live query may still have the version before it, and showing that
 	// would show the old hand and then start the replay again (issue #65).
@@ -155,14 +164,7 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 	);
 }
 
-/**
- * The record version this build of the page reads. The engine exports no
- * constant for it; typing it as the record's version makes the type check
- * fail here when the engine moves on.
- */
-const RECORD_VERSION: HandRecord["version"] = 2;
-export const newer = (record: HandRecord) =>
-	typeof record.version === "number" && record.version > RECORD_VERSION;
+export { newer };
 
 export function Message(props: {
 	embed?: boolean;

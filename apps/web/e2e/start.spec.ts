@@ -122,8 +122,9 @@ test("/ shows the two ways with the same weight; replay opens the paste view and
 	await expect(startScreen(page)).toBeVisible();
 	// The paste box is not on the first screen any more.
 	await expect(box(page)).toHaveCount(0);
-	// The heading, one sentence and the two choices, and nothing else: no
-	// place is shown for the saved hands yet (issue #102).
+	// The heading, one sentence and the two choices; under them, in a browser
+	// that has saved no hand, the list's heading and one sentence, and nothing
+	// else (issue #102; saved-list.spec.ts has the list's own tests).
 	const words = [
 		"Two ways to start",
 		"Either way the hand opens on the table, to step through one action at a time with its pot odds, SPR and equity. Nothing is saved unless you save a hand.",
@@ -131,9 +132,15 @@ test("/ shows the two ways with the same weight; replay opens the paste view and
 		"Paste a PokerStars or GGPoker hand history and watch it back.",
 		BUILD,
 		"Enter the players, the cards and each action yourself, with no hand history.",
+		"Saved hands",
+		"A hand you save is listed here, to open, edit or delete later. The list is kept in this browser only: clearing its site data, or using another browser or device, loses the list, not the hands.",
 	];
 	const main = page.getByRole("main");
-	expect(await main.locator("h1, h2, p").allTextContents()).toEqual(words);
+	// The last paragraph is the list's status line, which says nothing yet.
+	expect(await main.locator("h1, h2, p").allTextContents()).toEqual([
+		...words,
+		"",
+	]);
 	expect(await main.textContent()).toBe(words.join(""));
 	const links = page.getByRole("main").getByRole("link");
 	await expect(links).toHaveCount(2);
@@ -147,7 +154,7 @@ test("/ shows the two ways with the same weight; replay opens the paste view and
 	);
 	await expect(
 		page.getByRole("heading", { level: 2 }).filter({ visible: true }),
-	).toHaveText([REPLAY, BUILD]);
+	).toHaveText([REPLAY, BUILD, "Saved hands"]);
 
 	// The same weight: the same box, side by side, drawn the same way.
 	const drawn = (name: string) =>
