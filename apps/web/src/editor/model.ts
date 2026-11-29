@@ -408,11 +408,25 @@ export function standardPosts(r: PostFields): PostAction[] {
 	return posts;
 }
 
-const sameAction = (a: Action, b: Action) =>
-	JSON.stringify(a) === JSON.stringify(b);
+/**
+ * Two posts are the same post when their fields are: compared field by
+ * field, never as text, because a record from the backend has its keys in
+ * another order than the importer writes them (issue #95).
+ */
+const samePost = (a: PostAction, b: PostAction) =>
+	a.seat === b.seat &&
+	a.street === b.street &&
+	a.kind === b.kind &&
+	a.amount === b.amount;
+
+/** Whether two lists of cards hold the same cards, in any order. */
+const sameCards = (a: readonly Card[] | undefined, b: readonly Card[]) =>
+	a !== undefined &&
+	a.length === b.length &&
+	b.every((card) => a.includes(card));
 
 const samePosts = (a: readonly PostAction[], b: readonly PostAction[]) =>
-	a.length === b.length && b.every((s) => a.some((p) => sameAction(p, s)));
+	a.length === b.length && b.every((s) => a.some((p) => samePost(p, s)));
 
 /** Whether the posts a record has are the standard ones, in any order. */
 const postsAreStandard = (
@@ -1000,11 +1014,17 @@ export function compile(draft: Draft): Compiled {
 	const notes = Object.entries(draft.notes).filter(
 		([k, v]) => v && Number(k) >= firstNote && Number(k) < draft.actions.length,
 	);
+	// A shown hand shows the seat's cards. An entry that already lists them,
+	// in whatever order (a GGPoker showdown can list them in another order
+	// than the deal), keeps its own order, so a loaded hand compiles to the
+	// identical record (issue #95).
 	const showdown = draft.showdown
 		.filter((e) => seatNumbers.includes(e.seat))
 		.map((e) => {
 			const cards = draft.seats.find((s) => s.seat === e.seat)?.cards;
-			return e.type === "show" && cards ? { ...e, cards } : e;
+			return e.type === "show" && cards && !sameCards(e.cards, cards)
+				? { ...e, cards }
+				: e;
 		});
 	let candidate: HandRecord = {
 		...base,
