@@ -136,11 +136,9 @@ test("/ shows the two ways with the same weight; replay opens the paste view and
 		"A hand you save is listed here, to open, edit or delete later. The list is kept in this browser only: clearing its site data, or using another browser or device, loses the list, not the hands.",
 	];
 	const main = page.getByRole("main");
-	// The last paragraph is the list's status line, which says nothing yet.
-	expect(await main.locator("h1, h2, p").allTextContents()).toEqual([
-		...words,
-		"",
-	]);
+	// The empty state is the heading and its sentence alone: the list, with
+	// its status line, isn't loaded for a browser that holds no hand.
+	expect(await main.locator("h1, h2, p").allTextContents()).toEqual(words);
 	expect(await main.textContent()).toBe(words.join(""));
 	const links = page.getByRole("main").getByRole("link");
 	await expect(links).toHaveCount(2);
