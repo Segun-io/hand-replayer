@@ -430,6 +430,7 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 	// Equity is written to one decimal, as the page's table of players has
 	// it, where every plate of the step has room for it beside its stack;
 	// otherwise every plate writes a whole percent.
+	const barOf = (seat: SceneSeat) => (seat.toAct ? SIZE.bar * u : 0);
 	const stackLine = (SIZE.plateW - 2 * SIZE.platePad) * u;
 	const oneDecimal = (equity: number) => formatRatio(equity * 100, "percent");
 	const decimals = scene.seats.every((seat) => {
@@ -439,7 +440,7 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 			textWidth(ctx, amount(seat.stack), stackStyle(theme.text)) +
 				EQUITY_GAP * u +
 				textWidth(ctx, oneDecimal(equity), equityStyle) <=
-				stackLine
+				stackLine - barOf(seat)
 		);
 	});
 
@@ -456,10 +457,10 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 			lit ? theme.accent : theme.plateBorder,
 			lit ? 0.4 * u : hairline,
 		);
-		// The player to act also gets a bar, so the cue is not colour alone. It
-		// lies inside the plate's padding, so the text stays where it is.
-		if (seat.toAct) fillLeftBar(ctx, plate, radius, SIZE.bar * u, theme.accent);
-		const left = plate.x + SIZE.platePad * u;
+		// The player to act also gets a bar, so the cue is not colour alone.
+		const bar = barOf(seat);
+		if (bar) fillLeftBar(ctx, plate, radius, bar, theme.accent);
+		const left = plate.x + bar + SIZE.platePad * u;
 		const right = plate.x + plate.w - SIZE.platePad * u;
 		const ink = seat.folded ? theme.muted : theme.text;
 		const position = label(theme.muted);
@@ -482,7 +483,12 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 		});
 		drawText(
 			ctx,
-			fitText(ctx, name, nameStyle, right - left - positionW - 0.8 * u),
+			fitText(
+				ctx,
+				name,
+				nameStyle,
+				right - left - positionW - SIZE.nameGap * u,
+			),
 			left,
 			nameY,
 			nameStyle,

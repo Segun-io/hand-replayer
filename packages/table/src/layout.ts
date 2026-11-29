@@ -17,9 +17,14 @@ export const SIZE = {
 	plateW: 18.5,
 	plateH: 6.8,
 	/** Padding left and right of a plate's text. */
-	platePad: 1.2,
-	/** The bar down the left edge of the plate of the player to act. */
-	bar: 0.7,
+	platePad: 1.1,
+	/**
+	 * The bar down the left edge of the plate of the player to act. The
+	 * plate's text starts after it.
+	 */
+	bar: 0.8,
+	/** The least room between a name and the position beside it. */
+	nameGap: 0.7,
 	holeW: 5.4,
 	holeH: 7.6,
 	/** How much of a hole card stands above the plate. */

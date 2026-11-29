@@ -105,8 +105,9 @@ The parts were made a step smaller against the felt in issue #107 (the owner: "r
 | Part | Before | Now | Change |
 | --- | --- | --- | --- |
 | Seat plate | 20 × 7.5u | 18.5 × 6.8u | −7.5%, −9% |
-| Plate padding, left and right | 1.5u, and 0.9u more beside the to-act bar | 1.2u, with the bar (0.7u) inside it | the text no longer moves when a seat is to act |
-| Between a name and the position beside it | at least 1u | at least 0.8u | a name is cut at 4.3em beside `UTG+1`, where it was at 4.4em |
+| Plate padding, left and right | 1.5u | 1.1u | −27% |
+| To-act bar, which the plate's text starts after | 0.9u | 0.8u | −11% |
+| Between a name and the position beside it | at least 1u | at least 0.7u | a name has the room it had, in its own size (4.4em beside `UTG+1`, 4em on the plate of the player to act), so no name is cut sooner |
 | Hole card | 6 × 8.4u, 5.4u showing | 5.4 × 7.6u, 4.9u showing | −10% |
 | Board card | 7.2 × 10u | 6.4 × 9u | −11%, −10% |
 | Rows of a hand run twice | 5.4u above and below the one row | 4.9u | −9% |
@@ -137,7 +138,7 @@ Type, with the size in CSS pixels on the smallest ordinary table (below):
 
 So the figures took the full step, and names, tags and labels the little the floor leaves. A table that is drawn smaller than the ordinary one keeps the same sizes in units, as before, and its text is smaller with it: with a note band, eight seats at 360px have a unit of 4.15px (labels 7.9px, names 10px); a whole board run twice has 3.9px with five or nine seats (labels 7.4px, names 9.4px); and the smallest table the page can draw at 360px, eight seats with a note band and a whole board run twice, has 3.56px (labels 6.8px, as they were, and names 8.5px where they were 8.9px). `layout.test.ts` holds the two floors on the ordinary table.
 
-**The stack line.** The plate's second line has the stack on the left and the equity on the right. It is 16.1u wide on every plate (18.5u less the padding). `100.4 BB` is 8.9u at the Amount level and `79.1%` 5.3u at the Bet level, which leaves 1.9u between them; the widest percentage, `99.9%`, leaves 1.5u. So a plate writes equity to one decimal, as the page's table of players does. A longer stack leaves less: `121.25 BB` (9.5u) beside `99.9%` leaves 0.9u, and `$1,234.56` (9.9u) leaves 0.45u. The rule is that an equity keeps 0.8u clear of its stack: when the plates of a step can't all do that with one decimal, every plate of that step writes a whole percent, as all plates did before (`100%` beside `$1,234.56` keeps 1.3u). The widths are the font's own (`drawn.test.ts` measures them from the font file).
+**The stack line.** The plate's second line has the stack on the left and the equity on the right. It is 16.3u wide (18.5u less the padding), and 15.5u on the plate of the player to act, beside its bar. `100.4 BB` is 8.9u at the Amount level and `79.1%` 5.3u at the Bet level, which leaves 2.1u between them; the widest percentage, `99.9%`, leaves 1.7u. On the plate of the player to act they leave 1.3u and 0.9u. So a plate writes equity to one decimal, as the page's table of players does. A longer stack leaves less: `121.25 BB` (9.5u) beside `99.9%` leaves 1.1u, and `$1,234.56` (9.9u) leaves 0.65u. The rule is that an equity keeps 0.8u clear of its stack: when the plates of a step can't all do that with one decimal, every plate of that step writes a whole percent, as all plates did before (`100%` beside `$1,234.56` keeps 1.5u). The widths are the font's own (`drawn.test.ts` measures them from the font file).
 
 ## Type
 
@@ -156,7 +157,7 @@ The sizes are `TYPE` in `layout.ts`. "Sizes" above says what each was and why no
 
 ## Spacing
 
-One scale, in `u`: **0.5** (gap between hole cards, drop of the tag below the plate), **1** (inside padding of tags, gap between the rooms of a seat and of its bet marker), **1.2** (plate padding left and right), **1.5** (note padding top and bottom, margin from a seat's room to the canvas edge), **2.5** (note padding left and right).
+One scale, in `u`: **0.5** (gap between hole cards, drop of the tag below the plate), **1** (inside padding of tags, gap between the rooms of a seat and of its bet marker), **0.7** (between a name and its position), **1.1** (plate padding left and right), **1.5** (note padding top and bottom, margin from a seat's room to the canvas edge), **2.5** (note padding left and right).
 
 Between parts there is more than the scale's steps, because each is drawn in the middle of a larger room: a plate is 0.75u inside its seat's room on each side, and a seat's footprint 0.65u inside it above and below, so two neighbouring plates are at least 1.9u apart where they were 0.4u, and a plate is 2.25u from the canvas edge.
 

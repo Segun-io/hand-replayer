@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { drawn, type Mark, within } from "../test/drawn";
+import { textWidthEm } from "../test/font";
 import { crowdedHand } from "../test/hands";
 import { headsUpCash } from "./fixtures";
-import { overlaps, type Rect, SIZE, type TableLayout } from "./layout";
+import { overlaps, type Rect, SIZE, type TableLayout, TYPE } from "./layout";
+import { positionNames } from "./positions";
 import { layoutFor, type RenderOptions, statsPerRow } from "./render";
 import { buildTimeline, type Scene, sceneAt } from "./timeline";
 
@@ -341,47 +343,71 @@ describe("the plate's stack line", () => {
 	};
 
 	it("writes equity to one decimal beside a stack of 100.4 big blinds, at 360px", () => {
-		// $1/$2: 100.4 BB is $200.80. The widest percentage is 99.9%.
+		// $1/$2: 100.4 BB is $200.80. The widest percentage is 99.9%, here on
+		// the plate of the player to act, whose line is the bar's width shorter.
 		const line = lineOf([20080, 20080], [0.9994, 0.7912], "bb");
 		expect(line.texts).toEqual([
 			["100.4 BB", "99.9%"],
 			["100.4 BB", "79.1%"],
 		]);
-		// On each plate the two keep more than a unit apart: 1.5u and 1.9u.
-		expect(line.gaps[0]).toBeCloseTo(1.5, 1);
-		expect(line.gaps[1]).toBeCloseTo(1.9, 1);
+		// The tightest plate there is keeps 0.9u between them; the other 2.1u.
+		expect(line.gaps[0]).toBeCloseTo(0.9, 1);
+		expect(line.gaps[1]).toBeCloseTo(2.1, 1);
 	});
 
 	it("writes whole percents on every plate when one stack leaves no room for the decimal", () => {
-		// "$1,234.56" beside "99.9%" would leave under half a unit.
-		const line = lineOf([123456, 20080], [0.9994, 0.0006]);
+		// "$1,234.56" beside "99.9%" would leave 0.65u, under the 0.8u an
+		// equity keeps from its stack.
+		const line = lineOf([20080, 123456], [0.0006, 0.9994]);
 		expect(line.texts).toEqual([
-			["$1,234.56", "100%"],
 			["$200.80", "0%"],
+			["$1,234.56", "100%"],
 		]);
-		expect(line.gaps[0]).toBeGreaterThan(0.8);
+		expect(line.gaps[1]).toBeCloseTo(1.5, 1);
 		// The same stack has room beside a narrower percentage.
-		expect(lineOf([123456, 20080], [0.7912, 0.2088]).texts).toEqual([
-			["$1,234.56", "79.1%"],
+		expect(lineOf([20080, 123456], [0.2088, 0.7912]).texts).toEqual([
 			["$200.80", "20.9%"],
+			["$1,234.56", "79.1%"],
 		]);
 	});
 
-	it("keeps a plate's text where it is when its seat is to act", () => {
+	it("cuts no name sooner than the larger plate did", () => {
+		// Before the parts were made smaller a plate was 20u wide with 1.5u of
+		// padding, a name was set at 2.5u and kept 1u from its position. The
+		// room a name has, in its own size, is no less now beside any position.
+		const labels = new Set(
+			seatCounts.flatMap((seats) =>
+				Object.values(positionNames(crowdedHand(seats, "turn", false))),
+			),
+		);
+		// Every position a table of 2 to 9 has, `UTG+2` the widest.
+		expect(labels.size).toBeGreaterThanOrEqual(9);
+		expect(labels).toContain("UTG+2");
+		for (const label of labels) {
+			const position = TYPE.label * textWidthEm(label, 600, 0.06);
+			const before = (20 - 2 * 1.5 - 1 - position) / 2.5;
+			const now =
+				(SIZE.plateW - 2 * SIZE.platePad - SIZE.nameGap - position) / TYPE.name;
+			expect(now, label).toBeGreaterThanOrEqual(before);
+		}
+	});
+
+	it("starts a plate's text after the bar when its seat is to act", () => {
 		const scene = sceneAt(hand, hand.frames[1].settled);
-		expect(scene.seats.map((s) => s.toAct)).toContain(true);
+		// The hero, on the first plate, is to act on this step.
+		expect(scene.seats.map((s) => s.toAct)).toEqual([true, false]);
 		const waiting = {
 			...scene,
 			seats: scene.seats.map((s) => ({ ...s, toAct: false })),
 		};
-		const texts = (s: Scene) =>
-			drawn(s, options)
-				.filter((m) => m.text !== undefined)
-				.map((m) => [m.text, m.x, m.y, m.w]);
-		expect(texts(scene)).toEqual(texts(waiting));
-		// What differs is the bar and the border, so there is more drawn.
-		expect(drawn(scene, options).length).toBeGreaterThan(
-			drawn(waiting, options).length,
-		);
+		const layout = layoutFor(scene, options);
+		const lefts = (s: Scene) =>
+			plateTexts(drawn(s, options), layout.seats[0].plate)
+				.filter((m) => m.text !== scene.seats[0].position)
+				.map((m) => m.x);
+		// The name and the stack, each moved by the bar's width.
+		expect(lefts(scene)).toHaveLength(2);
+		for (const [n, x] of lefts(scene).entries())
+			expect(x - lefts(waiting)[n]).toBeCloseTo(SIZE.bar * layout.u);
 	});
 });
