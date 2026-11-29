@@ -17,7 +17,8 @@
 		"test": "turbo test",
 		"test:alert": "bash scripts/test-storage-alert-workflow.sh",
 		"test:cloudflare-build": "bash scripts/test-cloudflare-build-guard.sh",
-		"verify": "biome check . && pnpm check-types && pnpm test && pnpm test:alert && pnpm test:cloudflare-build && pnpm build && pnpm --filter web test:e2e && pnpm --filter web test:e2e:no-backend"
+		"test:scripts": "node --test scripts/local-turnstile-secret.test.mjs",
+		"verify": "biome check . && pnpm check-types && pnpm test && pnpm test:alert && pnpm test:scripts && pnpm test:cloudflare-build && pnpm build && pnpm --filter web test:e2e && pnpm --filter web test:e2e:no-backend"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.4.16",

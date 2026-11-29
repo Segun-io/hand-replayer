@@ -16,7 +16,7 @@ export const TEST_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
  */
 export async function saveInDialog(dialog: Locator) {
 	await expect(dialog).toHaveAccessibleName(
-		/^(Save this hand|The hand wasn't saved)$/,
+		/^(Save this hand|The hand wasn't saved|The hand may have been saved)$/,
 	);
 	const save = dialog.getByRole("button", { name: "Save", exact: true });
 	await expect(save).toBeEnabled({ timeout: CLOUDFLARE_WAIT });

@@ -11,7 +11,12 @@ import {
 	DialogTitle,
 } from "@hand-replayer/ui/components/dialog";
 import { Switch } from "@hand-replayer/ui/components/switch";
-import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
+import {
+	type HistoryState,
+	Link,
+	useBlocker,
+	useNavigate,
+} from "@tanstack/react-router";
 import { ConvexHttpClient } from "convex/browser";
 import { useConvex } from "convex/react";
 import {
@@ -32,6 +37,7 @@ import {
 	STREET_NAMES,
 } from "@/replayer/hand-text";
 import { Stage, useSystemTheme } from "@/replayer/replay-view";
+import { SaveNotSent, sendSave } from "@/replayer/send-save";
 import {
 	absolute,
 	copy,
@@ -73,6 +79,12 @@ declare module "@tanstack/react-router" {
 		 * opens its share dialog, saying whether the link was copied.
 		 */
 		shared?: "copied" | "saved";
+		/**
+		 * The page was opened by "Save changes": the record that save sent and
+		 * the version it went over. The page shows that record at once, and
+		 * keeps its place when the server's copy of it arrives (issue #65).
+		 */
+		ownSave?: { record: HandRecord; after: number };
 	}
 }
 
@@ -284,13 +296,9 @@ export function EditorPage(props: {
 	};
 
 	/** Goes to the saved hand, on purpose: nothing asks to stay. */
-	const leave = (publicId: string, shared?: "copied" | "saved") => {
+	const leave = (publicId: string, state?: HistoryState) => {
 		leaving.current = true;
-		return navigate({
-			to: "/h/$publicId",
-			params: { publicId },
-			state: shared ? { shared } : undefined,
-		});
+		return navigate({ to: "/h/$publicId", params: { publicId }, state });
 	};
 
 	const notice = useRef<HTMLDivElement>(null);
@@ -398,13 +406,19 @@ export function EditorPage(props: {
 		let over = anyway ? stored : from;
 		for (let retried = false; ; retried = true) {
 			try {
-				await convex.action(api.hands.update, {
-					publicId: target.publicId,
-					editToken: target.editToken,
-					record,
-					updatedAt: over,
-				});
-				await leave(target.publicId);
+				// Over the live connection, which `isOwn` and the live query rely
+				// on. One that couldn't be sent there in time is sent when the
+				// connection comes back; if it is saved then, the page knows it
+				// for its own when it sees it stored, as for a lost answer.
+				await sendSave(() =>
+					convex.action(api.hands.update, {
+						publicId: target.publicId,
+						editToken: target.editToken,
+						record,
+						updatedAt: over,
+					}),
+				);
+				await leave(target.publicId, { ownSave: { record, after: over } });
 				// The page is leaving: it stays "Saving…" until it has.
 				return;
 			} catch (error) {
@@ -419,10 +433,15 @@ export function EditorPage(props: {
 				}
 				setSaving(false);
 				if (at === null) {
-					// No answer at all: it may have been saved, which the page
-					// learns when it sees the hand stored with this record.
-					if (failureCode(error) === null)
+					// Not sent, because the browser is offline: nothing was saved.
+					if (error instanceof SaveNotSent) return setFailure(OFFLINE_EDIT);
+					// No answer at all (none in time, or the connection dropped):
+					// it may have been saved, which the page learns when it sees
+					// the hand stored with this record.
+					if (failureCode(error) === null) {
 						setUnanswered((was) => [...was, sent]);
+						return setFailure(NO_ANSWER_EDIT);
+					}
 					return setFailure(
 						failureMessage(error, "Couldn't save the hand. Try again."),
 					);
@@ -446,7 +465,7 @@ export function EditorPage(props: {
 			if (!createHand) throw new Error(NO_BACKEND);
 			const publicId = await createHand(record, turnstileToken);
 			const copied = await copy(absolute(handPath(publicId)));
-			await leave(publicId, copied ? "copied" : "saved");
+			await leave(publicId, { shared: copied ? "copied" : "saved" });
 			// The page is leaving: it stays "Saving…" until it has.
 		} catch (error) {
 			setSaving(false);
@@ -630,6 +649,11 @@ export function EditorPage(props: {
 				}}
 				publicId={null}
 				error={failure}
+				errorTitle={
+					failure === NO_ANSWER_EDIT
+						? "Your changes may not have been saved"
+						: undefined
+				}
 				onSave={
 					creating
 						? (turnstileToken) => saveNew(creating, turnstileToken)
@@ -812,6 +836,17 @@ function SavedEarlierNotice(props: { shown: boolean; changed: boolean }) {
 
 /** How long a read of the stored hand, after a refusal, may take (ms). */
 const READ_TIME_LIMIT = 5000;
+
+/** "Save changes" wasn't sent, because the browser is offline. */
+const OFFLINE_EDIT =
+	"You're offline, so your changes weren't saved. Your work is still here. Save again once you're connected.";
+/**
+ * "Save changes" got no answer: none came in time, or the connection dropped
+ * on the way. It may have been saved; the page knows once it sees the hand
+ * stored with what it sent (`docs/design/editor.md`).
+ */
+export const NO_ANSWER_EDIT =
+	"No answer came from the server, so this page can't tell whether your changes were saved. Your work is still here. Save again to be sure.";
 
 /** The `updatedAt` a refusal says is stored, when the hand was saved again. */
 function staleAt(error: unknown): number | null {
