@@ -53,12 +53,26 @@ async function open(page: Page, shot: Shot) {
 		]),
 	);
 	await page.goto(`/dev/table?${query}`);
-	// A cold dev server, as `pnpm screenshots` starts, takes more than the
-	// default 5 s to build the route on its first visits.
-	await expect(page.locator('canvas[data-ready="true"]')).toBeVisible({
-		timeout: 30_000,
-	});
+	await expect(page.locator('canvas[data-ready="true"]')).toBeVisible();
 }
+
+/**
+ * A cold dev server, as `pnpm screenshots` starts, builds the route on its
+ * first visits, which every worker makes at once: about 4 s in Docker on a
+ * developer's Mac, close to the 5 s a test waits for the canvas, and more on
+ * a slower machine. Each worker pays for it once, here, with a wait of its
+ * own, so that a test's own 5 s still catches a canvas that has become slow.
+ */
+const WARM_UP = 60_000;
+test.beforeAll(async ({ browser }) => {
+	test.setTimeout(WARM_UP + 15_000);
+	const page = await browser.newPage();
+	await page.goto("/dev/table?fixture=side-pot&shape=tall&theme=light&w=540");
+	await expect(page.locator('canvas[data-ready="true"]')).toBeVisible({
+		timeout: WARM_UP,
+	});
+	await page.close();
+});
 
 async function canvasPng(page: Page): Promise<Buffer> {
 	const url = await page

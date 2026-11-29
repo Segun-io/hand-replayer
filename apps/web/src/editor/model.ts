@@ -625,13 +625,16 @@ function stackIn(draft: Draft, held: HeldStack, unit: StackUnit) {
 
 /**
  * Whether a seat's stack can't be shown in the unit the form shows stacks
- * in: it is held in the other unit, and the big blind isn't a number to work
- * it out with. Its field is then empty and says it needs the big blind, so it
- * never shows a number in the wrong unit; the stack is still held as typed.
+ * in: one is held in the other unit, and the big blind isn't a number to
+ * work it out with. Its field is then empty, says it needs the big blind,
+ * and can't be typed into (`setSeat` takes no stack for it), so it never
+ * shows a number in the wrong unit and the stack stays held as typed.
  */
 export function stackWaits(draft: Draft, seat: SeatDraft): boolean {
 	return (
-		seat.stackIn !== draft.stackUnit && !parseAmount(draft.bb, moneyOf(draft))
+		seat.stack.trim() !== "" &&
+		seat.stackIn !== draft.stackUnit &&
+		!parseAmount(draft.bb, moneyOf(draft))
 	);
 }
 
@@ -1218,7 +1221,8 @@ export function removeSeat(draft: Draft, seat: number): Draft {
 /**
  * A seat's name, or its stack as typed into the field, which is in the unit
  * the form shows stacks in. Typing back what the field showed for a stack
- * held in the other unit gives that stack back as it was.
+ * held in the other unit gives that stack back as it was. A stack that waits
+ * for the big blind (`stackWaits`) takes nothing typed.
  */
 export function setSeat(
 	draft: Draft,
@@ -1231,7 +1235,8 @@ export function setSeat(
 		...draft,
 		seats: draft.seats.map((s) => {
 			if (s.seat !== seat) return s;
-			if (typed === undefined) return { ...s, ...rest };
+			// A stack that waits for the big blind is held, not typed over.
+			if (typed === undefined || stackWaits(draft, s)) return { ...s, ...rest };
 			const { stackWas, ...held } = s;
 			const was: HeldStack | undefined =
 				s.stackIn === unit ? stackWas : { stack: s.stack, stackIn: s.stackIn };
@@ -1441,30 +1446,102 @@ export function setShowdown(
 	};
 }
 
+/** Which of the note's limits stopped a change: characters, or code units. */
+export type NoteLimit = "length" | "units";
+
 /**
- * An action's note. The editor's own notes are within `NOTE_LENGTH` and
- * `NOTE_UNITS` (`noteFits`). A longer one, which only another program can
- * have written, is never cut: it
- * stays as it is, and a change to it is taken only when it makes the note
- * shorter.
+ * What a change to a note keeps. The editor's own notes are within
+ * `NOTE_LENGTH` and `NOTE_UNITS` (`noteFits`), and a change that would take
+ * one past them keeps all the text it had: only what was typed or pasted is
+ * cut, by whole characters as a reader sees them, so a key at the limit is
+ * refused and a paste keeps what fits of its start, wherever the caret is.
+ * A note past the limits, which only another program can have written, is
+ * never cut: a change to it is taken only when it makes the note shorter.
+ *
+ * `end` is where what was put in ends in `text`, in code units (the caret
+ * after the input, `selectionEnd`); without it the change is taken to be
+ * where the two texts first differ, which can't tell where a paste of text
+ * the note already repeats went. In what is returned, `caret` is where the
+ * caret goes, in code units, and `cut` the limit that cut what was put in,
+ * for a note that was within both.
  */
-export function setNote(draft: Draft, index: number, text: string): Draft {
-	const { [index]: old = "", ...rest } = draft.notes;
-	if (!noteFits(text) && text.length >= old.length) {
-		if (!noteFits(old)) return draft;
-		// By whole characters as a reader sees them, so that an emoji, a flag
-		// or a Thai letter with its marks is never cut.
-		let note = "";
-		let count = 0;
-		for (const char of graphemes(text)) {
-			if (count === NOTE_LENGTH || note.length + char.length > NOTE_UNITS)
-				break;
-			note += char;
-			count++;
-		}
-		return { ...draft, notes: { ...rest, [index]: note } };
+export function fitNote(
+	old: string,
+	text: string,
+	end?: number,
+): { note: string; caret: number; cut: NoteLimit | null } {
+	if (noteFits(text))
+		return { note: text, caret: end ?? text.length, cut: null };
+	// The characters the old and the new text share at the start and the end:
+	// what is between them in the new text is what was put in.
+	const a = graphemes(old);
+	const b = graphemes(text);
+	let start = 0;
+	while (start < a.length && start < b.length && a[start] === b[start]) start++;
+	// What follows the caret wasn't put in, so it is shared when it can be.
+	const after =
+		end === undefined
+			? null
+			: text.length - Math.min(Math.max(end, 0), text.length);
+	let shared = 0;
+	let units = 0;
+	while (
+		shared < a.length &&
+		shared < b.length &&
+		a[a.length - 1 - shared] === b[b.length - 1 - shared] &&
+		(after === null
+			? a.length - shared > start && b.length - shared > start
+			: units < after)
+	) {
+		units += b[b.length - 1 - shared].length;
+		shared++;
 	}
-	return { ...draft, notes: text ? { ...rest, [index]: text } : rest };
+	// The start is then only as long as leaves the shared end its own.
+	start = Math.min(start, a.length - shared, b.length - shared);
+	const head = b.slice(0, start).join("");
+	const tail = b.slice(b.length - shared).join("");
+	if (!noteFits(old)) {
+		return text.length < old.length
+			? { note: text, caret: text.length, cut: null }
+			: { note: old, caret: head.length, cut: null };
+	}
+	const put = b.slice(start, b.length - shared);
+	let count = start + shared;
+	units = head.length + tail.length;
+	let kept = 0;
+	let cut: NoteLimit = "length";
+	for (const char of put) {
+		if (count + 1 > NOTE_LENGTH) break;
+		if (units + char.length > NOTE_UNITS) {
+			cut = "units";
+			break;
+		}
+		count++;
+		units += char.length;
+		kept++;
+	}
+	// Characters can join where the kept text meets the rest (a lone regional
+	// indicator before another): the note is checked as it will be.
+	let note = head + put.slice(0, kept).join("") + tail;
+	while (kept > 0 && !noteFits(note)) {
+		kept--;
+		note = head + put.slice(0, kept).join("") + tail;
+	}
+	if (!noteFits(note)) return { note: old, caret: head.length, cut };
+	return { note, caret: note.length - tail.length, cut };
+}
+
+/** An action's note, as `fitNote` keeps it. */
+export function setNote(
+	draft: Draft,
+	index: number,
+	text: string,
+	end?: number,
+): Draft {
+	const { [index]: old = "", ...rest } = draft.notes;
+	const { note } = fitNote(old, text, end);
+	if (note === old) return draft;
+	return { ...draft, notes: note ? { ...rest, [index]: note } : rest };
 }
 
 /** Every card the draft has somewhere: hole cards and the board. */

@@ -34,11 +34,13 @@ import {
 	commaProblem,
 	type DealtStreet,
 	type Draft,
+	fitNote,
 	isMoney,
 	legalAt,
 	type Next,
 	NOTE_LENGTH,
 	NOTE_UNITS,
+	type NoteLimit,
 	noteFits,
 	noteLength,
 	type PlayAction,
@@ -335,6 +337,9 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 	const note = draft.notes[index] ?? "";
 	// Only another program writes a note longer than the editor's own.
 	const tooLong = !noteFits(note);
+	// The limit that stopped the last key or paste, said until the next one
+	// goes in whole.
+	const [full, setFull] = useState<NoteLimit | null>(null);
 	// What the engine allows where this action is made.
 	const legal = useMemo(() => {
 		if (!sized || !compiled.shown) return undefined;
@@ -371,14 +376,27 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 				<textarea
 					id={noteId}
 					rows={3}
-					maxLength={NOTE_UNITS}
-					aria-describedby={tooLong ? `${noteId}-long` : undefined}
+					aria-describedby={
+						tooLong ? `${noteId}-long` : full ? `${noteId}-full` : undefined
+					}
 					placeholder="What to notice about this action"
 					className={`${field} w-full resize-y px-3 py-2 text-[15px] leading-[1.4] placeholder:text-muted-foreground`}
 					value={note}
-					onChange={(event) =>
-						change((d) => setNote(d, index, event.target.value))
-					}
+					onChange={(event) => {
+						// Both limits are kept here, not by `maxLength`, which counts
+						// code units and would cut inside a character: what doesn't fit
+						// of a key or a paste is left out, and the note's own text stays.
+						const area = event.target;
+						const text = area.value;
+						const end = area.selectionEnd;
+						const kept = fitNote(note, text, end);
+						if (kept.note !== text) {
+							area.value = kept.note;
+							area.setSelectionRange(kept.caret, kept.caret);
+						}
+						setFull(kept.note === text ? null : kept.cut);
+						change((d) => setNote(d, index, text, end));
+					}}
 				/>
 				{tooLong && (
 					<p
@@ -386,11 +404,30 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 						className="text-[15px] leading-[1.4] text-muted-foreground"
 					>
 						<span className="font-bold text-foreground">
-							This note is longer than the editor's {NOTE_LENGTH} characters.
+							{noteLength(note) > NOTE_LENGTH
+								? `This note is longer than the editor's ${NOTE_LENGTH} characters.`
+								: "This note takes more room than the editor gives a note."}
 						</span>{" "}
 						It is kept whole as it is. A change here can only make it shorter.
 					</p>
 				)}
+				<p
+					id={`${noteId}-full`}
+					role="status"
+					data-note-full={full ?? undefined}
+					className="text-[15px] leading-[1.4] text-muted-foreground empty:hidden"
+				>
+					{full && (
+						<>
+							<span className="font-bold text-foreground">
+								The note is full.
+							</span>{" "}
+							{full === "length"
+								? `A note has at most ${NOTE_LENGTH} characters, so what didn't fit wasn't added.`
+								: `Its characters are joined from many parts, such as an emoji family or a letter with stacked marks, and a note holds ${NOTE_UNITS.toLocaleString("en-US")} parts, so what didn't fit wasn't added.`}
+						</>
+					)}
+				</p>
 			</div>
 
 			{sized && (

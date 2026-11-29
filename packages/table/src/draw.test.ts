@@ -256,6 +256,72 @@ describe("a page's last line", () => {
 		]);
 	});
 
+	it("doesn't cut a run of such words either (review N2)", () => {
+		// Three 30-character words in a row: none can end a line beside the
+		// ellipsis, so the page that holds them ends without one.
+		const [x, y, z] = ["x", "y", "z"].map((c) => c.repeat(30));
+		const pages = pageText(ctx, `aaaa bbbb ${x} ${y} ${z} end`, style, 300, 3);
+		expect(pages.map((p) => p.lines)).toEqual([
+			["aaaa bbbb…"],
+			[x, y],
+			[z, "end"],
+		]);
+		expect(pages.reduce((n, p) => n + p.ink, 0)).toBe(8 + 90 + 3);
+		// With one line a page, such a word stands alone on its page.
+		expect(
+			pageText(ctx, `${x} ${y} end`, style, 300, 1).map((p) => p.lines),
+		).toEqual([[x], [y], ["end"]]);
+	});
+
+	it("never cuts a word that fits a line, loses or repeats no character, and ends (review N2)", () => {
+		// A small seeded random source, so a failure is the same every run.
+		let seed = 63;
+		const random = () => {
+			seed = (seed * 1103515245 + 12345) % 2 ** 31;
+			return seed / 2 ** 31;
+		};
+		const letters = "abcdefghij";
+		for (let n = 0; n < 3000; n++) {
+			const words = Array.from(
+				{ length: 1 + Math.floor(random() * 14) },
+				(_, i) => {
+					const r = random();
+					// A quarter within a character or two of a line, some much wider.
+					const length =
+						r < 0.25
+							? 29 + Math.floor(random() * 3)
+							: r < 0.3
+								? 31 + Math.floor(random() * 80)
+								: 1 + Math.floor(random() * 8);
+					return letters[i % letters.length].repeat(length);
+				},
+			);
+			const text = words.join(" ");
+			for (const lines of [1, 2, 3]) {
+				const pages = pageText(ctx, text, style, 300, lines);
+				const shown = pages.map((p) => p.lines.join(" ").replace(/…/g, ""));
+				// Every character once, in order.
+				expect(shown.join(" ").replace(/\s+/g, "")).toBe(
+					text.replace(/\s+/g, ""),
+				);
+				expect(pages.reduce((m, p) => m + p.ink, 0)).toBe(
+					text.replace(/\s+/g, "").length,
+				);
+				for (const page of pages) {
+					expect(page.lines.length).toBeGreaterThan(0);
+					expect(page.lines.length).toBeLessThanOrEqual(lines);
+					expect(widest(page.lines)).toBeLessThanOrEqual(300);
+				}
+				// A word that fits a line is on one line, whole.
+				const onLines = pages.flatMap((p) =>
+					p.lines.flatMap((l) => l.replace(/…/g, "").split(" ")),
+				);
+				for (const word of words)
+					if (word.length <= 30) expect(onLines, text).toContain(word);
+			}
+		}
+	});
+
 	it("still cuts a word wider than a line where the line ends", () => {
 		const text = `aaaa bbbb ${"x".repeat(70)} done`;
 		const pages = pageText(ctx, text, style, 300, 3);

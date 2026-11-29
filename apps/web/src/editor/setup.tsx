@@ -424,6 +424,9 @@ export function Setup(props: {
 								// The stack itself, when the field's big blinds are rounded.
 								const exact = stackRounded(draft, seat);
 								const exactId = `${placeId(`seat-${number}-stack`)}-exact`;
+								// A stack held in the other unit, while the big blind isn't one.
+								const waits = stackWaits(draft, seat);
+								const waitsId = `${placeId(`seat-${number}-stack`)}-waits`;
 								return (
 									<li
 										key={number}
@@ -475,10 +478,11 @@ export function Setup(props: {
 											aria-invalid={
 												problem(`seat-${number}-stack`) ? true : undefined
 											}
-											aria-describedby={exact === null ? undefined : exactId}
-											placeholder={
-												stackWaits(draft, seat) ? "Needs BB" : "Stack"
+											aria-describedby={
+												waits ? waitsId : exact === null ? undefined : exactId
 											}
+											readOnly={waits}
+											placeholder={waits ? "Needs BB" : "Stack"}
 											className={`${field} col-start-2 row-start-2 h-11 min-w-0 px-3 text-sm font-semibold tabular-nums aria-invalid:border-2 aria-invalid:border-destructive sm:col-start-auto sm:row-start-auto`}
 											value={stackText(draft, seat)}
 											onChange={(event) =>
@@ -537,6 +541,22 @@ export function Setup(props: {
 												<path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
 											</svg>
 										</Button>
+										{waits && (
+											<p
+												id={waitsId}
+												data-waits
+												className="col-span-full text-[15px] leading-[1.4] text-muted-foreground tabular-nums"
+											>
+												Held as {seat.stack.trim()}{" "}
+												{seat.stackIn === "bb"
+													? "big blinds"
+													: money
+														? draft.currency
+														: "chips"}
+												. It shows here, and can be changed, once the big blind
+												is set.
+											</p>
+										)}
 										{exact !== null && (
 											<p
 												id={exactId}

@@ -339,20 +339,29 @@ export function pageText(
 	const words = text.split(/\s+/).filter(Boolean);
 	// The words as the note has them, to tell a whole word from the rest of one.
 	const whole = [...words];
+	// The rest of the last word cut, by characters.
+	let cutRest: { rest: string; chars: string[] } | null = null;
+	// Whether the page before ended in an ellipsis, for the next to start with.
+	let carried = false;
 	let i = 0;
 	while (i < words.length && pages.length < maxPages) {
 		// A later page starts with an ellipsis, unless the word it starts with
 		// would then have to be cut although it fits a line by itself.
 		const lead =
-			pages.length > 0 && (fits(`…${words[i]}`) || !fits(words[i])) ? "…" : "";
+			carried && (fits(`…${words[i]}`) || !fits(words[i])) ? "…" : "";
 		const lines: string[] = [];
 		let body = "";
 		let ink = 0;
+		// Whether this page ends in an ellipsis.
+		let ends = false;
 		// Where each line of the page started, to end the page a line earlier.
 		const starts = [{ i, word: words[i], ink }];
 		// The line that ends the page, unless the page is ended earlier.
 		let last = maxLines - 1;
 		const startLine = () => starts.push({ i, word: words[i], ink });
+		// The page as it was before it was first ended a line earlier.
+		let full: { lines: string[]; i: number; word: string; ink: number } | null =
+			null;
 		const lineOf = (b: string) => (lines.length ? "" : lead) + b;
 		const withWord = (word: string) => lineOf(body ? `${body} ${word}` : word);
 		const place = (word: string) => {
@@ -365,16 +374,21 @@ export function pageText(
 		 * the word to come next.
 		 */
 		const cutWord = (end: string) => {
-			const chars = graphemes(words[i]);
-			let cut = 1;
+			// A word cut on many lines, such as a long link, is segmented once.
+			const chars =
+				cutRest?.rest === words[i] ? cutRest.chars : graphemes(words[i]);
+			let at = 1;
 			while (
-				cut < chars.length &&
-				fits(lineOf(chars.slice(0, cut + 1).join("")) + end)
+				at < chars.length &&
+				fits(lineOf(chars.slice(0, at + 1).join("")) + end)
 			)
-				cut++;
-			place(chars.slice(0, cut).join(""));
-			if (cut < chars.length) words[i] = chars.slice(cut).join("");
-			else i++;
+				at++;
+			place(chars.slice(0, at).join(""));
+			if (at < chars.length) {
+				const rest = chars.slice(at);
+				words[i] = rest.join("");
+				cutRest = { rest: words[i], chars: rest };
+			} else i++;
 		};
 		while (i < words.length) {
 			if (lines.length === last) {
@@ -395,21 +409,35 @@ export function pageText(
 				}
 				while (i < words.length && fits(`${withWord(words[i])}…`))
 					place(words[i++]);
-				if (
-					!body &&
-					lines.length > 0 &&
-					words[i] === whole[i] &&
-					fits(lineOf(words[i]))
-				) {
+				if (!body && words[i] === whole[i] && fits(lineOf(words[i]))) {
 					// A whole word that fits a line, but not beside the ellipsis,
 					// isn't cut: the page ends a line earlier, and the word starts
 					// the next one.
-					lines.pop();
-					last = lines.length;
-					({ i, ink } = starts[last]);
-					words[i] = starts[last].word;
-					starts.length = last + 1;
-					continue;
+					if (lines.length > 0) {
+						full ??= { lines: [...lines], i, word: words[i], ink };
+						lines.pop();
+						last = lines.length;
+						({ i, ink } = starts[last]);
+						words[i] = starts[last].word;
+						starts.length = last + 1;
+						continue;
+					}
+					// No line of the page can end beside the ellipsis without
+					// cutting such a word (several in a row): the page keeps every
+					// line it had and ends without one, and the next page starts
+					// with the word, as a page after one that ends in an ellipsis
+					// starts with a word that can't follow it.
+					if (full) {
+						lines.push(...full.lines);
+						({ i, ink } = full);
+						words[i] = full.word;
+					} else {
+						// The page has only this line: the word stands alone on it.
+						place(words[i++]);
+						lines.push(lineOf(body));
+						body = "";
+					}
+					break;
 				}
 				if (!body) {
 					// A word too wide to end the line beside the ellipsis.
@@ -417,6 +445,7 @@ export function pageText(
 				}
 				lines.push(`${lineOf(body)}…`);
 				body = "";
+				ends = true;
 				break;
 			}
 			if (fits(withWord(words[i]))) {
@@ -438,6 +467,7 @@ export function pageText(
 		}
 		if (body) lines.push(lineOf(body));
 		pages.push({ lines, ink });
+		carried = ends;
 	}
 	return pages;
 }
