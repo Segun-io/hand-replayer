@@ -57,9 +57,10 @@ export async function sendSave<T>(
 			? new SaveUnanswered()
 			: error;
 	});
-	// After the limit the answer is no longer waited for, and its failure, if
-	// it comes, is no one's to report.
-	answer.catch(() => {});
+	// After the limit the answer is no longer waited for. Its failure, if it
+	// comes then, is no one's to report, and is handled: the race below holds
+	// `answer`, and a promise a race holds is never an unhandled rejection
+	// (#98's review, N7).
 	try {
 		return await Promise.race([
 			answer,

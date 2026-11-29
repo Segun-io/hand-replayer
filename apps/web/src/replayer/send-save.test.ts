@@ -75,7 +75,8 @@ describe("sendSave", () => {
 		const caught = result.catch((error) => error);
 		await vi.advanceTimersByTimeAsync(100);
 		expect(await caught).toBeInstanceOf(SaveUnanswered);
-		// Would be an unhandled rejection, which fails the run, if nothing held it.
+		// Would be an unhandled rejection, which fails the run, if nothing held
+		// it: the race in `sendSave` does.
 		fail(new Error("Connection lost while action was in flight"));
 		await vi.advanceTimersByTimeAsync(0);
 	});
