@@ -5,8 +5,10 @@ import type { Pot } from "./rules";
 // Which hands are ranked at the end of a hand, and how. The table's award
 // step (`packages/table`'s timeline) and the importers' winner check
 // (`awardsByCards` in parse-shared.ts) both read the record through this, so
-// the replay never pays a pot differently from the check that let the history
-// in (#72, from the review of #76, N5).
+// the replay never ranks other hands than the check that let the history in
+// (#72, from the review of #76, N5). The amounts are not shared: the check
+// lets a shared pot's odd chips go to any sharer and compares no amounts in a
+// raked hand, and the replay pays by the engine's rule.
 
 /** A seat's hole cards as the record knows them: dealt, or else shown. */
 export function holeCards(
