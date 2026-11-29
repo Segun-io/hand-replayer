@@ -3,8 +3,8 @@
 // Turnstile test secrets
 // (https://developers.cloudflare.com/turnstile/troubleshooting/testing/).
 // It talks only to a backend on this machine, with the admin key that the
-// local backend keeps in this checkout, so it can never reach a Convex cloud
-// deployment or hold a real secret.
+// local backend keeps in this checkout (or in a test run's copy of it), so
+// it can never reach a Convex cloud deployment or hold a real secret.
 //
 //   node scripts/local-turnstile-secret.mjs [pass|fail] [--wait]
 //   node scripts/local-turnstile-secret.mjs pass --after-pid <pid>
@@ -16,7 +16,8 @@
 // always-fail test starts it, so a killed run doesn't leave saving refused.
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const TEST_SECRETS = {
 	pass: "1x0000000000000000000000000000000AA",
@@ -25,10 +26,17 @@ export const TEST_SECRETS = {
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const NOT_OURS =
 	"If another checkout started the backend on this port, stop that backend and run again.";
-const STATE = new URL(
-	"../packages/backend/.convex/local/default/config.json",
-	import.meta.url,
-);
+// A test run's backend keeps its state in the copy of packages/backend that
+// scripts/e2e.mjs made for the run (E2E_BACKEND_DIR); the backend you develop
+// against keeps it in this checkout.
+const STATE = process.env.E2E_BACKEND_DIR
+	? pathToFileURL(
+			join(process.env.E2E_BACKEND_DIR, ".convex/local/default/config.json"),
+		)
+	: new URL(
+			"../packages/backend/.convex/local/default/config.json",
+			import.meta.url,
+		);
 
 export async function setLocalTurnstileSecret(
 	which = "pass",
