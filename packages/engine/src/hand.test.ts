@@ -429,7 +429,9 @@ describe("fingerprint", () => {
 
 	// fingerprint.pins.json holds records as they would be stored, with the
 	// fingerprint each had when fingerprints were frozen (#54): every fixture
-	// and sample hand as imported, and records in the forms each rule on
+	// and sample hand there was then, as imported (seven of those fixtures
+	// were replaced under #70; their records stay here), and records in the
+	// forms each rule on
 	// `contentKey` writes one way. Never update a value here without the
 	// migration `contentKey` describes.
 	it.each(
