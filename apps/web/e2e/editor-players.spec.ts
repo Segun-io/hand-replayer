@@ -370,4 +370,15 @@ test("a saved hand with gaps between its seats is shown by position from the her
 	// Removing them leaves the others where they are.
 	await setup(page).getByRole("button", { name: "Remove Player 8" }).click();
 	expect((await shown(page)).map((row) => row.seat)).toEqual(order);
+
+	// A player who acted leaves: their first action stays listed, by name,
+	// with the reason, and nothing is deleted.
+	await setup(page).getByRole("button", { name: "Remove Somebody" }).click();
+	expect((await shown(page)).map((row) => row.seat)).toEqual([
+		7, 9, 1, 3, 4, 6,
+	]);
+	await tab(page, "Actions").click();
+	await expect(page.getByRole("region", { name: "Hand so far" })).toContainText(
+		/Somebody calls\. This player is no longer at the table\. The \d+ actions after it wait on it\./,
+	);
 });
