@@ -1,21 +1,16 @@
-import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import type { HandRecord } from "./hand";
 import { known } from "./known";
 import { parsePokerStars } from "./pokerstars";
-
-const fixture = new URL(
-	"./pokerstars/fixtures/cash_2008_no_currency_code.txt",
-	import.meta.url,
-);
+import fixture from "./pokerstars/fixtures/cash_2008_no_currency_code.txt?raw";
 
 test("known keeps a record of the engine's own as it is", () => {
-	const [record] = parsePokerStars(readFileSync(fixture, "utf8")).hands;
+	const [record] = parsePokerStars(fixture).hands;
 	expect(JSON.stringify(known(record))).toBe(JSON.stringify(record));
 });
 
 test("known drops every field the engine's types don't have, at every level", () => {
-	const [record] = parsePokerStars(readFileSync(fixture, "utf8")).hands;
+	const [record] = parsePokerStars(fixture).hands;
 	const extra = {
 		...record,
 		stray: 1,
