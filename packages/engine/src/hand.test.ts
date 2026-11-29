@@ -429,11 +429,14 @@ describe("fingerprint", () => {
 
 	// fingerprint.pins.json holds records as they would be stored, with the
 	// fingerprint each had when fingerprints were frozen (#54): every fixture
-	// and sample hand there was then, as imported (seven of those fixtures
-	// were replaced under #70, and three samples and one more fixture under
-	// #84; their records stay here), and records in the
+	// and sample hand there was then, as imported, and records in the
 	// forms each rule on
-	// `contentKey` writes one way. Never update a value here without the
+	// `contentKey` writes one way. Seven of those fixtures were replaced
+	// under #70, and three samples and one more fixture under #84, because
+	// they were copied hands with real players' names; under #85 their
+	// records, and the records built from them, were replaced by the records
+	// of the hands written in their place, each with the fingerprint
+	// today's unchanged code gives it. Never update a value here without the
 	// migration `contentKey` describes.
 	it.each(
 		(pins as { label: string; fingerprint: string; record: unknown }[]).map(
