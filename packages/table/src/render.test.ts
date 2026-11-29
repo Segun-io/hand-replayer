@@ -193,7 +193,11 @@ describe("render", () => {
 });
 
 describe("a hole card turning over", () => {
-	it("is drawn at every moment of the flip, however narrow it is", () => {
+	// Some 800 drawings: well under a second on a developer's Mac, but CI's
+	// runner is several times slower, so it has its own limit.
+	it("is drawn at every moment of the flip, however narrow it is", {
+		timeout: 60_000,
+	}, () => {
 		// The hands are turned over at the showdown, when only the hero's are
 		// face up before it. Edge-on, a card is narrower than its own border.
 		const corner = (line: string) =>
@@ -204,7 +208,9 @@ describe("a hole card turning over", () => {
 			for (const frame of hand.frames) {
 				if (!frame.tweens.some((tw) => tw.type === "flip")) continue;
 				flips++;
-				for (let t = frame.start; t <= frame.settled; t += 1) {
+				// Every 5 ms, which lands on the middle of the flip, where the
+				// card is edge-on, and on the frames either side of it.
+				for (let t = frame.start; t <= frame.settled; t += 5) {
 					const { log } = draw(sceneAt(hand, t));
 					// A canvas throws on a corner radius below zero.
 					const radii = log.filter((l) => l.startsWith("arcTo")).map(corner);

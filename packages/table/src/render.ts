@@ -275,8 +275,9 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 			for (const [i, slot] of layout.runs.board.entries())
 				if (i >= shared) boardSlot(parted(slot), scene.runs.board[i - shared]);
 			ctx.globalAlpha = fork;
-			for (const [k, mark] of marks.entries()) {
-				const box = parted(mark);
+			// The marks fade in where they stand, clear of the shared cards
+			// and of the slots while those part.
+			for (const [k, box] of marks.entries()) {
 				fillRect(ctx, box, radius, theme.tag);
 				drawText(
 					ctx,
