@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import { type HandRecord, parsePokerStars } from "@hand-replayer/engine";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import {
+	type Browser,
+	expect,
+	type Locator,
+	type Page,
+	test,
+} from "@playwright/test";
 import { CLOUDFLARE_WAIT, saveInDialog, TEST_TOKEN } from "./person-check";
 
 const read = (path: string) =>
@@ -815,14 +821,18 @@ test("a save over a version saved somewhere else since is refused, and the work 
 		const notice = second.getByRole("alert");
 		const refused =
 			"Your changes weren't saved: this hand was saved again somewhere else while you were editing it. Your work is still here.";
-		/** Both open the hand, the first saves, and the second's save is refused. */
+		/**
+		 * Both open the hand and change it, the first saves, and the second's
+		 * save is refused. (An editor with no changes would open the newer
+		 * version instead.)
+		 */
 		const race = async (first: string, mine: string) => {
 			await openSaved(page, path);
 			await openSaved(second, path);
+			await field(second, "Name of seat 3").fill(mine);
 			await field(page, "Name of seat 2").fill(first);
 			await page.getByRole("button", { name: "Save changes" }).click();
 			await page.waitForURL(new RegExp(`${path}$`));
-			await field(second, "Name of seat 3").fill(mine);
 			await second.getByRole("button", { name: "Save changes" }).click();
 			await expect(notice).toContainText(refused);
 			// Nothing left the page, and the work is as it was.
@@ -831,22 +841,7 @@ test("a save over a version saved somewhere else since is refused, and the work 
 			await expect(field(second, "Name of seat 3")).toHaveValue(mine);
 			await expect(field(second, "Name of seat 2")).not.toHaveValue(first);
 		};
-		const names = async (at: string) => {
-			const response = await page.request.post(
-				"http://127.0.0.1:3210/api/query",
-				{
-					data: {
-						path: "hands:get",
-						args: { publicId: at },
-						format: "json",
-					},
-				},
-			);
-			const { value } = (await response.json()) as {
-				value: { record: HandRecord };
-			};
-			return value.record.seats.map((s) => s.name);
-		};
+		const names = (at: string) => storedNames(page, at);
 
 		// Saved as a new hand: the other version stays where it was.
 		await race("First", "Second");
@@ -869,6 +864,251 @@ test("a save over a version saved somewhere else since is refused, and the work 
 		await second.waitForURL(new RegExp(`${path}$`));
 		expect(await names(publicId)).toContain("Fourth");
 		expect(await names(publicId)).not.toContain("Third");
+	} finally {
+		await other.close();
+	}
+});
+
+/** The names of the players in the hand as the backend has it now. */
+async function storedNames(page: Page, publicId: string) {
+	const response = await page.request.post("http://127.0.0.1:3210/api/query", {
+		data: { path: "hands:get", args: { publicId }, format: "json" },
+	});
+	const { value } = (await response.json()) as {
+		value: { record: HandRecord };
+	};
+	return value.record.seats.map((s) => s.name);
+}
+
+/**
+ * Builds and saves a hand, and opens a second browser that holds its edit
+ * token: no storage event between the two, only the server.
+ */
+async function savedInTwoBrowsers(page: Page, browser: Browser) {
+	await openEditor(page);
+	await tab(page, "Actions").click();
+	for (const _ of [4, 5, 6, 1, 2]) await act(page, "Fold");
+	const path = await saveNewHand(page);
+	const tokens = await page.evaluate(() =>
+		localStorage.getItem("hand-replayer.editTokens"),
+	);
+	const other = await browser.newContext();
+	await other.addInitScript((value) => {
+		if (value) localStorage.setItem("hand-replayer.editTokens", value);
+	}, tokens);
+	return { path, publicId: path.slice("/h/".length), other };
+}
+
+/**
+ * Puts a page's connection to the backend through the test. `hold()` keeps
+ * the query updates back from then on, on this connection and the next ones,
+ * until `release()`. `cutAnswer()` lets the next save reach the backend and
+ * closes the connection in place of its answer; `cutSave()` closes it in
+ * place of the save, which never arrives. Either way the page connects again
+ * by itself. Set it up before the page opens.
+ */
+async function throughSocket(page: Page) {
+	let holding = false;
+	let cut: "answer" | "save" | null = null;
+	let flush = () => {};
+	await page.routeWebSocket(/\/sync$/, (ws) => {
+		const server = ws.connectToServer();
+		const held: string[] = [];
+		let open = true;
+		flush = () => {
+			if (open) for (const message of held.splice(0)) ws.send(message);
+		};
+		const close = () => {
+			// What was held belongs to this connection; the next one starts over.
+			open = false;
+			ws.close();
+			server.close();
+		};
+		ws.onMessage((message) => {
+			if (cut === "save" && JSON.parse(String(message)).type === "Action") {
+				cut = null;
+				return close();
+			}
+			server.send(message);
+		});
+		server.onMessage((message) => {
+			const { type } = JSON.parse(String(message)) as { type: string };
+			if (cut === "answer" && type === "ActionResponse") {
+				cut = null;
+				return close();
+			}
+			if (holding && type === "Transition") held.push(String(message));
+			else ws.send(message);
+		});
+	});
+	return {
+		hold: () => {
+			holding = true;
+		},
+		release: () => {
+			holding = false;
+			flush();
+		},
+		cutAnswer: () => {
+			cut = "answer";
+		},
+		cutSave: () => {
+			cut = "save";
+		},
+	};
+}
+
+const SAVED_ELSEWHERE =
+	"This hand was saved again somewhere else while you were editing it. Your work is still here.";
+const REFUSED =
+	"Your changes weren't saved: this hand was saved again somewhere else while you were editing it. Your work is still here.";
+
+test("a refused save that comes before the page has heard of the other save shows the refusal, and saves anyway over the version it names", async ({
+	page,
+	browser,
+}) => {
+	const { path, publicId, other } = await savedInTwoBrowsers(page, browser);
+	try {
+		const second = await other.newPage();
+		const socket = await throughSocket(second);
+		await openSaved(second, path);
+		await field(second, "Name of seat 3").fill("Second");
+		// The second page hears nothing more from the server until released.
+		socket.hold();
+		await openSaved(page, path);
+		await field(page, "Name of seat 2").fill("First");
+		await page.getByRole("button", { name: "Save changes" }).click();
+		await page.waitForURL(new RegExp(`${path}$`));
+
+		await expect(second.getByRole("alert")).toHaveCount(0);
+		await second.getByRole("button", { name: "Save changes" }).click();
+		const notice = second.getByRole("alert");
+		await expect(notice).toContainText(REFUSED);
+		expect(new URL(second.url()).pathname).toBe(`${path}/edit`);
+		await expect(second.getByRole("dialog")).toHaveCount(0);
+		await expect(field(second, "Name of seat 3")).toHaveValue("Second");
+
+		// The refusal named the version stored now: "Save anyway" saves over it.
+		await notice.getByRole("button", { name: "Save anyway" }).click();
+		await second.waitForURL(new RegExp(`${path}$`));
+		socket.release();
+		expect(await storedNames(page, publicId)).toContain("Second");
+		expect(await storedNames(page, publicId)).not.toContain("First");
+	} finally {
+		await other.close();
+	}
+});
+
+test("a save whose answer is lost on the way back counts as saved once the page sees it stored, and no copy is needed", async ({
+	page,
+}) => {
+	await openEditor(page);
+	await tab(page, "Actions").click();
+	for (const _ of [4, 5, 6, 1, 2]) await act(page, "Fold");
+	const path = await saveNewHand(page);
+	const publicId = path.slice("/h/".length);
+	const socket = await throughSocket(page);
+
+	// Saved, but the answer never comes: once the page sees its own record
+	// stored, it goes on as a save does.
+	await openSaved(page, path);
+	await field(page, "Name of seat 2").fill("Mine");
+	socket.cutAnswer();
+	await page.getByRole("button", { name: "Save changes" }).click();
+	await page.waitForURL(new RegExp(`${path}$`));
+	expect(await storedNames(page, publicId)).toContain("Mine");
+
+	// The same, with more work on the page before it sees the save: the work
+	// stays, and the next save goes over the version this page saved.
+	await openSaved(page, path);
+	await field(page, "Name of seat 2").fill("Again");
+	socket.hold();
+	socket.cutAnswer();
+	await page.getByRole("button", { name: "Save changes" }).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("Couldn't save the hand. Try again.");
+	await dialog.getByRole("button", { name: "Close" }).first().click();
+	await expect(dialog).toHaveCount(0);
+	await field(page, "Name of seat 3").fill("More");
+	await expect.poll(() => storedNames(page, publicId)).toContain("Again");
+	socket.release();
+	await page.getByRole("button", { name: "Save changes" }).click();
+	await page.waitForURL(new RegExp(`${path}$`));
+	await expect(page.getByRole("alert")).toHaveCount(0);
+	const names = await storedNames(page, publicId);
+	expect(names).toContain("Again");
+	expect(names).toContain("More");
+});
+
+test("after a save that was lost before it arrived, a save from somewhere else is still someone else's", async ({
+	page,
+	browser,
+}) => {
+	const { path, publicId, other } = await savedInTwoBrowsers(page, browser);
+	try {
+		const socket = await throughSocket(page);
+		await openSaved(page, path);
+		await field(page, "Name of seat 2").fill("Lost");
+		socket.cutSave();
+		await page.getByRole("button", { name: "Save changes" }).click();
+		const dialog = page.getByRole("dialog");
+		await expect(dialog).toContainText("Couldn't save the hand. Try again.");
+		await dialog.getByRole("button", { name: "Close" }).first().click();
+
+		const second = await other.newPage();
+		await openSaved(second, path);
+		await field(second, "Name of seat 3").fill("Theirs");
+		await second.getByRole("button", { name: "Save changes" }).click();
+		await second.waitForURL(new RegExp(`${path}$`));
+
+		await expect(page.getByRole("alert")).toContainText(SAVED_ELSEWHERE);
+		await page.getByRole("button", { name: "Save changes" }).click();
+		await expect(page.getByRole("alert")).toContainText(REFUSED);
+		await expect(field(page, "Name of seat 2")).toHaveValue("Lost");
+		expect(await storedNames(page, publicId)).toContain("Theirs");
+		expect(await storedNames(page, publicId)).not.toContain("Lost");
+	} finally {
+		await other.close();
+	}
+});
+
+test("coming back with the Back button to an editor where nothing was changed opens the version stored now", async ({
+	page,
+	browser,
+}) => {
+	const { path, publicId, other } = await savedInTwoBrowsers(page, browser);
+	try {
+		const socket = await throughSocket(page);
+		await openSaved(page, path);
+		await page.getByRole("link", { name: "Hand Replayer" }).click();
+		await expect(page.getByLabel("Hand history")).toBeVisible();
+		// The page has the hand in its cache, and hears of the next save only
+		// later: a slow connection, or one that is down for a while.
+		socket.hold();
+
+		const second = await other.newPage();
+		await openSaved(second, path);
+		await field(second, "Name of seat 3").fill("Elsewhere");
+		await second.getByRole("button", { name: "Save changes" }).click();
+		await second.waitForURL(new RegExp(`${path}$`));
+
+		await page.goBack();
+		await expect(page).toHaveURL(new RegExp(`${path}/edit$`));
+		await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+		await tab(page, "Setup").click();
+		// It opens on the version in the cache, the one it has heard of.
+		await expect(field(page, "Name of seat 3")).not.toHaveValue("Elsewhere");
+		socket.release();
+		await expect(field(page, "Name of seat 3")).toHaveValue("Elsewhere");
+		await expect(page.getByRole("alert")).toHaveCount(0);
+
+		// It is that version that a save goes over.
+		await field(page, "Name of seat 2").fill("Back");
+		await page.getByRole("button", { name: "Save changes" }).click();
+		await page.waitForURL(new RegExp(`${path}$`));
+		const names = await storedNames(page, publicId);
+		expect(names).toContain("Back");
+		expect(names).toContain("Elsewhere");
 	} finally {
 		await other.close();
 	}

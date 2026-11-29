@@ -3,12 +3,12 @@ import { api } from "@hand-replayer/backend/api";
 import type { HandRecord } from "@hand-replayer/engine";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useEditToken } from "@/replayer/saved-hands";
 import { Message, newer } from "@/replayer/saved-view";
 import { TopBar } from "@/replayer/ui";
 import { draftFromRecord } from "./model";
-import { EditorPage, type Elsewhere } from "./page";
+import { EditorPage, type Stored, type Tab } from "./page";
 
 /** The hand as the editor opened it, with this browser's token for it. */
 interface Opened {
@@ -26,7 +26,10 @@ interface Opened {
  * deleted or saved again somewhere else meanwhile, the editor says so and
  * offers to save the work as a new hand, or, once it was saved again, over
  * that version. A save sends the `updatedAt` the editor opened, so the
- * backend refuses one that would overwrite another save unseen.
+ * backend refuses one that would overwrite another save unseen. While
+ * nothing has been changed on the page, there is no work to keep: a version
+ * saved somewhere else opens in its place (the page may have opened on an
+ * older one from its cache, coming back with the Back button, say).
  */
 export function EditSavedHand({ publicId }: { publicId: string }) {
 	const hand = useQuery(convexQuery(api.hands.get, { publicId }));
@@ -37,32 +40,62 @@ export function EditSavedHand({ publicId }: { publicId: string }) {
 	const record = hand.data?.record as HandRecord | undefined;
 	const updatedAt = hand.data?.updatedAt;
 	const [opened, setOpened] = useState<Opened | null>(null);
+	// Whether anything was changed in the open editor.
+	const dirty = useRef(false);
+	const onDirty = useMemo(
+		() => (is: boolean) => {
+			dirty.current = is;
+		},
+		[],
+	);
+	// The tab that is open, for a newer version opened in its place.
+	const tab = useRef<Tab | undefined>(undefined);
+	const onTab = useMemo(
+		() => (open: Tab) => {
+			tab.current = open;
+		},
+		[],
+	);
 	const openable =
 		alive && record && !newer(record) && editToken && updatedAt !== undefined
 			? { record, editToken, updatedAt }
 			: null;
 	useEffect(() => {
-		if (openable) setOpened((was) => was ?? openable);
+		if (!openable) return;
+		setOpened((was) =>
+			!was || (!dirty.current && openable.updatedAt > was.updatedAt)
+				? openable
+				: was,
+		);
 	});
-
-	if (opened) {
-		// `null` is the server saying there is no such hand; while the answer
-		// is on its way, or the connection is down, nothing is known.
-		const elsewhere: Elsewhere | null =
+	// `null` is the server saying there is no such hand; while the answer is
+	// on its way, or the connection is down, nothing is known.
+	const stored = useMemo<Stored | null | undefined>(
+		() =>
 			hand.data === null
-				? "deleted"
-				: updatedAt !== undefined && updatedAt !== opened.updatedAt
-					? "changed"
-					: null;
+				? null
+				: hand.data
+					? {
+							record: hand.data.record as HandRecord,
+							updatedAt: hand.data.updatedAt,
+						}
+					: undefined,
+		[hand.data],
+	);
+
+	if (opened)
 		return (
 			<Loaded
+				// A newer version opened in place of an untouched one.
+				key={opened.updatedAt}
 				opened={opened}
 				publicId={publicId}
-				elsewhere={elsewhere}
-				storedAt={updatedAt}
+				stored={stored}
+				onDirty={onDirty}
+				tab={tab.current}
+				onTab={onTab}
 			/>
 		);
-	}
 	if (hand.isPending || !alive || openable)
 		return <Message title="Loading the hand…" />;
 	if (hand.isError)
@@ -97,9 +130,10 @@ export function EditSavedHand({ publicId }: { publicId: string }) {
 function Loaded(props: {
 	opened: Opened;
 	publicId: string;
-	elsewhere: Elsewhere | null;
-	/** When the hand was last saved, as the server says now. */
-	storedAt: number | undefined;
+	stored: Stored | null | undefined;
+	onDirty: (dirty: boolean) => void;
+	tab: Tab | undefined;
+	onTab: (tab: Tab) => void;
 }) {
 	const [initial] = useState(() => draftFromRecord(props.opened.record));
 	const [saved] = useState(() => ({
@@ -111,8 +145,10 @@ function Loaded(props: {
 		<EditorPage
 			initial={initial}
 			saved={saved}
-			elsewhere={props.elsewhere}
-			storedAt={props.storedAt}
+			stored={props.stored}
+			onDirty={props.onDirty}
+			tab={props.tab}
+			onTab={props.onTab}
 		/>
 	);
 }
