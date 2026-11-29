@@ -32,25 +32,49 @@ function noTestSiteKey(): Plugin {
 }
 
 /**
- * Cloudflare's build of `main` (Workers Builds, which sets `WORKERS_CI`) is
- * the release: it must inline the production Convex URL, or the live site has
- * no backend. It fails unless `VITE_CONVEX_URL` is exactly that URL. Any other
- * build (local, `pnpm verify`, GitHub Actions) is left as it is.
+ * Cloudflare's build of `main` (Workers Builds) is the release. Cloudflare
+ * sets `WORKERS_CI`, and the branch in `WORKERS_CI_BRANCH`.
+ *
+ * - A build of `main` takes the production Convex URL from production.json by
+ *   itself, so the dashboard needs no variable. A `VITE_CONVEX_URL` set there
+ *   must be exactly that URL, or the build fails: the site would go live on
+ *   another backend.
+ * - A build of any other branch fails. It would be deployed as a preview:
+ *   unreviewed code against production Convex, on a hostname Turnstile
+ *   refuses. (If Cloudflare names no branch, the build is taken for `main`.)
+ *
+ * Any other build (local, `pnpm verify`, GitHub Actions) is left as it is.
  */
+const cloudflareBuild = Boolean(process.env.WORKERS_CI);
+const cloudflareBranch = process.env.WORKERS_CI_BRANCH || "main";
+// Before Vite reads the environment, so the URL is inlined like any other.
+if (
+	cloudflareBuild &&
+	cloudflareBranch === "main" &&
+	!process.env.VITE_CONVEX_URL
+)
+	process.env.VITE_CONVEX_URL = production.convexUrl;
+
 function cloudflareBuildHasProductionBackend(): Plugin {
 	return {
 		name: "cloudflare-build-has-production-backend",
 		apply: "build",
 		configResolved(config) {
-			if (!process.env.WORKERS_CI) return;
+			if (!cloudflareBuild) return;
+			if (cloudflareBranch !== "main")
+				throw new Error(
+					[
+						`This is Cloudflare's build of the branch "${cloudflareBranch}" (WORKERS_CI_BRANCH), and only main is built for deploying: a branch build would be deployed as a preview of unreviewed code against the production backend.`,
+						"Turn builds of other branches off in the Cloudflare dashboard: Worker hand-replayer-web › Settings › Build › Branch control. Until then this check fails on every branch; it is not a required check.",
+					].join("\n"),
+				);
 			// What Vite inlines: the environment's value, or a `.env` file's.
 			const url = config.env.VITE_CONVEX_URL;
 			if (url === production.convexUrl) return;
 			throw new Error(
 				[
-					`This is Cloudflare's build (WORKERS_CI is set), and VITE_CONVEX_URL is ${url ? `"${url}", which is not the production URL, character for character: the site would go live on another backend or none.` : "not set: the site would go live without its backend."}`,
-					`Set VITE_CONVEX_URL=${production.convexUrl} for the build, in the Cloudflare dashboard: Worker hand-replayer-web › Settings › Build, either in the build command (VITE_CONVEX_URL=${production.convexUrl} pnpm build) or under "Build variables and secrets" there.`,
-					"The Worker's own Settings › Variables and Secrets are for the running Worker and don't reach the build.",
+					`This is Cloudflare's build of main (WORKERS_CI is set), and VITE_CONVEX_URL is "${url}", which is not the production URL, character for character: the site would go live on another backend or none.`,
+					`A build of main needs no VITE_CONVEX_URL: it uses ${production.convexUrl} from apps/web/production.json. Remove the variable from the Cloudflare dashboard (Worker hand-replayer-web › Settings › Build: the build command, and "Build variables and secrets"), or set it to exactly that URL.`,
 				].join("\n"),
 			);
 		},
