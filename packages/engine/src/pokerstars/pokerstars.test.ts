@@ -9,6 +9,8 @@ import { type Action, type Card, fingerprint, type HandRecord } from "../hand";
 
 type Tournament = NonNullable<HandRecord["tournament"]>;
 
+import { exportGGPoker, parseGGPoker } from "../ggpoker";
+import { exportCaveats } from "../gtow";
 import { potRakes } from "../rake";
 import { replay, validate } from "../rules";
 import { payout, rankShowdown, tableChip } from "../showdown";
@@ -2056,5 +2058,45 @@ Seat 8: HRfix_Rex (button) showed [Ad Td] and won (${rex}) with a straight, Ten 
 			["won ($0.40)", "won ($0.25)"],
 		);
 		expect(paid(parseOne(three))).toMatchObject({ 2: 30, 5: 30, 8: 25 });
+	});
+
+	it("writes such a pot to the cent as GGPoker text, which GGPoker's importer reads back (review of #127, R1)", () => {
+		for (const [text, oda, rex] of [
+			[unraked, "$0.43", "$0.42"],
+			[raked, "$1.48", "$1.47"],
+		]) {
+			const record = parseOne(text);
+			const gg = exportGGPoker(record);
+			expect(gg).toContain(
+				`HRfix_Oda collected ${oda} from pot\nHRfix_Rex collected ${rex} from pot`,
+			);
+			const back = parseGGPoker(gg);
+			expect(back.errors).toEqual([]);
+			expect(back.hands).toHaveLength(1);
+			// The PokerStars text still pays the 5-cent chips.
+			expect(exportPokerStars(record)).toContain(
+				`HRfix_Oda collected ${text === raked ? "$1.50" : "$0.45"} from pot`,
+			);
+			// The export says so.
+			expect(
+				exportCaveats(record, "ggpoker").find((c) => c.kind === "crossSite")
+					?.detail,
+			).toContain(
+				"the collected lines pay the pots by GGPoker's rule, which pays some players other amounts than PokerStars' does",
+			);
+		}
+		// Dated 2009, the same hand pays to the cent by both rules.
+		const hand = parseOne(unraked);
+		const source = hand.source;
+		if (!source) throw new Error("no source");
+		const later = {
+			...hand,
+			source: { ...source, playedAt: "2009-11-21T02:20:41.000Z" },
+		};
+		expect(tableChip(later)).toBe(1);
+		expect(
+			exportCaveats(later, "ggpoker").find((c) => c.kind === "crossSite")
+				?.detail,
+		).not.toContain("collected lines");
 	});
 });

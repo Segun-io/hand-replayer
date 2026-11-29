@@ -138,14 +138,30 @@ export interface Payout {
 	/** What each seat wins in all. Every seat of the state has an entry. */
 	awards: Record<number, number>;
 	/**
-	 * Whether who is paid what depends on how the site split the hand's rake
-	 * across pots, which the record doesn't hold: a raked hand from a site
-	 * whose split is estimated, with side pots that pay more than one
-	 * player. The amounts are then the estimate's, and the history may pay
-	 * otherwise.
+	 * Why the amounts are an estimate of the site's, which the history may
+	 * pay otherwise: empty when the rule is known (`Estimate`).
 	 */
-	estimated: boolean;
+	estimates: Estimate[];
 }
+
+/**
+ * Why what a hand pays is an estimate of what its site paid (#97):
+ *
+ * - `rakeSplit`: a raked hand from PokerStars or GGPoker with side pots that
+ *   more than one player wins. The record keeps only the hand's rake, not
+ *   what the site took from each pot, so who gets what depends on an
+ *   estimate of the split.
+ * - `sharedPot`: a GGPoker hand with a pot that more than one player is paid
+ *   from (a pot shared, or a pot run twice whose runs different players
+ *   win), when the hand is raked or a share has odd cents to give. Of the
+ *   349 GGPoker hands of that kind checked on the machine this was built
+ *   on, 338 paid as this rule does; the other 11 (10 real hands and an old
+ *   copy of this repo's run_it_twice.txt) paid the players 1 to 3 cents
+ *   otherwise, by no rule found in them (review of #127, R2). The same pots
+ *   with no rake and even shares (101 hands) all paid as the rule does, and
+ *   so did every PokerStars shared pot outside the `rakeSplit` hands.
+ */
+export type Estimate = "rakeSplit" | "sharedPot";
 
 /** The seats `awardPots` pays a pot to on one run, clockwise from the button. */
 function winners(
@@ -180,13 +196,16 @@ function winners(
  *   first, as `awardPots` does.
  * - **A shared pot** gives each player an even share and the odd chips one
  *   at a time from the first player after the button, as `awardPots` does,
- *   in the table's smallest chip (`tableChip`).
+ *   in the table's smallest chip (`tableChip`) when `site` is the site the
+ *   hand came from, and to the cent when the hand is written for another.
  * - **A pot run twice** is halved after the rake. In a GGPoker hand the half
  *   with the odd chip goes to the run whose winner sits first after the
  *   button (to the first run when that player wins both): of the 190 real
  *   GGPoker hands run twice on the machine this was built on, this gives
  *   every collected line of 189, and giving the odd chip to the first run
- *   gives 172 (review of #96, R2). In a hand from any other site the first
+ *   gives 172 (review of #96, R2). The one it misses has no odd chip: its
+ *   raked pot, halved evenly, was paid a cent apart on the two runs
+ *   (`sharedPot`). In a hand from any other site the first
  *   run has it, as in `awardPots`; no other site's text is known to run a
  *   board twice.
  *
@@ -206,7 +225,11 @@ export function payout(
 	const total = state.pots.reduce((sum, p) => sum + p.amount, 0);
 	if (!Number.isSafeInteger(rake) || rake < 0 || rake > total)
 		throw new Error("Invalid rake");
-	const chip = tableChip(record);
+	// The chip of the site the hand is paid for: a hand written as another
+	// site's text is paid in that site's chip, so GGPoker text of a 2008
+	// PokerStars hand pays to the cent, as the GGPoker importer reads it
+	// (review of #127, R1).
+	const chip = site === record.source?.site ? tableChip(record) : 1;
 	// In chips: every amount of a hand that has a chip larger than 1 is a
 	// whole number of them (`tableChip`).
 	const amounts = state.pots.map((p) => p.amount / chip);
@@ -229,13 +252,18 @@ export function payout(
 			number
 		>;
 	const runs = boards.map(none);
+	// The seats with the best hand in any pot on any run, before the rake: a
+	// pot the rake takes whole still has a winner (review of #127, R3).
+	const best = new Set<number>();
+	// Whether a GGPoker pot is paid to more than one seat (`sharedPot`).
+	let shared = false;
 	const pots = state.pots.map((pot, k): PotPayout => {
 		const net = amounts[k] - rakes[k];
 		let shares = [net];
+		const won = boards.map((rank) => winners(pot, rank, state.buttonSeat));
+		for (const seats of won) for (const seat of seats) best.add(seat);
 		if (boards.length === 2) {
-			const [one, two] = boards.map((rank) =>
-				winners(pot, rank, state.buttonSeat),
-			);
+			const [one, two] = won;
 			const first = winners(
 				{ ...pot, eligible: [...new Set([...one, ...two])] },
 				() => 0,
@@ -260,6 +288,13 @@ export function payout(
 				}
 			return out;
 		});
+		// Paid to more than one seat: shared on a run, or the runs won by
+		// different seats. Uncertain when raked or when a share has odd chips.
+		if (
+			new Set(won.flat()).size > 1 &&
+			(rake > 0 || shares.some((share, run) => share % won[run].length !== 0))
+		)
+			shared = true;
 		return {
 			rake: rakes[k] * chip,
 			shares: shares.map((n) => n * chip),
@@ -269,19 +304,18 @@ export function payout(
 	const awards = none();
 	for (const run of runs)
 		for (const [seat, n] of Object.entries(run)) awards[+seat] += n;
-	// The split can't change what anyone gets only when one seat wins every
-	// pot.
-	const paidSeats = Object.values(awards).filter((n) => n > 0).length;
-	return {
-		pots,
-		runs,
-		awards,
-		estimated:
-			rake > 0 &&
-			(site === "PokerStars" || site === "GGPoker") &&
-			pots.length > 1 &&
-			paidSeats > 1,
-	};
+	const estimates: Estimate[] = [];
+	// The split of the rake can't change what anyone gets only when one seat
+	// has the best hand in every pot.
+	if (
+		rake > 0 &&
+		(site === "PokerStars" || site === "GGPoker") &&
+		pots.length > 1 &&
+		best.size > 1
+	)
+		estimates.push("rakeSplit");
+	if (site === "GGPoker" && shared) estimates.push("sharedPot");
+	return { pots, runs, awards, estimates };
 }
 
 /** The rake from each pot in order, main pot first, as `awardPots` takes it. */

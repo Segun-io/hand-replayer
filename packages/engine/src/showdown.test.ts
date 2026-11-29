@@ -108,7 +108,7 @@ describe("payout", () => {
 		const paid = payout(hand({ rake: 7 }), state, ranks);
 		expect(paid.pots.map((p) => p.rake)).toEqual([5, 2]);
 		expect(paid.awards).toEqual(awardPots(state, { ...ranks, rake: 7 }));
-		expect(paid.estimated).toBe(false);
+		expect(paid.estimates).toEqual([]);
 	});
 
 	it("takes each site's split of the rake, and says the amounts are estimated when the pots pay different players", () => {
@@ -136,7 +136,7 @@ describe("payout", () => {
 				2: 0,
 				3: 444 - split[1],
 			});
-			expect(paid.estimated, site).toBe(true);
+			expect(paid.estimates, site).toEqual(["rakeSplit"]);
 			// Exporting for another site takes that site's split.
 			const other = site === "PokerStars" ? "GGPoker" : "PokerStars";
 			expect(
@@ -158,16 +158,16 @@ describe("payout", () => {
 			{ rank: (seat) => seat },
 		);
 		expect(one.awards).toEqual({ 1: 0, 2: 0, 3: 1282 - 70 });
-		expect(one.estimated).toBe(false);
+		expect(one.estimates).toEqual([]);
 		// A hand from no site takes the rake in order and estimates nothing.
 		const own = payout(hand({ rake: 70 }), state, ranks);
 		expect(own.pots.map((p) => p.rake)).toEqual([70, 0]);
-		expect(own.estimated).toBe(false);
+		expect(own.estimates).toEqual([]);
 		// No rake, nothing to estimate.
 		expect(
 			payout(hand(from("PokerStars", "2026-01-01T00:00:00Z")), state, ranks)
-				.estimated,
-		).toBe(false);
+				.estimates,
+		).toEqual([]);
 		// One pot: its rake is the hand's, whoever shares it.
 		const single = ended([1, 2], [{ amount: 101, eligible: [1, 2] }]);
 		const shared = payout(
@@ -176,7 +176,7 @@ describe("payout", () => {
 			{ rank: () => 0 },
 		);
 		expect(shared.awards).toEqual({ 1: 48, 2: 48 });
-		expect(shared.estimated).toBe(false);
+		expect(shared.estimates).toEqual([]);
 	});
 
 	it("pays a 2008 PokerStars cash pot in 5-cent chips, the odd chips first after the button", () => {
@@ -210,6 +210,129 @@ describe("payout", () => {
 		for (const p of raked.pots) expect(p.rake % 5).toBe(0);
 		// Any other hand pays to the cent.
 		expect(payout(hand(), two, tie).awards).toEqual({ 1: 0, 2: 43, 3: 42 });
+	});
+
+	it("pays a 2008 PokerStars pot to the cent when it is written for GGPoker (review of #127, R1)", () => {
+		const two = ended([1, 2, 3], [{ amount: 85, eligible: [1, 2, 3] }], 1);
+		const tie = { rank: (seat: number) => (seat === 1 ? 0 : 5) };
+		expect(payout(hand(stars2008), two, tie, "PokerStars").awards).toEqual({
+			1: 0,
+			2: 45,
+			3: 40,
+		});
+		expect(payout(hand(stars2008), two, tie, "GGPoker").awards).toEqual({
+			1: 0,
+			2: 43,
+			3: 42,
+		});
+		// GGPoker's split of the rake is taken in cents too: 1,645 and 3,420
+		// less 247 split as for any GGPoker hand, not in 5-cent steps.
+		const side = ended(
+			[1, 2, 3],
+			[
+				{ amount: 1645, eligible: [1, 2, 3] },
+				{ amount: 3420, eligible: [2, 3] },
+			],
+		);
+		const raked = payout(
+			hand({ ...stars2008, rake: 245 }),
+			side,
+			{ rank: (seat) => (seat === 1 ? 9 : seat) },
+			"GGPoker",
+		);
+		expect(raked.pots.map((p) => p.rake)).toEqual(
+			splitRake(side.pots, 245, undefined),
+		);
+	});
+
+	it("says the split of the rake is estimated when a pot the rake takes whole has another winner (review of #127, R3)", () => {
+		// Seat 1 has the best hand and wins the main pot; seat 2 the side pot.
+		const state = ended(
+			[1, 2, 3],
+			[
+				{ amount: 30, eligible: [1, 2, 3] },
+				{ amount: 2, eligible: [2, 3] },
+			],
+		);
+		const ranks = { rank: (seat: number) => 4 - seat };
+		const record = hand({
+			rake: 25,
+			...from("PokerStars", "2026-01-01T00:00:00Z"),
+		});
+		const paid = payout(record, state, ranks);
+		// PokerStars' estimate takes the side pot whole, so only seat 1 is
+		// paid, but another split would pay seat 2.
+		expect(paid.pots.map((p) => p.rake)).toEqual(potRakes([30, 2], 25));
+		expect(paid.awards).toEqual({ 1: 7, 2: 0, 3: 0 });
+		expect(paid.estimates).toEqual(["rakeSplit"]);
+		// One seat with the best hand in both pots: nothing to estimate.
+		expect(
+			payout(
+				record,
+				{
+					...state,
+					pots: [
+						{ amount: 30, eligible: [1, 2, 3] },
+						{ amount: 2, eligible: [1, 2] },
+					],
+				},
+				ranks,
+			).estimates,
+		).toEqual([]);
+	});
+
+	it("says a GGPoker pot paid to more than one player is estimated when it is raked or has odd cents (review of #127, R2)", () => {
+		const gg = (rake: number) =>
+			hand({ rake, ...from("GGPoker", "2023-06-01T00:00:00Z") });
+		const tied = { rank: () => 5 };
+		const pot = (amount: number) =>
+			ended([1, 2], [{ amount, eligible: [1, 2] }], 1);
+		// Shared and raked, even when the rest shares evenly.
+		expect(payout(gg(16), pot(236), tied).estimates).toEqual(["sharedPot"]);
+		// Shared with an odd cent and no rake.
+		expect(payout(gg(0), pot(101), tied).estimates).toEqual(["sharedPot"]);
+		// Shared evenly with no rake: every such real hand paid as the rule does.
+		expect(payout(gg(0), pot(100), tied).estimates).toEqual([]);
+		// One winner: nothing shared.
+		expect(
+			payout(gg(16), pot(236), { rank: (seat) => seat }).estimates,
+		).toEqual([]);
+		// Run twice, a run to each player: raked, the runs' halves are an
+		// estimate; with no rake, the odd chip's run is the known rule.
+		const runs = {
+			rank: (seat: number) => seat,
+			secondRank: (s: number) => -s,
+		};
+		expect(payout(gg(19), pot(271), runs).estimates).toEqual(["sharedPot"]);
+		expect(payout(gg(0), pot(271), runs).estimates).toEqual([]);
+		// Both runs to one player: nothing shared.
+		expect(
+			payout(gg(19), pot(271), { rank: (s) => s, secondRank: (s) => s })
+				.estimates,
+		).toEqual([]);
+		// PokerStars' shared pots paid as the rule does, raked or not, and a
+		// hand from no site has no history to differ from.
+		for (const source of [from("PokerStars", "2023-06-01T00:00:00Z"), {}])
+			for (const rake of [0, 16])
+				expect(
+					payout(hand({ rake, ...source }), pot(237), tied).estimates,
+				).toEqual([]);
+		// GGPoker text of a hand from another site follows GGPoker's rule.
+		expect(
+			payout(hand({ rake: 16 }), pot(236), tied, "GGPoker").estimates,
+		).toEqual(["sharedPot"]);
+		// Both at once: a raked side pot another player wins, and a shared pot.
+		const both = ended(
+			[1, 2, 3],
+			[
+				{ amount: 300, eligible: [1, 2, 3] },
+				{ amount: 200, eligible: [2, 3] },
+			],
+			1,
+		);
+		expect(
+			payout(gg(20), both, { rank: (seat) => (seat === 1 ? 2 : 1) }).estimates,
+		).toEqual(["rakeSplit", "sharedPot"]);
 	});
 });
 

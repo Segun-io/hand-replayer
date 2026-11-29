@@ -883,9 +883,13 @@ describe("cards hidden until they were shown", () => {
 			neverUp(timeline, 5, 0, last);
 			upFrom(timeline, 5, last);
 			expect(timeline.shownAt[5]).toBe(last);
-			// Everything else is the hand as it was.
+			// Everything else is the hand as it was, but for GGPoker's rule: a
+			// raked pot the runs pay to two players is an estimate (`sharedPot`).
 			const plain = buildTimeline(runTwice);
-			expect(timeline.outcome).toEqual(plain.outcome);
+			expect(timeline.outcome).toEqual({
+				...plain.outcome,
+				estimates: ["sharedPot"],
+			});
 			expect(timeline.duration).toBe(plain.duration);
 		});
 
@@ -1787,7 +1791,7 @@ describe("what the pots pay (#97)", () => {
 		expect(hand.outcome).toMatchObject({
 			kind: "awarded",
 			awards: { 1: 23, 3: 1105 },
-			estimated: true,
+			estimates: ["rakeSplit"],
 		});
 		// What the engine's rule before #97 paid.
 		const final = replay(record).at(-1);
@@ -1821,7 +1825,9 @@ describe("what the pots pay (#97)", () => {
 
 	it("gives a GGPoker run's odd chip to the run whose winner sits first after the button", () => {
 		// `run_it_twice.txt`: the hero, first after the button, wins the second
-		// run and takes the odd cent of $16.15.
+		// run and takes the odd cent of $16.15. A raked pot that the runs pay
+		// to two players is GGPoker's to split, so the amounts are estimated
+		// (review of #127, R2).
 		const record = parse(fixture("run_it_twice"));
 		const hand = buildTimeline(record);
 		expect(hand.outcome).toMatchObject({
@@ -1830,6 +1836,7 @@ describe("what the pots pay (#97)", () => {
 				{ 2: 0, 3: 807 },
 				{ 2: 808, 3: 0 },
 			],
+			estimates: ["sharedPot"],
 		});
 		const final = replay(record).at(-1);
 		const ranks = final && rankShowdown(record, final.pots);

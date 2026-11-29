@@ -946,6 +946,28 @@ test("a raked hand whose side pot another player wins pays GGPoker's split of th
 	).toBeVisible();
 });
 
+test("a GGPoker hand whose raked pot the two runs pay to two players says the split is an estimate", async ({
+	page,
+}) => {
+	// `run_it_twice.txt`: each run's winner is another player, and the hand is
+	// raked, which GGPoker splits by no rule real hands show (review of #127,
+	// R2).
+	const timeline = buildTimeline(runTwice);
+	const award = timeline.frames.findIndex((f) => f.kind === "award");
+	const goTo = (step: number) =>
+		page.getByRole("slider", { name: "Step" }).fill(String(step));
+	const line = page.locator("[data-estimate-line]");
+
+	await replayHand(page, runTwiceText);
+	await goTo(award - 1);
+	await expect(table(page)).toHaveAttribute("data-step", String(award - 1));
+	await expect(line).toHaveCount(0);
+	await goTo(timeline.frames.length - 1);
+	await expect(line).toHaveText(
+		"GGPoker doesn't always split a pot between players as the table does, so what each of them is paid here is an estimate and may differ from the history's.",
+	);
+});
+
 test("a fold that shows turns the cards over at the fold; a mucked hand the text knows stays face down", async ({
 	page,
 }) => {

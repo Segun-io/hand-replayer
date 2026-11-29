@@ -1,6 +1,7 @@
 import {
 	boardCards,
 	type Card,
+	type Estimate,
 	type HandRecord,
 	holeCards,
 	mucks,
@@ -161,11 +162,11 @@ export type Outcome =
 			awards: Record<number, number>;
 			runs?: [Record<number, number>, Record<number, number>];
 			/**
-			 * Set when who is paid what depends on how the site split the rake
-			 * across pots, which the record doesn't hold (`Payout.estimated`):
-			 * the amounts are the engine's estimate of the site's split.
+			 * Set when the amounts are the engine's estimate of what the site
+			 * paid, which the history may pay otherwise: why, as
+			 * `Payout.estimates` says (never empty).
 			 */
-			estimated?: true;
+			estimates?: Estimate[];
 	  }
 	| { kind: "undecided" };
 
@@ -830,7 +831,9 @@ export function buildTimeline(
 				// A rake larger than the pot: the record can't be paid out.
 				paid = null;
 			}
-		const estimated = paid?.estimated ? { estimated: true as const } : {};
+		const estimates = paid?.estimates.length
+			? { estimates: paid.estimates }
+			: {};
 		if (twice) {
 			// Each run pays its share of the pots when its board is complete.
 			if (paid)
@@ -849,12 +852,12 @@ export function buildTimeline(
 						kind: "awarded",
 						awards: paid.awards,
 						runs: [paid.runs[0], paid.runs[1]],
-						...estimated,
+						...estimates,
 					}
 				: { kind: "undecided" };
 		} else {
 			outcome = paid
-				? { kind: "awarded", awards: paid.awards, ...estimated }
+				? { kind: "awarded", awards: paid.awards, ...estimates }
 				: { kind: "undecided" };
 			if (paid) award(paid.awards);
 		}
