@@ -10,7 +10,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@hand-replayer/ui/components/dialog";
-import { useAction, useMutation } from "convex/react";
+import { useConvex, useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { useEffect, useId, useRef, useState } from "react";
 import { PersonCheck } from "./person-check";
@@ -59,18 +59,30 @@ export async function copy(text: string) {
 }
 
 /**
+ * Why nothing can be saved: the app was built with no `VITE_CONVEX_URL`, so
+ * it has no backend. Replaying a pasted hand and building one still work.
+ */
+export const NO_BACKEND =
+	"This copy of the app has no backend, so it can't save hands. Replaying and building hands still work.";
+
+/**
  * Saves a new hand and keeps its edit token in this browser. The one place
  * a hand is created from, for the replay and for the editor. A save needs
  * the token of a passed person check (`ShareDialog`'s `onSave` gives it), and
- * the type says so: a caller without one doesn't compile.
+ * the type says so: a caller without one doesn't compile. `null` when the app
+ * has no backend (`NO_BACKEND`), so a page that can save renders without one.
  */
-export function useCreateHand(): (
-	record: HandRecord,
-	turnstileToken: string,
-) => Promise<string> {
-	const create = useAction(api.hands.create);
+export function useCreateHand():
+	| ((record: HandRecord, turnstileToken: string) => Promise<string>)
+	| null {
+	// `useConvex` is the one Convex hook that doesn't throw without a client.
+	const convex = useConvex();
+	if (!convex) return null;
 	return async (record, turnstileToken) => {
-		const { publicId, editToken } = await create({ record, turnstileToken });
+		const { publicId, editToken } = await convex.action(api.hands.create, {
+			record,
+			turnstileToken,
+		});
 		rememberToken(publicId, editToken);
 		return publicId;
 	};
@@ -80,7 +92,8 @@ export function useCreateHand(): (
  * "Save & share" in the replay of a pasted hand. Opens the dialog, where the
  * person check runs; "Save" then saves the hand, keeps its edit token in this
  * browser and copies the link, and the dialog shows the link. A hand saved
- * once is shared again, not saved twice.
+ * once is shared again, not saved twice. With no backend the dialog says only
+ * that this app can't save (`NO_BACKEND`).
  */
 export function SaveShareButton({ record }: { record: HandRecord }) {
 	const create = useCreateHand();
@@ -114,11 +127,16 @@ export function SaveShareButton({ record }: { record: HandRecord }) {
 				onOpenChange={setOpen}
 				publicId={saved}
 				copied={copied}
-				onSave={async (turnstileToken) => {
-					const publicId = await create(record, turnstileToken);
-					setCopied(await copy(absolute(handPath(publicId))));
-					setSaved(publicId);
-				}}
+				error={create ? null : NO_BACKEND}
+				onSave={
+					create
+						? async (turnstileToken) => {
+								const publicId = await create(record, turnstileToken);
+								setCopied(await copy(absolute(handPath(publicId))));
+								setSaved(publicId);
+							}
+						: undefined
+				}
 			/>
 		</>
 	);

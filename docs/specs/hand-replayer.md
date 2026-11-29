@@ -88,7 +88,7 @@ No-Limit Hold'em players (MTT and cash) who want to show a hand to a coach, a st
   - Shows progress and can be cancelled. No server, no cap.
 
   Check: a Playwright test in Chromium exports a fixture hand. Mediabunny reads the output back to check its duration, size and frame count.
-- **Deployed.** The backend deploys to Convex from CI on every push to `main`; the owner deploys the web app to Cloudflare Workers manually. Check: the Convex deploy job passes, and after the owner's deploy a smoke test against the live URL imports a fixture and opens its share link.
+- **Deployed.** Every push to `main` deploys the backend to Convex from GitHub Actions and the web app to Cloudflare Workers from Cloudflare's Git integration (Workers Builds), in parallel, at `https://hand-replayer-web.segun.workers.dev`. A build in Cloudflare fails unless it has the production Convex URL. Check: the Convex deploy job and Cloudflare's build pass on the merge commit, and a smoke test against the live URL imports a fixture and opens its share link.
 
 ## Later
 
@@ -155,7 +155,7 @@ No-Limit Hold'em players (MTT and cash) who want to show a hand to a coach, a st
 ## Only a person can do
 
 - [ ] Create the Convex project (or approve the agent creating it under your Convex account), and add a production deploy key to the repo's GitHub secrets as `CONVEX_DEPLOY_KEY`.
-- [ ] Add `CLOUDFLARE_API_TOKEN` (with Workers edit permission) and `CLOUDFLARE_ACCOUNT_ID` to the repo's GitHub secrets. They can be the same as `neverfold` uses.
+- [ ] Connect the repo to the Cloudflare Worker `hand-replayer-web` with Workers Builds, with the build settings in `AGENTS.md` (issue #2). The web app's deploy runs in Cloudflare, so GitHub needs no Cloudflare secret.
 - [ ] Once the exporter lands, upload the exported PokerStars and GGPoker sample files to GTO Wizard. Confirm they import and analyse, or report the error text.
 - [ ] Later: a domain and the product name.
 
