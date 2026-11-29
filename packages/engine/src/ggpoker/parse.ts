@@ -86,12 +86,22 @@ function parseHand(rawLines: string[], firstLine: number): HandResult {
 	if (tour) {
 		const name = tour[3].trim();
 		// The buy-in is the first dollar amount in the name, as in "$5.50" or
-		// "H-04: $1,050 GGMasters High Rollers"; 0 when the name has none.
-		const buyIn = /\$(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?\b/.exec(name);
+		// "H-04: $1,050 GGMasters High Rollers"; 0 when the name has none. A
+		// name that is PokerStars' buy-in, as in "$10.00+$1.00 USD", which the
+		// exporter writes for a PokerStars hand, is the sum of its parts (#43,
+		// R1); no real GGPoker name checked has that form.
+		const parts = /^\$\d+(?:\.\d{2})?(?:\+\$\d+(?:\.\d{2})?)+(?: USD)?$/.test(
+			name,
+		)
+			? [...name.matchAll(/\$\d+(?:\.\d{2})?/g)]
+			: [/\$(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?\b/.exec(name)];
 		tournament = {
 			id: tour[2],
 			name,
-			buyIn: buyIn ? (parseAmount(buyIn[0], true) ?? 0) : 0,
+			buyIn: parts.reduce(
+				(sum, m) => sum + (m ? (parseAmount(m[0], true) ?? 0) : 0),
+				0,
+			),
 			level: Number(tour[4]),
 			playersLeft: 0,
 			payouts: [],

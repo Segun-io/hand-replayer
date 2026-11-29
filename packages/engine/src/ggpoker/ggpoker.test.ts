@@ -1079,8 +1079,8 @@ describe("records built in code", () => {
 });
 
 describe("between GGPoker and PokerStars", () => {
-	// PokerStars writes a tournament name it can't keep as its buy-in, and
-	// each site reads the buy-in differently, so those two fields are left out.
+	// PokerStars writes a tournament name it can't keep as its buy-in, so the
+	// name is left out; the buy-in is compared on its own in each direction.
 	const comparable = (h: HandRecord) => {
 		// PokerStars lists only the rake, where GGPoker lists its parts.
 		const { source: _source, tournament, deductions: _deductions, ...rest } = h;
@@ -1128,6 +1128,23 @@ describe("between GGPoker and PokerStars", () => {
 			const back = parseGGPoker(exportGGPoker(ps.hands[0]));
 			expect(back.errors).toEqual([]);
 			expect(comparable(back.hands[0])).toEqual(comparable(ps.hands[0]));
+			expect(back.hands[0].tournament?.buyIn).toBe(
+				ps.hands[0].tournament?.buyIn,
+			);
+		},
+	);
+
+	it.each([
+		// #43, R1: the GGPoker importer took the first part alone.
+		["the PokerStars GTO Wizard tournament file", psGtowMtt, 1100],
+		["the PokerStars tournament sample", psSampleMtt, 440],
+		["side_pots_3way_allin.txt", psSidePots, 550],
+	])(
+		"keeps a PokerStars buy-in of several parts in GGPoker text: %s",
+		(_, text, buyIn) => {
+			const [hand] = parsePokerStars(text).hands;
+			expect(hand.tournament?.buyIn).toBe(buyIn);
+			expect(parseOne(exportGGPoker(hand)).tournament?.buyIn).toBe(buyIn);
 		},
 	);
 });
