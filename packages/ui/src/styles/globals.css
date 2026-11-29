@@ -5,64 +5,35 @@
 @source "../../**/*.{ts,tsx}";
 
 /*
- * Dark styles apply under `.dark`, and under the system's dark setting
- * unless `.light` forces the light theme.
+ * The page is dark unless `<html>` has the class `light` (issue #103). The
+ * system's light or dark setting chooses nothing: a visitor who never chose
+ * gets dark, and one who chose light gets the class before the first paint
+ * (apps/web/src/theme.ts; docs/design/replayer.md, "Theme").
+ *
+ * `dark:` styles apply wherever no ancestor is `.light`, and `light:` ones
+ * under `.light`.
  */
-@custom-variant dark {
-	&:is(.dark *) {
-		@slot;
-	}
-	@media (prefers-color-scheme: dark) {
-		&:not(.light *) {
-			@slot;
-		}
-	}
-}
+@custom-variant dark (&:not(.light, .light *));
+@custom-variant light (&:is(.light, .light *));
 
 /*
  * Colours by role. The values are the table's (packages/table/src/theme.ts),
  * so the page around a table belongs to it; docs/design/replayer.md lists
- * each text pairing with its contrast ratio. The page follows the system's
- * light or dark setting; `.light` and `.dark` force one.
+ * each text pairing with its contrast ratio. Dark is the default, on
+ * `:root`; `.light` is the light theme. `color-scheme` goes with them, so
+ * form controls and scrollbars are in the page's theme too.
  */
-:root,
-.light {
-	color-scheme: light;
-	--background: #f3f0e8;
-	--foreground: #18201c;
-	/* Surface of panels and fields: the table's plate. */
-	--card: #ffffff;
-	--card-foreground: #18201c;
-	/* The table's accent. */
-	--primary: #b4530a;
-	--primary-foreground: #ffffff;
-	/* Raised surface, for hover, the current row and tags: the table's tag. */
-	--secondary: #e6e2d6;
-	--secondary-foreground: #18201c;
-	--muted: #e6e2d6;
-	--muted-foreground: #56615a;
-	--accent: #e6e2d6;
-	--accent-foreground: #18201c;
-	--destructive: #c8372f;
-	--destructive-foreground: #ffffff;
-	/* A hairline between parts. Too faint to be the only edge of a control. */
-	--border: #d5d0c2;
-	/* The edge of a control, at 3:1 or better on the background and the surface. */
-	--input: #7c857e;
-	--ring: #b4530a;
-	--card-face: #ffffff;
-	--card-edge: #18201c;
-	--radius: 0.625rem;
-}
-
-@utility theme-dark {
+:root {
 	color-scheme: dark;
 	--background: #0e1311;
 	--foreground: #f4f0e7;
+	/* Surface of panels and fields: the table's plate. */
 	--card: #141a17;
 	--card-foreground: #f4f0e7;
+	/* The table's accent. */
 	--primary: #f2b33d;
 	--primary-foreground: #1a1408;
+	/* Raised surface, for hover, the current row and tags: the table's tag. */
 	--secondary: #2b3731;
 	--secondary-foreground: #f4f0e7;
 	--muted: #2b3731;
@@ -71,21 +42,37 @@
 	--accent-foreground: #f4f0e7;
 	--destructive: #c8372f;
 	--destructive-foreground: #ffffff;
+	/* A hairline between parts. Too faint to be the only edge of a control. */
 	--border: #27332d;
+	/* The edge of a control, at 3:1 or better on the background and the surface. */
 	--input: #6f8177;
 	--ring: #f2b33d;
 	--card-face: #faf8f2;
 	--card-edge: #0e1311;
+	--radius: 0.625rem;
 }
 
-@media (prefers-color-scheme: dark) {
-	:root:not(.light) {
-		@apply theme-dark;
-	}
-}
-
-.dark {
-	@apply theme-dark;
+.light {
+	color-scheme: light;
+	--background: #f3f0e8;
+	--foreground: #18201c;
+	--card: #ffffff;
+	--card-foreground: #18201c;
+	--primary: #b4530a;
+	--primary-foreground: #ffffff;
+	--secondary: #e6e2d6;
+	--secondary-foreground: #18201c;
+	--muted: #e6e2d6;
+	--muted-foreground: #56615a;
+	--accent: #e6e2d6;
+	--accent-foreground: #18201c;
+	--destructive: #c8372f;
+	--destructive-foreground: #ffffff;
+	--border: #d5d0c2;
+	--input: #7c857e;
+	--ring: #b4530a;
+	--card-face: #ffffff;
+	--card-edge: #18201c;
 }
 
 @theme inline {

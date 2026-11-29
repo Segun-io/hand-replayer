@@ -1,6 +1,7 @@
 import type { Card } from "@hand-replayer/engine";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { toggleTheme } from "../theme";
 import { SUIT_NAMES, SUIT_SIGNS, type Suit } from "./hand-text";
 
 /** The label level: small capitals, muted. */
@@ -45,9 +46,15 @@ export function CardFace({ card }: { card: Card }) {
 	);
 }
 
-const wordmark = "text-[13px] font-bold uppercase tracking-[0.14em]";
+// Below 640px the wordmark is on two lines, which leaves the bar room for
+// the theme control beside three buttons at 360px.
+const wordmark =
+	"mr-auto text-[13px] font-bold uppercase tracking-[0.14em] max-sm:w-min max-sm:leading-[1.2]";
 
-/** The top bar. Off the home page the wordmark links to it. */
+/**
+ * The top bar: the wordmark, what the page puts in it, and the theme
+ * control. Off the home page the wordmark links to it.
+ */
 export function TopBar({
 	children,
 	home,
@@ -56,7 +63,7 @@ export function TopBar({
 	home?: boolean;
 }) {
 	return (
-		<header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-border px-4 sm:px-6 lg:h-14">
+		<header className="flex h-12 shrink-0 items-center gap-4 border-b border-border px-4 sm:px-6 lg:h-14">
 			{home ? (
 				<Link
 					to="/"
@@ -65,10 +72,58 @@ export function TopBar({
 					Hand Replayer
 				</Link>
 			) : (
-				<span className={wordmark}>Hand Replayer</span>
+				<span className={`${wordmark} shrink-0`}>Hand Replayer</span>
 			)}
 			{children}
+			<ThemeButton />
 		</header>
+	);
+}
+
+/**
+ * Switches between the dark and the light theme (docs/design/replayer.md,
+ * "Theme"). The icon is the theme that is on and the name says what a press
+ * does. Both are chosen in CSS by the class on `<html>`, so they are right
+ * in the first paint, before this script runs.
+ */
+function ThemeButton() {
+	return (
+		<button
+			type="button"
+			data-theme-control
+			onClick={toggleTheme}
+			// The icon's right edge is on the gutter line, and below 640px the
+			// button before this one touches its box. Where the bar is 48px tall
+			// the focus outline is inside the box: outside it, the top of the
+			// page would cut it.
+			className="-mr-3 -ml-4 inline-flex size-11 shrink-0 items-center justify-center outline-none hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px max-lg:focus-visible:-outline-offset-2 sm:-ml-2"
+		>
+			<svg
+				aria-hidden="true"
+				width="20"
+				height="20"
+				viewBox="0 0 20 20"
+				fill="currentColor"
+				className="light:hidden"
+			>
+				<path d="M8 2a8 8 0 1 0 10 10A7 7 0 0 1 8 2z" />
+			</svg>
+			<svg
+				aria-hidden="true"
+				width="20"
+				height="20"
+				viewBox="0 0 20 20"
+				fill="currentColor"
+				className="dark:hidden"
+			>
+				<circle cx="10" cy="10" r="4" />
+				<path d="M9 1h2v3H9zM9 16h2v3H9zM1 9h3v2H1zM16 9h3v2h-3zM3.3 4.7l1.4-1.4 2.1 2.1-1.4 1.4zM13.2 14.6l1.4-1.4 2.1 2.1-1.4 1.4zM4.7 16.7l-1.4-1.4 2.1-2.1 1.4 1.4zM14.6 6.8l-1.4-1.4 2.1-2.1 1.4 1.4z" />
+			</svg>
+			{/* Two whole names, one of them hidden: an element inside a visually
+			    hidden one would have a box out past the button. */}
+			<span className="sr-only light:hidden">Switch to light theme</span>
+			<span className="sr-only dark:hidden">Switch to dark theme</span>
+		</button>
 	);
 }
 

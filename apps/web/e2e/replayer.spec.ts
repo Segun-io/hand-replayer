@@ -1306,12 +1306,18 @@ test("hiding names shows Hero and villains by position, in the page and on the t
 
 for (const scheme of ["dark", "light"] as const)
 	test.describe(`in the ${scheme} theme`, () => {
-		test.use({ colorScheme: scheme });
+		// The system says the other one, and chooses nothing: the page is dark
+		// until the control in the top bar is pressed (issue #103).
+		test.use({ colorScheme: scheme === "dark" ? "light" : "dark" });
 
 		test("the page is the colour of the table's background", async ({
 			page,
 		}) => {
 			await replayHand(page, mttText);
+			if (scheme === "light")
+				await page
+					.getByRole("button", { name: "Switch to light theme" })
+					.click();
 			const hex = themes[scheme].bg;
 			const rgb = [1, 3, 5].map((i) =>
 				Number.parseInt(hex.slice(i, i + 2), 16),

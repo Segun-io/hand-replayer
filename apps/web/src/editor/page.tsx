@@ -36,7 +36,7 @@ import {
 	namesOf,
 	STREET_NAMES,
 } from "@/replayer/hand-text";
-import { Stage, useSystemTheme } from "@/replayer/replay-view";
+import { Stage } from "@/replayer/replay-view";
 import { SaveNotSent, sendSave } from "@/replayer/send-save";
 import {
 	absolute,
@@ -57,6 +57,7 @@ import {
 	TopBar,
 } from "@/replayer/ui";
 import { usePlayback } from "@/replayer/use-playback";
+import { usePageTheme } from "@/theme";
 import { Actions } from "./actions";
 import { CardPicker, type PickerRequest } from "./card-picker";
 import { placeId } from "./fields";
@@ -911,7 +912,7 @@ function Preview(props: {
 	const { frames } = timeline;
 	const frame = frames[step];
 	const last = frames.length - 1;
-	const theme = useSystemTheme();
+	const theme = usePageTheme();
 	const scrubberId = useId();
 	const scene = useMemo(() => sceneAt(timeline, t), [timeline, t]);
 	const rows = useMemo(

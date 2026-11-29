@@ -3,11 +3,13 @@ import {
 	createRootRouteWithContext,
 	HeadContent,
 	Outlet,
+	ScriptOnce,
 	Scripts,
 } from "@tanstack/react-router";
 import type { ConvexReactClient } from "convex/react";
 import { ConvexProvider } from "convex/react";
 import type { ReactNode } from "react";
+import { themeScript } from "@/theme";
 import "../styles.css";
 
 export const Route = createRootRouteWithContext<{
@@ -34,9 +36,15 @@ function Root() {
 	return (
 		<QueryClientProvider client={queryClient}>
 			<MaybeConvex client={convexClient}>
-				<html lang="en">
+				{/* The page is dark unless the script in the head adds `light` to
+				    this element, from the visitor's stored choice and before the
+				    body is parsed (src/theme.ts). The server can't know the choice
+				    and React never sets the class, so hydration is told to accept
+				    the one it finds here. */}
+				<html lang="en" suppressHydrationWarning>
 					<head>
 						<HeadContent />
+						<ScriptOnce>{themeScript}</ScriptOnce>
 					</head>
 					<body>
 						<Outlet />
