@@ -517,6 +517,27 @@ describe("what the text states is checked against the replay", () => {
 		});
 	});
 
+	it("rejects a street whose board so far isn't the cards dealt", () => {
+		// #43, R7: without its SECOND TURN line the second run took the first
+		// run's turn, although its river line says the turn was the Kc.
+		const text = runItTwice.replace(
+			"*** SECOND TURN *** [Kd 7s 2h] [Kc]\n",
+			"",
+		);
+		expect(rejected(text)).toEqual([
+			{
+				line: lineOf(text, "*** SECOND RIVER ***"),
+				message:
+					"The river follows [Kd 7s 2h Kc], but the board so far is [Kd 7s 2h Qc]",
+			},
+		]);
+		const turn = sampleCash.replace(
+			/\*\*\* TURN \*\*\* \[(\S\S) /,
+			"*** TURN *** [2c ",
+		);
+		expect(rejected(turn)[0].message).toMatch(/^The turn follows \[2c /);
+	});
+
 	it("rejects run-it-twice amounts that don't add up", () => {
 		const text = runItTwice.replace(
 			"Hero collected $8.07",

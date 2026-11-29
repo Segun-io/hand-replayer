@@ -265,12 +265,32 @@ function parseHand(rawLines: string[], firstLine: number): HandResult {
 					}
 					target.flop = flop.slice(1) as [Card, Card, Card];
 				} else {
-					const next = /^\[[^\]]*\] \[(\S\S)\]$/.exec(rest);
-					if (!next || !card(next[1])) {
+					const next = /^\[([^\]]*)\] \[(\S\S)\]$/.exec(rest);
+					if (!next || !card(next[2])) {
 						fail(i, `Unrecognised ${to}`);
 						continue;
 					}
-					target[to] = next[1];
+					// The first bracket is the run's board so far: a second run takes
+					// the first run's streets until it was dealt again (#43, R7).
+					const soFar = STREETS.slice(0, STREETS.indexOf(to))
+						.flatMap((s) => {
+							const dealt =
+								(run === "SECOND" ? second[s] : undefined) ?? board[s];
+							return dealt === undefined
+								? []
+								: typeof dealt === "string"
+									? [dealt]
+									: dealt;
+						})
+						.join(" ");
+					if (next[1] !== soFar) {
+						fail(
+							i,
+							`The ${to} follows [${next[1]}], but the board so far is [${soFar}]`,
+						);
+						continue;
+					}
+					target[to] = next[2];
 				}
 				if (run !== "SECOND") street = to;
 				continue;
