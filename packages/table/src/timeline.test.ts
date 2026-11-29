@@ -32,6 +32,7 @@ import {
 	stepAt,
 	type Timeline,
 	timelineTimeAt,
+	timingAt,
 	withoutNotes,
 } from "./timeline";
 
@@ -742,16 +743,29 @@ describe("cards hidden until they were shown", () => {
 
 		it("with every known hand shown, is the hand it was: the cards leave at the fold", () => {
 			const late = buildTimeline(foldShowsLate, { showCards: "known" });
-			const { record: _a, shownAt: lateShown, ...rest } = late;
-			const {
-				record: _b,
-				shownAt: _c,
-				...same
-			} = buildTimeline(
+			const plain = buildTimeline(
 				{ ...foldShowsLate, source: undefined },
 				{ showCards: "known" },
 			);
-			expect(rest).toEqual(same);
+			// The same hand but for its clock: the fold on which the record
+			// shows the cards has the time to turn them (`timingAt`), and in a
+			// hand from GGPoker no hand is shown on the fold.
+			const untimed = ({ record: _, shownAt: __, ...rest }: Timeline) => ({
+				...rest,
+				duration: 0,
+				frames: rest.frames.map((f) => ({
+					...f,
+					start: 0,
+					settled: 0,
+					end: 0,
+				})),
+			});
+			expect(untimed(late)).toEqual(untimed(plain));
+			expect([timingAt(late, foldStep), timingAt(plain, foldStep)]).toEqual([
+				"fold",
+				"show",
+			]);
+			const lateShown = late.shownAt;
 			// The record showed them at the same step either way.
 			expect(lateShown).toEqual({ 1: showdown, 2: showdown });
 			expect(
@@ -1383,12 +1397,18 @@ describe("a hand run twice", () => {
 				["Kc", "Qd", "5d", "5s", "Jd"],
 			],
 		});
-		// Every step has its kind's tween and hold, the second run's too.
+		// Every step has its timing's tween and hold, the second run's too.
 		for (const frame of timeline.frames) {
-			expect(frame.settled - frame.start).toBe(DURATIONS[frame.kind].tween);
-			expect(frame.end - frame.settled).toBe(DURATIONS[frame.kind].hold);
+			const timing = timingAt(timeline, frame.step);
+			expect(frame.settled - frame.start).toBe(DURATIONS[timing].tween);
+			expect(frame.end - frame.settled).toBe(DURATIONS[timing].hold);
 		}
-		expect(timeline.duration).toBe(30200);
+		// The second run's steps are streets and an award like any other.
+		expect(
+			timeline.frames
+				.filter((f) => f.run === 2)
+				.map((f) => timingAt(timeline, f.step)),
+		).toEqual(["street", "street", "award"]);
 	});
 
 	it("names the run on the board tweens of the second run only", () => {

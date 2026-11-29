@@ -40,7 +40,10 @@ export type Anchor = { at: "stack" | "bet"; seat: number } | { at: "pot" };
 
 /**
  * One animation between two steps. `begin` and `finish` are fractions of the
- * frame's tween, from 0 at `frame.start` to 1 at `frame.settled`.
+ * frame's tween, from 0 at `frame.start` to 1 at `frame.settled`, so each is
+ * a moment on the timeline: `start + begin * (settled - start)`, and the same
+ * with `finish`. They are the moments a card touches down or a pot leaves,
+ * where a sound would hang (issue #109).
  */
 export type Tween = { begin: number; finish: number } & (
 	| { type: "chips"; from: Anchor; to: Anchor; amount: number }
@@ -59,9 +62,16 @@ export interface Frame {
 	step: number;
 	kind: StepKind;
 	street: Street;
-	/** When the move into this step starts, in ms at normal speed. */
+	/**
+	 * When the move into this step starts, in ms at normal speed. From this
+	 * moment the step's action is announced: its tag is up, and the chips it
+	 * moves have left their stack.
+	 */
 	start: number;
-	/** When every tween has finished and the step stands still. */
+	/**
+	 * When every tween has finished and the step stands still: `INSTANT` after
+	 * `start` for a fold, a betting action or the blinds.
+	 */
 	settled: number;
 	/** When the next step starts. */
 	end: number;
@@ -240,15 +250,60 @@ export interface TimelineOptions {
 export const showsLate = (record: HandRecord) =>
 	record.source?.site === "GGPoker";
 
-/** Tween and hold time of each kind of step, in ms at normal speed. */
-export const DURATIONS: Record<StepKind, { tween: number; hold: number }> = {
-	deal: { tween: 700, hold: 500 },
-	posts: { tween: 500, hold: 700 },
-	action: { tween: 350, hold: 750 },
-	street: { tween: 900, hold: 800 },
-	showdown: { tween: 600, hold: 1200 },
-	award: { tween: 900, hold: 1800 },
+/**
+ * What sets a step's times: its kind, and for an action step whether it is a
+ * fold, or a step on which the record shows a hand (a fold that shows its
+ * cards). See `timingAt`.
+ */
+export type Timing = StepKind | "fold" | "show";
+
+/**
+ * How long anything moved by a fold, a betting action or the blinds takes, in
+ * ms at normal speed: the "instant" of the table's brief (`docs/design/table.md`,
+ * "Motion"), long enough to see where a chip came from and over before it can
+ * be watched.
+ */
+export const INSTANT = 100;
+
+/**
+ * Tween and hold time of each kind of step, in ms at normal speed: the motion
+ * table of the brief, which `motion.test.ts` reads and compares. The moves
+ * are short, so the hold sets the pace: how long a step stands to be read.
+ */
+export const DURATIONS: Record<Timing, { tween: number; hold: number }> = {
+	deal: { tween: 500, hold: 300 },
+	posts: { tween: INSTANT, hold: 600 },
+	fold: { tween: INSTANT, hold: 500 },
+	action: { tween: INSTANT, hold: 700 },
+	show: { tween: 300, hold: 700 },
+	street: { tween: 600, hold: 700 },
+	showdown: { tween: 400, hold: 1100 },
+	award: { tween: 500, hold: 1500 },
 };
+
+/**
+ * Which of `DURATIONS` times step `step`. It follows from the record alone,
+ * not from which way up the cards are drawn (`showCards`), so both views of
+ * a hand run on the same clock: an action step is a `show` when the record
+ * shows a hand on it (`shownAt`), a `fold` when its action is a fold, and an
+ * `action` otherwise.
+ */
+export function timingAt(
+	{ record, frames, shownAt }: Pick<Timeline, "record" | "frames" | "shownAt">,
+	step: number,
+): Timing {
+	const frame = frames[step];
+	if (frame.kind !== "action") return frame.kind;
+	if (Object.values(shownAt).includes(step)) return "show";
+	return record.actions[frame.actions[0]]?.type === "fold" ? "fold" : "action";
+}
+
+/**
+ * How far towards the middle of the table cards go as they leave, as a share
+ * of the way: a fold's, which are gone in `INSTANT`, and a hand mucked at
+ * the showdown, which has the showdown's time.
+ */
+const LEAVES = { fold: 0.2, muck: 0.6 };
 
 /**
  * The reading time of a note: a floor, then so much a character, up to a cap.
@@ -333,7 +388,6 @@ export function buildTimeline(
 
 	const frames: Frame[] = [];
 	const stills: Still[] = [];
-	let clock = 0;
 	/** The engine state the step being built shows. */
 	let stateIndex = 0;
 	const push = (
@@ -344,7 +398,6 @@ export function buildTimeline(
 		actions: number[] = [],
 		run?: 1 | 2,
 	) => {
-		const { tween, hold } = DURATIONS[kind];
 		const notes = actions
 			.map((i) => record.notes?.[i])
 			.filter((n): n is string => !!n);
@@ -353,9 +406,10 @@ export function buildTimeline(
 			step: frames.length,
 			kind,
 			street,
-			start: clock,
-			settled: clock + tween,
-			end: clock + tween + hold,
+			// The times are set once every step is known: see below.
+			start: 0,
+			settled: 0,
+			end: 0,
 			state: stateIndex,
 			actions,
 			note,
@@ -364,7 +418,6 @@ export function buildTimeline(
 			...(run && { run }),
 		});
 		stills.push(still);
-		clock += tween + hold;
 	};
 	const last = () => stills[stills.length - 1];
 
@@ -844,6 +897,18 @@ export function buildTimeline(
 		}
 	}
 
+	// The times, now that every step and what it shows is known: each step has
+	// the tween and the hold of its timing, one after another.
+	let clock = 0;
+	for (const frame of frames) {
+		const { tween, hold } =
+			DURATIONS[timingAt({ record, frames, shownAt }, frame.step)];
+		frame.start = clock;
+		frame.settled = clock + tween;
+		frame.end = clock + tween + hold;
+		clock = frame.end;
+	}
+
 	// Where no step turned the hands over before a card only one run has, the
 	// rows are apart for the whole hand.
 	if (twice)
@@ -1196,7 +1261,12 @@ export function sceneAt(timeline: Timeline, t: number): Scene {
 				if (tween.type === "dealHole")
 					card = { face, alpha: clamp(q * 3), travel: 1 - easeOut(q) };
 				else if (tween.type === "muck")
-					card = { face, alpha: 1 - q, travel: easeOut(q) * 0.6 };
+					card = {
+						face,
+						alpha: 1 - q,
+						travel:
+							easeOut(q) * LEAVES[frame.kind === "action" ? "fold" : "muck"],
+					};
 				else card = { face: q, alpha: 1, travel: 0 };
 			}
 			// The shown cards of a player who has folded stay on the seat. They
