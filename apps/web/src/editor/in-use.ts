@@ -1,11 +1,14 @@
 import { useEffect, useRef } from "react";
 
-/** What a person does on the page: a key, a pointer, typing, scrolling. */
-const INPUT = ["keydown", "pointerdown", "input", "wheel"] as const;
+/**
+ * What a person does on the page: a key, a pointer, typing, scrolling, and a
+ * press that comes as a click alone (assistive software may press that way).
+ */
+const INPUT = ["keydown", "pointerdown", "click", "input", "wheel"] as const;
 
 /**
  * Counts the input that has reached the page since the component mounted:
- * every key, pointer press, change to a field and turn of the wheel, in the
+ * every key, pointer press, click, change to a field and turn of the wheel, in the
  * page or in a dialog over it. The editor is "in use" from the first one
  * (`docs/design/editor.md`, "In use"), so nothing it does by itself may then
  * replace what is on screen.

@@ -8,7 +8,7 @@ import { useEditToken } from "@/replayer/saved-hands";
 import { Message, newer } from "@/replayer/saved-view";
 import { TopBar } from "@/replayer/ui";
 import { draftFromRecord } from "./model";
-import { EditorPage, type Stored, type Tab } from "./page";
+import { EditorPage, type Stored } from "./page";
 
 /** The hand as the editor opened it, with this browser's token for it. */
 interface Opened {
@@ -43,14 +43,6 @@ export function EditSavedHand({ publicId }: { publicId: string }) {
 	const [opened, setOpened] = useState<Opened | null>(null);
 	// Whether the open editor is in use; set by the editor.
 	const inUse = useRef<(() => boolean) | null>(null);
-	// The tab that is open, for a newer version opened in its place.
-	const tab = useRef<Tab | undefined>(undefined);
-	const onTab = useMemo(
-		() => (open: Tab) => {
-			tab.current = open;
-		},
-		[],
-	);
 	const openable =
 		alive && record && !newer(record) && editToken && updatedAt !== undefined
 			? { record, editToken, updatedAt }
@@ -86,8 +78,6 @@ export function EditSavedHand({ publicId }: { publicId: string }) {
 				publicId={publicId}
 				stored={stored}
 				inUse={inUse}
-				tab={tab.current}
-				onTab={onTab}
 			/>
 		);
 	if (hand.isPending || !alive || openable)
@@ -126,8 +116,6 @@ function Loaded(props: {
 	publicId: string;
 	stored: Stored | null | undefined;
 	inUse: { current: (() => boolean) | null };
-	tab: Tab | undefined;
-	onTab: (tab: Tab) => void;
 }) {
 	const [initial] = useState(() => draftFromRecord(props.opened.record));
 	const [saved] = useState(() => ({
@@ -141,8 +129,6 @@ function Loaded(props: {
 			saved={saved}
 			stored={props.stored}
 			inUse={props.inUse}
-			tab={props.tab}
-			onTab={props.onTab}
 		/>
 	);
 }
