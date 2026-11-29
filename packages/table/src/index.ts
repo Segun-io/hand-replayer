@@ -11,6 +11,8 @@ export {
 export { positionNames } from "./positions";
 export {
 	equityInSight,
+	handsInSight,
+	handsTurning,
 	layoutFor,
 	type Overlay,
 	type PlateForm,

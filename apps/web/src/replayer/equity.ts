@@ -1,5 +1,13 @@
 import type { Card } from "@hand-replayer/engine";
-import { boardAt, sceneAt, type Timeline } from "@hand-replayer/table";
+import { formatRatio } from "@hand-replayer/engine";
+import {
+	boardAt,
+	handsInSight,
+	handsTurning,
+	type Scene,
+	sceneAt,
+	type Timeline,
+} from "@hand-replayer/table";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 /** What the page asks the equity worker. */
@@ -153,6 +161,68 @@ export type StepEquity =
 	| { status: "none" }
 	| { status: "pending" | "failed"; spot: Spot }
 	| { status: "ready"; spot: Spot; bySeat: Record<number, number> };
+
+/**
+ * Whether the page's table of players may show `equity`, the equity of the
+ * step `scene` is drawn at: by the plates' rule (`handsInSight`, the rule of
+ * the table's `equityInSight`), so the table and the plates show a step's
+ * equity from the same moment. A step's equity holds from its start, while
+ * a showdown or a fold that shows is still turning the cards it counts.
+ */
+export function equityInSightOf(
+	timeline: Timeline,
+	scene: Scene,
+	equity: StepEquity,
+): boolean {
+	return (
+		equity.status === "none" || handsInSight(timeline, scene, equity.spot.seats)
+	);
+}
+
+/**
+ * The hands `scene`'s step turns face up that are not face up yet on it
+ * (the table's `handsTurning`), as a number with bit `seat` set for each:
+ * one value the page can hand the table of players, which changes only when
+ * one of those hands is face up, not on every frame of the move.
+ */
+export function turningMaskOf(timeline: Timeline, scene: Scene): number {
+	return handsTurning(timeline, scene).reduce(
+		(mask, seat) => mask | (1 << seat),
+		0,
+	);
+}
+
+/**
+ * What the table of players writes in a seat's equity cell at `step`.
+ * `inSight` is `equityInSightOf` for the scene on screen, and `turning` is
+ * `turningMaskOf` it. Until `inSight` holds the cell shows what it shows on
+ * a step with no equity: empty beside a hand the step is still turning over
+ * (or dealing) and that isn't face up yet, as beside any hand that is face
+ * down, and a dash beside the others, those already face up among them, so
+ * no figure or "…" tells what the cards don't show yet.
+ */
+export function equityCell(
+	timeline: Timeline,
+	step: number,
+	seat: number,
+	folded: boolean,
+	equity: StepEquity,
+	showAll: boolean,
+	inSight: boolean,
+	turning: number,
+): string {
+	if (folded) return "–";
+	// A hand that takes no part in equity. With every known hand shown that
+	// is one the record doesn't know. With cards hidden until they were
+	// shown it is every hand that is face down, known or not, and its cell
+	// is empty: "unknown" beside some of them would say who shows later.
+	if (!seenAt(timeline, step, seat)) return showAll ? "unknown" : "";
+	if (!inSight) return turning & (1 << seat) ? "" : "–";
+	if (equity.status === "pending") return "…";
+	if (equity.status !== "ready") return "–";
+	const share = equity.bySeat[seat];
+	return share === undefined ? "–" : formatRatio(share * 100, "percent");
+}
 
 /**
  * Equity for the step on screen. Every spot of the hand is worked out once,
