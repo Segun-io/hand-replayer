@@ -296,8 +296,11 @@ test("a pasted hand exports as Square 1:1, and each frame shows the moment it st
 	// equity is worked out, in the dark theme though the page is light.
 	test.setTimeout(120_000);
 	await pasteHand(page, mttText);
+	await page.getByRole("button", { name: "Switch to light theme" }).click();
 	const dialog = await setUp(page, "Square 1:1", 4);
 	await dialog.getByRole("switch", { name: "Stats and equity" }).click();
+	// The dialog starts at the page's theme, and the video has its own.
+	await expect(dialog.getByLabel("Theme")).toHaveValue("light");
 	await dialog.getByLabel("Theme").selectOption("dark");
 	// The video starts as the replay is: cards hidden until they were shown.
 	await expect(
