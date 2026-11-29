@@ -43,11 +43,7 @@ import {
 } from "@/replayer/hand-text";
 import { Stage } from "@/replayer/replay-view";
 import { editedHand } from "@/replayer/saved-hands";
-import {
-	SaveNotSent,
-	SaveUnanswered,
-	sendSave,
-} from "@/replayer/send-save";
+import { SaveNotSent, SaveUnanswered, sendSave } from "@/replayer/send-save";
 import {
 	absolute,
 	copy,

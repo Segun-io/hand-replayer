@@ -1553,6 +1553,36 @@ test("an input aimed at the note never goes into another field (review of #100, 
 	await expect(raise).toBeFocused();
 });
 
+test("a script that moves focus when the editor's own insert announces itself leaves another field alone, and the note gets what fits (review of #100, N19)", async ({
+	page,
+	context,
+}) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	const { note, editor, raise } = await noteAfterRaise(page);
+	const e270 = "e".repeat(270);
+	await note.evaluate((box: HTMLTextAreaElement) =>
+		box.setSelectionRange(270, 270),
+	);
+	// A paste of 100 into room for 10: the browser announces the paste, the
+	// editor refuses it and puts in what fits, which announces itself too.
+	// At that second `beforeinput` a script moves focus to "Raise to".
+	await raise.evaluate((other: HTMLInputElement) => {
+		let seen = 0;
+		const away = () => {
+			seen += 1;
+			if (seen < 2) return;
+			document.removeEventListener("beforeinput", away, true);
+			other.focus();
+		};
+		document.addEventListener("beforeinput", away, true);
+	});
+	await page.evaluate(() => navigator.clipboard.writeText("P".repeat(100)));
+	await page.keyboard.press("ControlOrMeta+V");
+	await expect(note).toHaveValue(`${e270}${"P".repeat(10)}`);
+	await expect(editor).toContainText("280 / 280");
+	await expect(raise).toHaveValue("7.25");
+});
+
 test("several characters put in at once keep what fits, with the caret after it and the status line (review of #100, N13)", async ({
 	page,
 }) => {

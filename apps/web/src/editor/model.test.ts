@@ -789,9 +789,10 @@ describe("a saved hand opened in the editor", () => {
 		).hands;
 		const hero = record.seats.find((s) => s.name === "Hero");
 		expect(hero?.cards).toEqual(["Ah", "Kd"]);
-		expect(record.showdown?.find((e) => e.seat === hero?.seat)?.cards).toEqual(
-			["Kd", "Ah"],
-		);
+		expect(record.showdown?.find((e) => e.seat === hero?.seat)?.cards).toEqual([
+			"Kd",
+			"Ah",
+		]);
 		const c = compile(draftFromRecord(record));
 		expect(c.problems).toEqual([]);
 		expect(c.record).toEqual({
@@ -835,9 +836,7 @@ describe("a saved hand opened in the editor", () => {
 			// And it is the same hand: no stored fingerprint moves.
 			const again = compile(draftFromRecord(stored)).record as HandRecord;
 			expect(fingerprint(again)).toBe(record.source?.fingerprint);
-			expect(recordToSave(again).source?.rawText).toBe(
-				record.source?.rawText,
-			);
+			expect(recordToSave(again).source?.rawText).toBe(record.source?.rawText);
 		},
 	);
 

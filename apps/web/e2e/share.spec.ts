@@ -584,9 +584,7 @@ test("a save that gets no answer gives up at its time limit, says the hand may h
 	// A token is good for one attempt: a new check is drawn for the next one,
 	// which only the person starts.
 	expect(
-		await page.evaluate(
-			() => (window as { checksDrawn?: number }).checksDrawn,
-		),
+		await page.evaluate(() => (window as { checksDrawn?: number }).checksDrawn),
 	).toBe(1);
 	await expect(save).toBeEnabled({ timeout: CLOUDFLARE_WAIT });
 	expect(calls.count).toBe(1);
