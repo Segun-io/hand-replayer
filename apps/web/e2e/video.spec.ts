@@ -224,7 +224,9 @@ test("a saved hand with a note exports as a 9:16 H.264 MP4 of the replay's lengt
 	// whole tenth of a second, so the rule keeps it as it is: the video is
 	// the hand's length and 2.6 s less the step's own hold more for the note.
 	expect(NOTE_READ).toBe(2600);
-	expect(noted.read).toBe(NOTE_READ);
+	expect(
+		buildTimeline(record, { showCards: "known" }).frames[noted.step].read,
+	).toBe(NOTE_READ);
 
 	// The same hand with Notes off: no bubble, so no step waits for the
 	// note, and the video is the hand without its note, here at 4×.
