@@ -12,6 +12,7 @@ import {
 	stats,
 	validate,
 } from "@hand-replayer/engine";
+import { graphemes } from "@hand-replayer/table";
 import { describe, expect, test } from "vitest";
 import {
 	addAction,
@@ -25,6 +26,7 @@ import {
 	draftFromRecord,
 	fitInsert,
 	fitNote,
+	historyFits,
 	NOTE_LENGTH,
 	NOTE_UNITS,
 	newDraft,
@@ -1631,5 +1633,156 @@ describe("the smaller findings of the review", () => {
 			caret: 0,
 			cut: null,
 		});
+	});
+
+	test("the note's input code: what the review of #88 found no test for (N13)", () => {
+		// What is kept stops short where the characters, joined, don't fit: "abc"
+		// over the X between two flag halves keeps the a, as the halves then
+		// stay two characters (280), where "ab" would make 281.
+		const halves = `${"a".repeat(277)}🇫X🇷`;
+		expect(noteLength(halves)).toBe(NOTE_LENGTH);
+		const at = halves.indexOf("X");
+		expect(fitInsert(halves, at, at + 1, "abc")).toEqual({
+			note: `${"a".repeat(277)}🇫a🇷`,
+			kept: "a",
+			caret: at + 1,
+			cut: "length",
+		});
+		// A change measured after it went in is never split inside a surrogate
+		// pair: the 😀 that became 😁 is what was put in, whole, and so what
+		// would be put back in the field.
+		const full = `${"a".repeat(279)}😀`;
+		const smiled = fitNote(full, `${"a".repeat(279)}😁xyz`);
+		expect(smiled).toEqual({
+			note: `${"a".repeat(279)}😁`,
+			kept: "😁",
+			caret: 281,
+			cut: "length",
+		});
+		// A note over the limit takes a change that brings it within both, even
+		// one with more code units: 30 letters of 300 replaced by 10 families.
+		const long = "a".repeat(300);
+		const family = "👨‍👩‍👧";
+		const within = fitInsert(long, 0, 30, family.repeat(10));
+		expect(within.note).toBe(`${family.repeat(10)}${"a".repeat(270)}`);
+		expect(within.note.length).toBeGreaterThan(long.length);
+		expect(noteFits(within.note)).toBe(true);
+	});
+
+	test("an undo or a redo in a note over the limit puts back what the note had (review N15)", () => {
+		const long = "n".repeat(5000);
+		const mtt = hand("pokerstars_mtt");
+		const d = draftFromRecord({ ...mtt, notes: { 12: long } });
+		const index = Number(Object.keys(d.notes)[0]);
+		// A backspace, then its undo: the note is whole again.
+		const shorter = setNote(d, index, long.slice(0, -1));
+		expect(shorter.notes[index]).toHaveLength(4999);
+		expect(setNote(shorter, index, long, 5000, long).notes[index]).toBe(long);
+		// The same text as a key is still refused.
+		expect(setNote(shorter, index, long, 5000)).toBe(shorter);
+		// Nothing longer than the note the editor opened with is taken back.
+		expect(historyFits(long, long)).toBe(true);
+		expect(historyFits(`${long}x`, long)).toBe(false);
+		expect(setNote(shorter, index, `${long}x`, 5001, long)).toBe(shorter);
+		// Nor more code units in fewer characters: 4,990 letters and a family
+		// of 19 units are 4,991 characters but 5,009 units.
+		const tones = "👨🏻‍👩🏻‍👧🏻‍👦🏻";
+		expect(historyFits(`${"n".repeat(4981)}${tones}`, long)).toBe(true);
+		expect(historyFits(`${"n".repeat(4990)}${tones}`, long)).toBe(false);
+		// Nor more characters in as many code units.
+		expect(historyFits("n".repeat(5001), `${"n".repeat(4982)}${tones}`)).toBe(
+			false,
+		);
+		// In a note within the limits, an undo is taken as any change is.
+		expect(historyFits("short", "")).toBe(true);
+		expect(historyFits("x".repeat(NOTE_LENGTH + 1), "")).toBe(false);
+	});
+
+	test("a seeded random check: no input removes the note's own text, and every note stays within both limits", {
+		timeout: 60_000,
+	}, () => {
+		// Mulberry32, so that a failure can be run again.
+		let seed = 93;
+		const random = () => {
+			seed = (seed + 0x6d2b79f5) | 0;
+			let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+			t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+			return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+		};
+		const pick = <T>(xs: readonly T[]) => xs[Math.floor(random() * xs.length)];
+		const parts = [
+			"a",
+			"b",
+			" ",
+			"\n",
+			"\u0301",
+			"ก",
+			"\u0e48",
+			"क",
+			"\u094d",
+			"🇫",
+			"🇷",
+			"👍",
+			"🏽",
+			"\u200d",
+			"👩",
+			"1\ufe0f\u20e3",
+			"👨‍👩‍👧",
+			"👨🏻‍👩🏻‍👧🏻‍👦🏻",
+			"😀",
+		];
+		const text = (n: number) =>
+			Array.from({ length: n }, () => pick(parts)).join("");
+		// A note at one limit or the other (the long emoji reach the code
+		// units first), or a few characters short of it.
+		const noteNear = () => {
+			const heavy = random() < 0.3;
+			const many = Array.from({ length: 300 }, () =>
+				heavy ? pick(parts.slice(16)) : pick(parts),
+			).join("");
+			const chars = graphemes(fitNote("", many).note);
+			return chars.slice(0, chars.length - Math.floor(random() * 6)).join("");
+		};
+		let checked = 0;
+		for (let run = 0; run < 375; run++) {
+			const old = noteNear();
+			// A caret can't stand inside a surrogate pair.
+			const stops = [0];
+			for (const point of old)
+				stops.push(stops[stops.length - 1] + point.length);
+			for (let k = 0; k < 8; k++) {
+				const a = pick(stops);
+				const b = random() < 0.7 ? a : pick(stops);
+				const [start, end] = a <= b ? [a, b] : [b, a];
+				const put = text(1 + Math.floor(random() * (random() < 0.5 ? 3 : 40)));
+				const head = old.slice(0, start);
+				const tail = old.slice(end);
+				const before = fitInsert(old, start, end, put);
+				const after = fitNote(old, head + put + tail, start + put.length);
+				const where = JSON.stringify({ run, k, start, end, put });
+				expect(noteFits(before.note), where).toBe(true);
+				if (before.note !== old) {
+					// The note's own text outside the selection is all there,
+					// code unit for code unit, and what went in is a start of
+					// the input, with the caret after it.
+					expect(before.note.startsWith(head), where).toBe(true);
+					expect(before.note.endsWith(tail), where).toBe(true);
+					expect(before.note.length, where).toBe(
+						head.length + before.kept.length + tail.length,
+					);
+					expect(put.startsWith(before.kept), where).toBe(true);
+					expect(before.caret, where).toBe(start + before.kept.length);
+				}
+				// Said before or measured after, the note is the same.
+				expect(after.note, where).toBe(before.note);
+				// And the text put back after the fact is whole: no half of a
+				// surrogate pair at either end.
+				expect(after.kept, where).not.toMatch(
+					/^[\udc00-\udfff]|[\ud800-\udbff]$/,
+				);
+				checked++;
+			}
+		}
+		expect(checked).toBe(3_000);
 	});
 });

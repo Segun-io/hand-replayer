@@ -742,6 +742,13 @@ test("a note longer than the editor allows is kept whole, and can only get short
 	await page.keyboard.press("Backspace");
 	await expect(editor).toContainText("4999 / 280");
 	await expect(note).toHaveValue("n".repeat(4999));
+	// The backspace can be undone, and the undo redone (review N15).
+	await page.keyboard.press("ControlOrMeta+Z");
+	await expect(note).toHaveValue("n".repeat(5000));
+	await expect(editor).toContainText("5000 / 280");
+	await page.keyboard.press("ControlOrMeta+Shift+Z");
+	await expect(note).toHaveValue("n".repeat(4999));
+	await expect(editor).toContainText("4999 / 280");
 });
 
 test("a key or a paste at a note's limit never removes the note's own text", async ({
@@ -974,6 +981,181 @@ test("a refused key, a cut paste and a cut drop leave the note's undo whole (rev
 	}
 	await cdp.send("Input.insertText", { text: "か" });
 	await expect(note).toHaveValue("e".repeat(280));
+});
+
+test("an input method's composition, a yank and a browser without execCommand keep the note's text, and its undo where they can (issue #93)", async ({
+	page,
+	context,
+}) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await openEditor(page);
+	await tab(page, "Actions").click();
+	await page.keyboard.press("f");
+	await log(page).getByRole("button", { name: "Player 4 folds" }).click();
+	const note = field(page, "Note");
+	const editor = log(page).locator("li", { has: note });
+	const full = editor.locator("[data-note-full]");
+	const caret = () =>
+		note.evaluate((box: HTMLTextAreaElement) => [
+			box.selectionStart,
+			box.selectionEnd,
+		]);
+	const paste = async (text: string) => {
+		await page.evaluate((t) => navigator.clipboard.writeText(t), text);
+		await page.keyboard.press("ControlOrMeta+V");
+	};
+	const undo = () => page.keyboard.press("ControlOrMeta+Z");
+	const redo = () => page.keyboard.press("ControlOrMeta+Shift+Z");
+	/** A note of `text`, typed as one input, with the caret at `at`. */
+	const fresh = async (text: string, at: number) => {
+		await note.fill("");
+		await note.focus();
+		await page.keyboard.insertText(text);
+		await note.evaluate(
+			(box: HTMLTextAreaElement, at) => box.setSelectionRange(at, at),
+			at,
+		);
+	};
+	const cdp = await context.newCDPSession(page);
+	/** An input method's composition through `steps`, ending in `text`. */
+	const compose = async (steps: string[], text: string) => {
+		for (const step of steps) {
+			await cdp.send("Input.imeSetComposition", {
+				text: step,
+				selectionStart: step.length,
+				selectionEnd: step.length,
+			});
+		}
+		await cdp.send("Input.insertText", { text });
+	};
+	const e = (n: number) => "e".repeat(n);
+	const letters = "abcdefghijklmnop";
+
+	// A composition with room for ten keeps its first ten, and one undo takes
+	// them out again: it is undone by the browser and what fits is put in.
+	await fresh(e(270), 100);
+	await compose(["a", "ab", letters], letters);
+	const cut = `${e(100)}${letters.slice(0, 10)}${e(170)}`;
+	await expect(note).toHaveValue(cut);
+	expect(await caret()).toEqual([110, 110]);
+	await expect(editor).toContainText("280 / 280");
+	await expect(full).toHaveAttribute("data-note-full", "length");
+	await undo();
+	await expect(note).toHaveValue(e(270));
+	expect(await caret()).toEqual([100, 100]);
+	await expect(editor).toContainText("270 / 280");
+	await redo();
+	await expect(note).toHaveValue(cut);
+
+	// Keys typed just before it stay when it is cut: the undo takes out only
+	// what the composition put in.
+	await fresh(e(260), 260);
+	await page.keyboard.type("abcd");
+	await compose(["x", "xyz".repeat(7)], "xyz".repeat(7));
+	await expect(note).toHaveValue(`${e(260)}abcd${"xyz".repeat(5)}x`);
+	await undo();
+	await expect(note).toHaveValue(`${e(260)}abcd`);
+	await expect(editor).toContainText("264 / 280");
+
+	// At the limit it is refused, and the undo history is whole: the next
+	// undo takes back what went in before it.
+	await fresh(e(275), 275);
+	await page.keyboard.insertText("12345");
+	await note.evaluate((box: HTMLTextAreaElement) =>
+		box.setSelectionRange(50, 50),
+	);
+	await compose(["k", "か"], "か");
+	await expect(note).toHaveValue(`${e(275)}12345`);
+	await expect(full).toHaveAttribute("data-note-full", "length");
+	await undo();
+	await expect(note).toHaveValue(e(275));
+
+	// Below the limit it arrives whole and once, and the counter follows it.
+	await fresh(e(100), 50);
+	await compose(["k", "か", "かん"], "漢字");
+	await expect(note).toHaveValue(`${e(50)}漢字${e(50)}`);
+	await expect(editor).toContainText("102 / 280");
+	await expect(full).toHaveCount(0);
+
+	// A full note selected, and pasted over with one character too big for
+	// the 4,480 code units: refused whole, the note and its selection stay.
+	await fresh(e(280), 0);
+	await page.keyboard.press("ControlOrMeta+A");
+	await paste(`a${"\u0301".repeat(5000)}`);
+	await expect(full).toHaveAttribute("data-note-full", "units");
+	await expect(note).toHaveValue(e(280));
+	expect(await caret()).toEqual([0, 280]);
+
+	// macOS's yank (Control-K, then Control-Y) is refused before it goes in
+	// when it doesn't fit, as a paste is. Only macOS has a kill ring.
+	if (process.platform === "darwin") {
+		await fresh(`${"k".repeat(20)}${e(250)}`, 0);
+		await page.keyboard.press("Control+K");
+		await expect(note).toHaveValue("");
+		await page.keyboard.insertText(e(270));
+		await page.keyboard.press("Control+Y");
+		await expect(note).toHaveValue(`${e(270)}${"k".repeat(10)}`);
+		await expect(full).toHaveAttribute("data-note-full", "length");
+		await undo();
+		await expect(note).toHaveValue(e(270));
+	}
+
+	// A browser whose execCommand can't insert, or that has none: the field
+	// is written instead, with what fits where it was put, and nothing of the
+	// note is lost (review N12).
+	for (const stub of ["false", "missing"] as const) {
+		await note.evaluate((_: HTMLTextAreaElement, stub) => {
+			// The page's own command, put back below.
+			(window as { ownExec?: unknown }).ownExec ??= document.execCommand;
+			Object.defineProperty(document, "execCommand", {
+				configurable: true,
+				value: stub === "false" ? () => false : undefined,
+			});
+		}, stub);
+		await fresh(`${"a".repeat(125)}${"b".repeat(125)}`, 125);
+		await paste("P".repeat(100));
+		await expect(note, stub).toHaveValue(
+			`${"a".repeat(125)}${"P".repeat(30)}${"b".repeat(125)}`,
+		);
+		expect(await caret(), stub).toEqual([155, 155]);
+		await expect(editor, stub).toContainText("280 / 280");
+		await expect(full, stub).toHaveAttribute("data-note-full", "length");
+		// A composition cut after it went in is written too, with the caret
+		// after what was kept.
+		await fresh(e(270), 100);
+		await expect(editor, stub).toContainText("270 / 280");
+		await compose(["a", "ab", letters], letters);
+		await expect(note, stub).toHaveValue(cut);
+		expect(await caret(), stub).toEqual([110, 110]);
+	}
+	// A browser whose undo takes out more than the composition, as one that
+	// joined it to the keys before it would: the note is written as it was,
+	// and the keys stay.
+	await note.evaluate(() => {
+		const own = (window as { ownExec?: typeof document.execCommand }).ownExec;
+		if (!own) throw new Error("The page's own execCommand wasn't kept.");
+		Object.defineProperty(document, "execCommand", {
+			configurable: true,
+			value: (name: string, ui?: boolean, value?: string) =>
+				name === "undo"
+					? own.call(document, "undo") && own.call(document, "undo")
+					: own.call(document, name, ui, value),
+		});
+	});
+	await fresh(e(275), 275);
+	await page.keyboard.insertText("12345");
+	await note.evaluate((box: HTMLTextAreaElement) =>
+		box.setSelectionRange(50, 50),
+	);
+	await compose(["k", "か"], "か");
+	await expect(note).toHaveValue(`${e(275)}12345`);
+	await expect(editor).toContainText("280 / 280");
+	await note.evaluate(() => {
+		Object.defineProperty(document, "execCommand", {
+			configurable: true,
+			value: (window as { ownExec?: unknown }).ownExec,
+		});
+	});
 });
 
 test("a stack waiting for the big blind can't be typed over, and comes back as it was", async ({

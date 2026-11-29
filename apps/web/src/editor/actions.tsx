@@ -36,6 +36,7 @@ import {
 	type Draft,
 	fitInsert,
 	fitNote,
+	historyFits,
 	isMoney,
 	legalAt,
 	type Next,
@@ -336,24 +337,37 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 		sized ? amountText(action.amount, money) : "",
 	);
 	const note = draft.notes[index] ?? "";
+	// The note the editor opened with: an undo or a redo may put back as
+	// much (`historyFits`).
+	const [opened] = useState(note);
 	// Only another program writes a note longer than the editor's own.
 	const tooLong = !noteFits(note);
 	// The limit that stopped the last key or paste, said until the next one
 	// goes in whole.
 	const [full, setFull] = useState<NoteLimit | null>(null);
+	// An input method's composition while it is under way: the field shows it
+	// as the browser has it, and it is measured when it ends.
+	const [composing, setComposing] = useState<string | null>(null);
+	// Set while the field is changed by the editor's own commands below, so
+	// that the inputs they make aren't taken for the user's.
+	const busy = useRef(false);
+	// The field's text when an input was last measured, so that the end of a
+	// composition already measured isn't measured again.
+	const settled = useRef(note);
 	// Both limits are kept here, not by `maxLength`, which counts code units
 	// and would cut inside a character: what doesn't fit of an input is left
 	// out, and the note's own text stays. An input that says before it goes
 	// in what it puts where (`insertedText`) is kept from going in when it
 	// doesn't fit, and what fits of it is put in by the browser, so the
 	// browser's undo history stays whole: one undo takes out what went in.
-	// Any other input, such as an input method's composition, is cut after
-	// it went in (`onChange` below), which rewrites the field.
+	// Any other input, such as an input method's composition or a spelling
+	// fix, is measured after it went in (`settle`).
 	const area = useRef<HTMLTextAreaElement>(null);
 	useEffect(() => {
 		const box = area.current;
 		if (!box) return;
 		const onBeforeInput = (event: InputEvent) => {
+			if (busy.current) return;
 			const data = insertedText(event);
 			if (data === null || !event.cancelable) return;
 			const start = box.selectionStart;
@@ -361,13 +375,11 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 			const kept = fitInsert(box.value, start, end, data);
 			if (kept.kept === data) return;
 			event.preventDefault();
-			if (
-				kept.kept !== "" &&
-				!document.execCommand("insertText", false, kept.kept)
-			) {
+			if (kept.kept !== "" && !command("insertText", kept.kept)) {
 				// A browser that can't insert text by script: the field is
-				// written, as an input that is cut after it went in.
+				// written, and its undo history is lost.
 				box.setRangeText(kept.kept, start, end, "end");
+				settled.current = box.value;
 				change((d) => setNote(d, index, box.value, box.selectionEnd));
 			}
 			setFull(kept.cut);
@@ -375,6 +387,61 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 		box.addEventListener("beforeinput", onBeforeInput);
 		return () => box.removeEventListener("beforeinput", onBeforeInput);
 	}, [change, index]);
+	/**
+	 * Measures an input that went in before it could be: what doesn't fit of
+	 * it comes out again. It is taken out through the browser's own history
+	 * where it can be, so that the field's undo stays whole: the input is
+	 * undone, and what fits of it is put in its place by the browser, so one
+	 * undo brings back the note as it was before the input. Where that can't
+	 * be done, or doesn't give the note it should, the field is written, and
+	 * its undo history is lost.
+	 */
+	const settle = (box: HTMLTextAreaElement, type: string) => {
+		setComposing(null);
+		const text = box.value;
+		const end = box.selectionEnd;
+		const history = type === "historyUndo" || type === "historyRedo";
+		if (history && historyFits(text, opened)) {
+			settled.current = text;
+			setFull(null);
+			change((d) => setNote(d, index, text, end, opened));
+			return;
+		}
+		const kept = fitNote(note, text, end);
+		if (kept.note !== text) {
+			// Where what was put in starts and ends in the note as it was.
+			const from = kept.caret - kept.kept.length;
+			const to = note.length - (kept.note.length - kept.caret);
+			let undone = false;
+			busy.current = true;
+			try {
+				// An undo or a redo isn't stepped through again.
+				if (!history && command("undo") && box.value === note) {
+					if (kept.kept === "") undone = true;
+					else {
+						box.setSelectionRange(from, to);
+						undone =
+							command("insertText", kept.kept) && box.value === kept.note;
+					}
+				}
+			} finally {
+				busy.current = false;
+			}
+			if (!undone) {
+				box.value = kept.note;
+				box.setSelectionRange(kept.caret, kept.caret);
+			}
+		}
+		settled.current = box.value;
+		setFull(kept.note === text ? null : kept.cut);
+		change((d) => setNote(d, index, text, end));
+	};
+	// The end of a composition, which some browsers say with an input and
+	// some only with `compositionend`, and some with both.
+	const composed = (box: HTMLTextAreaElement) => {
+		setComposing(null);
+		if (box.value !== settled.current) settle(box, "insertCompositionText");
+	};
 	// What the engine allows where this action is made.
 	const legal = useMemo(() => {
 		if (!sized || !compiled.shown) return undefined;
@@ -405,7 +472,7 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 						Note
 					</label>
 					<span className={`${label} tabular-nums`}>
-						{noteLength(note)} / {NOTE_LENGTH}
+						{noteLength(composing ?? note)} / {NOTE_LENGTH}
 					</span>
 				</div>
 				<textarea
@@ -417,20 +484,17 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 					}
 					placeholder="What to notice about this action"
 					className={`${field} w-full resize-y px-3 py-2 text-[15px] leading-[1.4] placeholder:text-muted-foreground`}
-					value={note}
+					value={composing ?? note}
 					onChange={(event) => {
-						// An input that went in before it could be measured.
+						if (busy.current) return;
 						const box = event.target;
-						const text = box.value;
-						const end = box.selectionEnd;
-						const kept = fitNote(note, text, end);
-						if (kept.note !== text) {
-							box.value = kept.note;
-							box.setSelectionRange(kept.caret, kept.caret);
-						}
-						setFull(kept.note === text ? null : kept.cut);
-						change((d) => setNote(d, index, text, end));
+						const input = event.nativeEvent as InputEvent;
+						// A composition under way is left as it is until it ends.
+						if (input.isComposing) setComposing(box.value);
+						else if (/Composition$/.test(input.inputType ?? "")) composed(box);
+						else settle(box, input.inputType ?? "");
 					}}
+					onCompositionEnd={(event) => composed(event.currentTarget)}
 				/>
 				{tooLong && (
 					<p
@@ -1120,13 +1184,30 @@ export function Key({
 }
 
 /**
+ * Runs one of the browser's editing commands on the field that has focus, as
+ * the user's own input, into its undo history: `false` where it can't, as in
+ * a browser that has dropped `execCommand`, which is deprecated.
+ */
+function command(name: "insertText" | "undo", value?: string): boolean {
+	try {
+		return (
+			typeof document.execCommand === "function" &&
+			document.execCommand(name, false, value)
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
  * What an input will put in a note, said before it goes in, at the field's
- * selection: a key, Enter, a paste or a drop. `null` for any other input,
- * which is measured after it went in: an input method's composition (whose
- * text changes until it ends, and which some browsers don't let a page
- * refuse), a replacement such as autocorrect's, a spelling fix or the
- * system's text replacement (which may replace text other than the
- * selection), and the rest.
+ * selection: a key, Enter, a paste, a drop or a yank (macOS's Control-Y).
+ * `null` for any other input, which is measured after it went in: an input
+ * method's composition (whose text changes until it ends, and which some
+ * browsers don't let a page refuse), a replacement such as autocorrect's, a
+ * spelling fix or the system's text replacement (which may replace text
+ * other than the selection, and no browser says which in a text field), and
+ * the rest.
  */
 function insertedText(event: InputEvent): string | null {
 	if (event.isComposing) return null;
@@ -1138,6 +1219,9 @@ function insertedText(event: InputEvent): string | null {
 		case "insertLineBreak":
 		case "insertParagraph":
 			text = "\n";
+			break;
+		case "insertFromYank":
+			text = event.data;
 			break;
 		case "insertFromPaste":
 		case "insertFromDrop":

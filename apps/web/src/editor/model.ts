@@ -1601,15 +1601,38 @@ export function fitNote(old: string, text: string, end?: number): FittedNote {
 	);
 }
 
-/** An action's note, as `fitNote` keeps it. */
+/**
+ * Whether a step back or forward through the field's own history (undo or
+ * redo) may put `text` in a note the editor opened as `opened`: when it is
+ * within both limits, or no longer than `opened` in characters and in code
+ * units. Every text the history holds is one the note had in this editor, so
+ * in a note longer than the limits, which only another program writes, a
+ * deletion can be undone (review of #88, N15).
+ */
+export function historyFits(text: string, opened: string): boolean {
+	return (
+		noteFits(text) ||
+		(text.length <= opened.length && noteLength(text) <= noteLength(opened))
+	);
+}
+
+/**
+ * An action's note, as `fitNote` keeps it. With `opened`, the note the editor
+ * opened with, the text is an undo or a redo, and is taken whole when
+ * `historyFits` says it may be.
+ */
 export function setNote(
 	draft: Draft,
 	index: number,
 	text: string,
 	end?: number,
+	opened?: string,
 ): Draft {
 	const { [index]: old = "", ...rest } = draft.notes;
-	const { note } = fitNote(old, text, end);
+	const { note } =
+		opened !== undefined && historyFits(text, opened)
+			? { note: text }
+			: fitNote(old, text, end);
 	if (note === old) return draft;
 	return { ...draft, notes: note ? { ...rest, [index]: note } : rest };
 }
