@@ -145,6 +145,10 @@ export function strokeRect(
 		w: r.w - width,
 		h: r.h - width,
 	};
+	// A card seen nearly edge-on while it turns over is narrower than its
+	// border: there is no room for the line, and a rectangle of negative size
+	// has no path (a negative corner radius throws).
+	if (inset.w < 0 || inset.h < 0) return;
 	roundRect(ctx, inset, Math.max(0, radius - width / 2));
 	ctx.strokeStyle = color;
 	ctx.lineWidth = width;

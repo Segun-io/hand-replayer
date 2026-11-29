@@ -1,9 +1,24 @@
-import { type HandRecord, replay, validate } from "@hand-replayer/engine";
+import {
+	awardPots,
+	type HandRecord,
+	rankShowdown,
+	replay,
+	validate,
+} from "@hand-replayer/engine";
 import { describe, expect, it } from "vitest";
-import { fixtures, headsUpCash, nineHanded, sidePotShowdown } from "./fixtures";
+import {
+	fixtures,
+	headsUpCash,
+	nineHanded,
+	runTwice,
+	runTwicePreflop,
+	sidePotShowdown,
+} from "./fixtures";
 import {
 	advance,
+	boardAt,
 	buildTimeline,
+	DURATIONS,
 	holdLength,
 	playLength,
 	readingTime,
@@ -11,6 +26,7 @@ import {
 	type Scene,
 	sceneAt,
 	stepAt,
+	type Timeline,
 	timelineTimeAt,
 	withoutNotes,
 } from "./timeline";
@@ -103,6 +119,9 @@ describe("buildTimeline", () => {
 			expect(tl.states).toEqual(replay(record));
 			for (const frame of tl.frames) {
 				if (frame.kind === "award") continue;
+				// The second run of a hand run twice is dealt after the engine's
+				// last state, once the first run's share of the pot has been paid.
+				if (frame.run === 2) continue;
 				const scene = sceneAt(tl, frame.settled);
 				const engine = tl.states[frame.state];
 				expect(scene.seats.map((s) => [s.seat, s.stack])).toEqual(
@@ -729,5 +748,403 @@ describe("reading time", () => {
 				hasNotes: false,
 			});
 		}
+	});
+});
+
+describe("a hand run twice", () => {
+	const timeline = buildTimeline(runTwice);
+	const steps = timeline.frames.map(
+		(f) => `${f.kind} ${f.street}${f.run ? ` run ${f.run}` : ""}`,
+	);
+	const stepOf = (kind: string, street: string, run?: 1 | 2) => {
+		const frame = timeline.frames.find(
+			(f) => f.kind === kind && f.street === street && f.run === run,
+		);
+		if (!frame) throw new Error(`No ${kind} step on the ${street}`);
+		return frame;
+	};
+	const settled = (kind: string, street: string, run?: 1 | 2) =>
+		sceneAt(timeline, stepOf(kind, street, run).settled);
+	const cards = (board: { card: string }[]) => board.map((c) => c.card);
+
+	/**
+	 * What the award steps push to each seat on each run: the chips that fly
+	 * from the pot to a stack on the award step of that run.
+	 */
+	const pushed = (hand: Timeline) =>
+		([1, 2] as const).map((run) => {
+			const award = hand.frames.filter(
+				(f) => f.kind === "award" && f.run === run,
+			);
+			expect(award).toHaveLength(1);
+			const bySeat: Record<number, number> = Object.fromEntries(
+				hand.record.seats.map((s) => [s.seat, 0]),
+			);
+			for (const tween of award[0].tweens)
+				if (tween.type === "chips") {
+					expect(tween.from).toEqual({ at: "pot" });
+					if (tween.to.at !== "stack") throw new Error("Not to a stack");
+					bySeat[tween.to.seat] += tween.amount;
+				}
+			return bySeat;
+		});
+	/** What the engine awards each seat for the whole hand. */
+	const engineAwards = (hand: Timeline) => {
+		const final = hand.states[hand.states.length - 1];
+		const ranks = rankShowdown(hand.record, final.pots);
+		if (!ranks) throw new Error("The record doesn't settle the pots");
+		return awardPots(final, { ...ranks, rake: hand.record.rake });
+	};
+
+	it("deals the second run after the first, with an award after each", () => {
+		expect(steps.slice(13)).toEqual([
+			"action flop",
+			// The hands turn over; the turn and river are the first run's.
+			"showdown flop",
+			"street turn run 1",
+			"street river run 1",
+			"award river run 1",
+			"street turn run 2",
+			"street river run 2",
+			"award river run 2",
+		]);
+		expect(timeline.runs).toEqual({
+			shared: 3,
+			boards: [
+				["Kc", "Qd", "5d", "8d", "2s"],
+				["Kc", "Qd", "5d", "5s", "Jd"],
+			],
+		});
+		// Every step has its kind's tween and hold, the second run's too.
+		for (const frame of timeline.frames) {
+			expect(frame.settled - frame.start).toBe(DURATIONS[frame.kind].tween);
+			expect(frame.end - frame.settled).toBe(DURATIONS[frame.kind].hold);
+		}
+		expect(timeline.duration).toBe(30200);
+	});
+
+	it("names the run on the board tweens of the second run only", () => {
+		const boardTweens = (kind: string, street: string, run: 1 | 2) =>
+			stepOf(kind, street, run).tweens.filter((tw) => tw.type === "dealBoard");
+		expect(boardTweens("street", "turn", 1)).toEqual([
+			expect.not.objectContaining({ run: expect.anything() }),
+		]);
+		expect(boardTweens("street", "turn", 2)).toEqual([
+			expect.objectContaining({ index: 3, run: 2 }),
+		]);
+		expect(boardTweens("street", "river", 2)).toEqual([
+			expect.objectContaining({ index: 4, run: 2 }),
+		]);
+	});
+
+	it("pushes to each winner on each run what the engine awards", () => {
+		// Villain's flush wins the first run, the hero's full house the second.
+		// The pot is 40,100 and the rake 325, which leaves an odd 39,775: the
+		// first run pays 19,888 and the second 19,887, as `awardPots` splits it.
+		const [first, second] = pushed(timeline);
+		expect(first).toEqual({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 19888 });
+		expect(second).toEqual({ 1: 0, 2: 0, 3: 0, 4: 19887, 5: 0, 6: 0 });
+		const whole = engineAwards(timeline);
+		expect(whole).toEqual({ 1: 0, 2: 0, 3: 0, 4: 19887, 5: 0, 6: 19888 });
+		for (const seat of Object.keys(whole))
+			expect(first[+seat] + second[+seat]).toBe(whole[+seat]);
+		expect(timeline.outcome).toEqual({
+			kind: "awarded",
+			awards: whole,
+			runs: [first, second],
+		});
+		// And the stacks end where the engine's awards put them.
+		const end = sceneAt(timeline, timeline.duration);
+		const final = timeline.states[timeline.states.length - 1];
+		for (const p of final.players)
+			expect(seatOf(end, p.seat).stack).toBe(p.stack + whole[p.seat]);
+	});
+
+	it("pushes the engine's amounts whatever the rake, the pots and the ties", () => {
+		// The first run is a tie (both make the same straight) and the villain's
+		// flush wins the second.
+		const tied: HandRecord = {
+			...runTwice,
+			seats: runTwice.seats.map((s) =>
+				s.seat === 4 ? { ...s, cards: ["Ah", "Js"] } : s,
+			),
+			board: { flop: ["Kc", "Qd", "5d"], turn: "Td", river: "2s" },
+			secondBoard: { flop: ["Kc", "Qd", "5d"], turn: "9d", river: "2d" },
+			showdown: [
+				{ seat: 6, type: "show", cards: ["Ad", "Jh"] },
+				{ seat: 4, type: "show", cards: ["Ah", "Js"] },
+			],
+		};
+		let hands = 0;
+		let odd = 0;
+		for (const record of [runTwice, runTwicePreflop, tied])
+			for (const rake of [0, 1, 2, 3, 325, 326, 500, 12725, 12726, 40100]) {
+				const pot = sum(
+					replay(record)
+						.at(-1)
+						?.pots.map((p) => p.amount) ?? [],
+				);
+				if (rake > pot) continue;
+				const hand = buildTimeline({ ...record, rake });
+				const [first, second] = pushed(hand);
+				const whole = engineAwards(hand);
+				for (const seat of Object.keys(whole))
+					expect(first[+seat] + second[+seat]).toBe(whole[+seat]);
+				// The first run never pays less than the second: it has the odd chips.
+				const paid = [first, second].map((run) => sum(Object.values(run)));
+				expect(paid[0] + paid[1]).toBe(pot - rake);
+				expect(paid[0]).toBeGreaterThanOrEqual(paid[1]);
+				odd += paid[0] - paid[1];
+				hands++;
+			}
+		expect(hands).toBe(30);
+		expect(odd).toBeGreaterThan(5);
+		// The tie: the first run's 19,888 is shared, the second goes to one.
+		const [first, second] = pushed(buildTimeline(tied));
+		expect([first[4], first[6]]).toEqual([9944, 9944]);
+		expect([second[4], second[6]]).toEqual([0, 19887]);
+	});
+
+	it("shows the cards both runs share once, and each run's own in its row", () => {
+		const end = sceneAt(timeline, timeline.duration);
+		expect(cards(end.board)).toEqual(["Kc", "Qd", "5d", "8d", "2s"]);
+		expect(end.runs).toMatchObject({ shared: 3, fork: 1 });
+		// The second run's own cards only: the flop is not among them.
+		expect(cards(end.runs?.board ?? [])).toEqual(["5s", "Jd"]);
+		const all = [...cards(end.board), ...cards(end.runs?.board ?? [])];
+		expect(new Set(all).size).toBe(7);
+	});
+
+	it("keeps the board in one row until the hands are turned over", () => {
+		const showdown = stepOf("showdown", "flop");
+		for (const frame of timeline.frames.slice(0, showdown.step))
+			expect(sceneAt(timeline, frame.settled).runs).toMatchObject({
+				fork: 0,
+				board: [],
+			});
+		// The rows part during the step that flips the hands.
+		expect(showdown.tweens.map((tw) => tw.type).sort()).toEqual([
+			"flip",
+			"fork",
+		]);
+		const mid = sceneAt(timeline, (showdown.start + showdown.settled) / 2);
+		expect(mid.runs?.fork).toBeGreaterThan(0);
+		expect(mid.runs?.fork).toBeLessThan(1);
+		for (const frame of timeline.frames.slice(showdown.step))
+			expect(sceneAt(timeline, frame.settled).runs?.fork).toBe(1);
+	});
+
+	it("deals the second run's cards only on its own steps", () => {
+		expect(settled("award", "river", 1).runs?.board).toEqual([]);
+		const turn = stepOf("street", "turn", 2);
+		// Nothing yet when the step starts; the card drops in during it.
+		expect(sceneAt(timeline, turn.start).runs?.board).toEqual([]);
+		const late = sceneAt(
+			timeline,
+			turn.start + (turn.settled - turn.start) * 0.6,
+		);
+		expect(late.runs?.board).toEqual([
+			expect.objectContaining({ card: "5s", drop: expect.any(Number) }),
+		]);
+		expect(late.runs?.board[0].drop).toBeGreaterThan(0);
+		// The first run's board is all there and doesn't move again.
+		expect(late.board.every((c) => c.drop === 0 && c.alpha === 1)).toBe(true);
+		expect(cards(settled("street", "turn", 2).runs?.board ?? [])).toEqual([
+			"5s",
+		]);
+		expect(cards(settled("street", "river", 2).runs?.board ?? [])).toEqual([
+			"5s",
+			"Jd",
+		]);
+	});
+
+	it("leaves the second run's share in the pot until it is paid", () => {
+		expect(settled("street", "river", 1)).toMatchObject({
+			potTotal: 40100,
+			potChips: 40100,
+		});
+		// The first run's share and the rake leave together.
+		const first = stepOf("award", "river", 1);
+		expect(sceneAt(timeline, first.settled)).toMatchObject({
+			potTotal: 19887,
+			potChips: 19887,
+			pots: [{ amount: 19887, eligible: [4, 6] }],
+		});
+		expect(settled("street", "river", 2).potTotal).toBe(19887);
+		expect(sceneAt(timeline, timeline.duration)).toMatchObject({
+			potTotal: 0,
+			pots: [],
+		});
+		// The pots add up to the pot at every moment of both awards.
+		for (const run of [1, 2] as const) {
+			const award = stepOf("award", "river", run);
+			for (let t = award.start; t <= award.end; t += 23) {
+				const scene = sceneAt(timeline, t);
+				expect(sum(scene.pots.map((p) => p.amount))).toBe(scene.potTotal);
+				expect(scene.potChips).toBe(scene.potTotal);
+			}
+		}
+	});
+
+	it("tags each winner with the run they won, and keeps the tags to the end", () => {
+		const wins = (scene: Scene) =>
+			Object.fromEntries(
+				scene.seats
+					.filter((s) => s.tag?.tone === "win")
+					.map((s) => [s.seat, [s.tag?.runs, s.tag?.amount, s.tag?.fresh]]),
+			);
+		expect(wins(settled("award", "river", 1))).toEqual({
+			6: [[1], 19888, true],
+		});
+		// Still tagged while the second run is dealt, but no longer fresh.
+		expect(wins(settled("street", "river", 2))).toEqual({
+			6: [[1], 19888, false],
+		});
+		expect(wins(sceneAt(timeline, timeline.duration))).toEqual({
+			6: [[1], 19888, false],
+			4: [[2], 19887, true],
+		});
+	});
+
+	it("says which board each step's numbers are about", () => {
+		const board = (kind: string, street: string, run?: 1 | 2) =>
+			boardAt(timeline, stepOf(kind, street, run).step);
+		expect(board("showdown", "flop")).toEqual({
+			board: ["Kc", "Qd", "5d"],
+			dead: [],
+		});
+		expect(board("street", "turn", 1)).toEqual({
+			board: ["Kc", "Qd", "5d", "8d"],
+			dead: [],
+		});
+		expect(board("award", "river", 1).board).toHaveLength(5);
+		// The second run is dealt from a deck without the first run's own cards.
+		expect(board("street", "turn", 2)).toEqual({
+			board: ["Kc", "Qd", "5d", "5s"],
+			dead: ["8d", "2s"],
+		});
+		expect(board("award", "river", 2)).toEqual({
+			board: ["Kc", "Qd", "5d", "5s", "Jd"],
+			dead: ["8d", "2s"],
+		});
+	});
+
+	it("runs a whole board twice when the players are all in before the flop", () => {
+		const hand = buildTimeline(runTwicePreflop);
+		expect(hand.runs?.shared).toBe(0);
+		expect(
+			hand.frames
+				.filter((f) => f.run)
+				.map((f) => `${f.kind} ${f.street} run ${f.run}`),
+		).toEqual([
+			"street flop run 1",
+			"street turn run 1",
+			"street river run 1",
+			"award river run 1",
+			"street flop run 2",
+			"street turn run 2",
+			"street river run 2",
+			"award river run 2",
+		]);
+		const flop = hand.frames.find((f) => f.run === 2 && f.street === "flop");
+		expect(
+			flop?.tweens.map((tw) => tw.type === "dealBoard" && [tw.index, tw.run]),
+		).toEqual([
+			[0, 2],
+			[1, 2],
+			[2, 2],
+		]);
+		// The short stack wins the main pot on the first run; the hero wins the
+		// side pot on it, and both pots on the second.
+		const [first, second] = pushed(hand);
+		expect(first).toMatchObject({ 3: 6113, 7: 48125, 9: 0 });
+		expect(second).toMatchObject({ 3: 0, 7: 54237, 9: 0 });
+		expect(engineAwards(hand)).toMatchObject({ 3: 6113, 7: 102362, 9: 0 });
+		// After the first run the pot tag lists what is left of each pot.
+		const paid = hand.frames.find((f) => f.kind === "award" && f.run === 1);
+		expect(sceneAt(hand, paid?.settled ?? 0).pots).toEqual([
+			{ amount: 6112, eligible: [3, 7, 9] },
+			{ amount: 48125, eligible: [7, 9] },
+		]);
+		// A player who wins on both runs has both on the tag, and the total.
+		const end = sceneAt(hand, hand.duration);
+		expect(seatOf(end, 7).tag).toMatchObject({ runs: [1, 2], amount: 102362 });
+		expect(seatOf(end, 3).tag).toMatchObject({ runs: [1], amount: 6113 });
+		expect(cards(end.runs?.board ?? [])).toEqual([
+			"Qd",
+			"7s",
+			"3c",
+			"Td",
+			"6h",
+		]);
+	});
+
+	it("deals both boards and names no winner when the cards can't settle it", () => {
+		// Only the hero's cards are known.
+		const { showdown: _, ...unseen } = runTwice;
+		const hand = buildTimeline(unseen);
+		expect(hand.outcome).toEqual({ kind: "undecided" });
+		expect(hand.frames.some((f) => f.kind === "award")).toBe(false);
+		expect(hand.frames.at(-1)).toMatchObject({
+			kind: "street",
+			street: "river",
+			run: 2,
+		});
+		const end = sceneAt(hand, hand.duration);
+		expect(end.undecided).toBe(true);
+		expect(end.potTotal).toBe(40100);
+		expect(cards(end.runs?.board ?? [])).toEqual(["5s", "Jd"]);
+		expect(end.seats.some((s) => s.tag?.tone === "win")).toBe(false);
+	});
+
+	it("has its rows apart from the first step when a bet follows the shared cards", () => {
+		// No site writes this: the boards share no card, yet the last bet was
+		// on the flop, so no step turns the hands over before the first flop.
+		const hand = buildTimeline({
+			...runTwice,
+			secondBoard: { flop: ["9h", "8h", "2c"], turn: "5s", river: "Jd" },
+		});
+		expect(hand.runs?.shared).toBe(0);
+		expect(
+			hand.frames.some((f) => f.tweens.some((t) => t.type === "fork")),
+		).toBe(false);
+		for (const frame of hand.frames)
+			expect(sceneAt(hand, frame.settled).runs?.fork).toBe(1);
+		expect(sceneAt(hand, 0).runs?.fork).toBe(1);
+	});
+});
+
+describe("a second board on a hand that was not run twice", () => {
+	const same = (record: HandRecord, secondBoard: HandRecord["secondBoard"]) => {
+		const withBoard = { ...record, secondBoard };
+		expect(validate(withBoard)).toEqual([]);
+		const { record: _a, ...plain } = buildTimeline(record);
+		const { record: _b, ...other } = buildTimeline(withBoard);
+		expect(other).toEqual(plain);
+		expect(other.runs).toBeUndefined();
+		for (const frame of plain.frames) expect(frame).not.toHaveProperty("run");
+		// And every scene is the same, standing still and part-way.
+		const [a, b] = [buildTimeline(record), buildTimeline(withBoard)];
+		for (let t = 0; t <= a.duration; t += 97)
+			expect(sceneAt(b, t)).toEqual(sceneAt(a, t));
+		expect(sceneAt(b, 0)).not.toHaveProperty("runs");
+	};
+
+	it("changes nothing when the hand ended without a showdown", () => {
+		same(headsUpCash, { flop: ["Qh", "8d", "3c"], turn: "9s" });
+	});
+
+	it("changes nothing when the second board is short of five cards", () => {
+		same(sidePotShowdown, { flop: ["Kh", "9s", "4s"], turn: "7d" });
+	});
+
+	it("changes nothing when the hand is not finished", () => {
+		const unfinished = {
+			...runTwice,
+			actions: runTwice.actions.slice(0, -1),
+			board: { flop: runTwice.board.flop },
+		};
+		const { showdown: _s, notes: _n, secondBoard, ...record } = unfinished;
+		same(record, secondBoard);
 	});
 });

@@ -4,7 +4,7 @@ import {
 	type HandRecord,
 	type Street,
 } from "@hand-replayer/engine";
-import type { StepKind, Timeline } from "@hand-replayer/table";
+import { boardAt, type StepKind, type Timeline } from "@hand-replayer/table";
 
 /** Suit signs, with the selector that keeps them text and never an emoji. */
 export const SUIT_SIGNS = {
@@ -74,6 +74,8 @@ export interface LogRow {
 	cards: Card[];
 	/** The note on the step's action. */
 	note: string | null;
+	/** In a hand run twice, the run the step belongs to (`Frame.run`). */
+	run?: 1 | 2;
 }
 
 /**
@@ -95,6 +97,7 @@ export function logRows(
 			text,
 			cards,
 			note: frame.note,
+			...(frame.run && { run: frame.run }),
 		});
 		switch (frame.kind) {
 			case "deal":
@@ -136,21 +139,28 @@ export function logRows(
 				);
 			}
 			case "street": {
-				const shown = states[frame.state].board;
+				// The board of the step's run, in a hand run twice.
+				const shown = boardAt(timeline, frame.step).board;
 				const dealt = frame.street === "flop" ? 3 : 1;
-				return row(STREET_NAMES[frame.street], shown.slice(-dealt));
+				return row(
+					`${STREET_NAMES[frame.street]}${frame.run ? ` · run ${frame.run}` : ""}`,
+					shown.slice(-dealt),
+				);
 			}
 			case "showdown":
 				return row("Showdown");
 		}
-		// The award: who collected what.
+		// The award: who collected what. In a hand run twice each run has its
+		// own award, and its row says what that run paid.
+		if (outcome.kind !== "awarded") return row("Pot awarded");
+		const awards =
+			frame.run && outcome.runs ? outcome.runs[frame.run - 1] : outcome.awards;
+		const winners = Object.entries(awards)
+			.filter(([, won]) => won > 0)
+			.map(([seat, won]) => `${names.full[+seat]} wins ${amount(won)}`)
+			.join(" · ");
 		return row(
-			outcome.kind === "awarded"
-				? Object.entries(outcome.awards)
-						.filter(([, won]) => won > 0)
-						.map(([seat, won]) => `${names.full[+seat]} wins ${amount(won)}`)
-						.join(" · ")
-				: "Pot awarded",
+			frame.run && outcome.runs ? `Run ${frame.run}: ${winners}` : winners,
 		);
 	});
 }

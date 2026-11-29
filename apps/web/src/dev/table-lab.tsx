@@ -5,6 +5,7 @@ import {
 } from "@hand-replayer/engine";
 import {
 	advance,
+	boardAt,
 	buildTimeline,
 	loadTableFonts,
 	type Overlay,
@@ -125,13 +126,15 @@ function overlayFor(
 	const known = live.filter(
 		(s) => s.cards.length === 2 && s.cards.every((c) => c.card && c.face === 1),
 	);
-	const board = scene.board.map((c) => c.card);
+	// The board of the run the step belongs to, in a hand run twice.
+	const { board, dead } = boardAt(timeline, step);
 	const equity: Record<number, number> = {};
 	// Exact equity is quick from the flop on; before it the dev page skips it.
 	if (known.length >= 2 && known.length === live.length && board.length >= 3) {
 		const result = exactEquity({
 			hands: known.map((s) => s.cards.map((c) => c.card as string)),
 			board,
+			dead,
 		});
 		for (const [i, seat] of known.entries())
 			equity[seat.seat] = result.hands[i].equity;
@@ -295,7 +298,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 	};
 	const actor = scene.seats.find((s) => s.tag?.fresh);
 	const description = [
-		`Poker table, step ${step + 1} of ${timeline.frames.length} (${frame.kind}, ${frame.street}).`,
+		`Poker table, step ${step + 1} of ${timeline.frames.length} (${frame.kind}, ${frame.street}${frame.run ? `, run ${frame.run}` : ""}).`,
 		actor &&
 			`${anonymize ? (actor.hero ? "Hero" : `Player ${actor.seat}`) : actor.name}: ${actor.tag?.label}.`,
 		scene.potTotal > 0 && `Pot ${formatAmount(scene.potTotal, scene, units)}.`,

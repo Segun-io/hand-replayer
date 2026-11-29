@@ -323,6 +323,115 @@ export const winnerNotRecorded: HandRecord = {
 	rake: 0,
 };
 
+/**
+ * Six-handed cash hand at $1/$2, run twice from the turn. The big blind
+ * three-bets and shoves the flop with top pair and the nut flush draw; the
+ * hero calls with a set. Both runs share the flop. The flush comes in on the
+ * first run, and the board pairs on the second, so each wins one. The pot
+ * less the rake is an odd number of cents, and the first run pays the odd one.
+ */
+export const runTwice: HandRecord = {
+	version: 2,
+	schemaVersion: 2,
+	game: "NLHE",
+	tableSize: 6,
+	sb: 100,
+	bb: 200,
+	ante: 0,
+	anteType: "none",
+	currency: "USD",
+	seats: [
+		{ seat: 1, name: "Brannigan", stack: 21800 },
+		{ seat: 2, name: "saltmarsh", stack: 20000 },
+		{ seat: 3, name: "Odalys_V", stack: 31450 },
+		{ seat: 4, name: "Tindall", stack: 24350, cards: ["Qs", "Qc"] },
+		{ seat: 5, name: "low_tide", stack: 18600 },
+		{ seat: 6, name: "Ferreira", stack: 20000 },
+	],
+	buttonSeat: 4,
+	heroSeat: 4,
+	actions: [
+		post(5, "sb", 100),
+		post(6, "bb", 200),
+		pre.fold(1),
+		pre.fold(2),
+		pre.fold(3),
+		pre.raise(4, 500),
+		pre.fold(5),
+		pre.raise(6, 1800),
+		pre.call(4, 1300),
+		flop.bet(6, 1200),
+		flop.raise(4, 3600),
+		flop.raise(6, 18200),
+		flop.call(4, 14600),
+	],
+	board: { flop: ["Kc", "Qd", "5d"], turn: "8d", river: "2s" },
+	secondBoard: { flop: ["Kc", "Qd", "5d"], turn: "5s", river: "Jd" },
+	showdown: [
+		{ seat: 6, type: "show", cards: ["Ad", "Kd"] },
+		{ seat: 4, type: "show", cards: ["Qs", "Qc"] },
+	],
+	rake: 325,
+	notes: {
+		12: "Middle set against a range full of flush draws. We agree to run it twice.",
+	},
+};
+
+/**
+ * Nine-handed cash hand at $2/$5 with three players all in before the flop,
+ * so the whole board is run twice and there is a side pot. The short stack's
+ * jacks make a set on the first run and take the main pot; the hero's aces
+ * take the side pot on that run and both pots on the second. The rake comes
+ * off the main pot, which leaves it an odd number of cents.
+ */
+export const runTwicePreflop: HandRecord = {
+	version: 2,
+	schemaVersion: 2,
+	game: "NLHE",
+	tableSize: 9,
+	sb: 200,
+	bb: 500,
+	ante: 0,
+	anteType: "none",
+	currency: "USD",
+	seats: [
+		{ seat: 1, name: "Abernathy", stack: 50000 },
+		{ seat: 2, name: "mossgrove", stack: 61250 },
+		{ seat: 3, name: "Quill_J", stack: 4175 },
+		{ seat: 4, name: "Petrakis", stack: 48300 },
+		{ seat: 5, name: "NorthPier", stack: 112400 },
+		{ seat: 6, name: "Ilse_B", stack: 37950 },
+		{ seat: 7, name: "Castaño", stack: 52300, cards: ["As", "Ah"] },
+		{ seat: 8, name: "tumbleweed", stack: 50000 },
+		{ seat: 9, name: "Hjalmar", stack: 78925 },
+	],
+	buttonSeat: 5,
+	heroSeat: 7,
+	actions: [
+		post(6, "sb", 200),
+		post(7, "bb", 500),
+		pre.fold(8),
+		pre.raise(9, 1500),
+		pre.fold(1),
+		pre.fold(2),
+		pre.raise(3, 4175),
+		pre.fold(4),
+		pre.fold(5),
+		pre.fold(6),
+		pre.raise(7, 15000),
+		pre.raise(9, 78925),
+		pre.call(7, 37300),
+	],
+	board: { flop: ["Js", "8c", "4d"], turn: "2h", river: "9s" },
+	secondBoard: { flop: ["Qd", "7s", "3c"], turn: "Td", river: "6h" },
+	showdown: [
+		{ seat: 3, type: "show", cards: ["Jc", "Jd"] },
+		{ seat: 7, type: "show", cards: ["As", "Ah"] },
+		{ seat: 9, type: "show", cards: ["Kh", "Kc"] },
+	],
+	rake: 500,
+};
+
 export interface Fixture {
 	id: string;
 	title: string;
@@ -350,5 +459,15 @@ export const fixtures: Fixture[] = [
 		id: "no-winner",
 		title: "Three-handed cash, winner not recorded",
 		record: winnerNotRecorded,
+	},
+	{
+		id: "run-twice",
+		title: "Six-handed cash, turn and river run twice",
+		record: runTwice,
+	},
+	{
+		id: "run-twice-preflop",
+		title: "Nine-handed cash, whole board run twice, side pot",
+		record: runTwicePreflop,
 	},
 ];

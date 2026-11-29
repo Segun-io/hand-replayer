@@ -15,6 +15,8 @@ const read = (path: string) =>
 const straddleFromButton = read(
 	"packages/engine/src/ggpoker/fixtures/straddle_button.txt",
 );
+/** A GGPoker hand run twice from the turn. */
+const runTwice = read("packages/engine/src/ggpoker/fixtures/run_it_twice.txt");
 const mtt: HandRecord = parsePokerStars(
 	read("docs/research/samples/pokerstars_mtt.txt"),
 ).hands[0];
@@ -2121,4 +2123,49 @@ test.describe("at 360px", () => {
 		}
 		expect(await tooWide(page)).toEqual([]);
 	});
+});
+
+test("a saved hand run twice shows both runs in the editor, and only the first board's streets can be changed", async ({
+	page,
+}) => {
+	await page.goto("/");
+	const box = page.getByLabel("Hand history");
+	await expect(box).toHaveAttribute("data-ready", "true");
+	await box.fill(runTwice);
+	await page.getByRole("button", { name: "Replay hand" }).click();
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await page.getByRole("button", { name: "Save & share" }).click();
+	await saveInDialog(page.getByRole("dialog"));
+	const link = await page
+		.getByRole("dialog")
+		.getByRole("textbox", { name: "Link" })
+		.inputValue();
+	await openSaved(page, new URL(link).pathname);
+	await tab(page, "Actions").click();
+	await expect(problemCounts(page)).toHaveCount(0);
+	await expect(composer(page)).toContainText(
+		"Run twice. The second board is kept as it was.",
+	);
+
+	// Both runs are in the log, the second after the first run's award.
+	const rows = log(page).getByRole("button");
+	const streets = rows.filter({ hasText: /^(Flop|Turn|River)/ });
+	await expect(streets).toHaveText([
+		/^Flop.*Change$/,
+		/^Turn · run 1.*Change$/,
+		/^River · run 1.*Change$/,
+		// The second board is kept or dropped whole, so its streets have no
+		// "Change", which would open the first board's street.
+		/^Turn · run 2K♣︎$/,
+		/^River · run 2K♠︎$/,
+	]);
+	await expect(log(page)).toContainText("Run 1: 5e6f7a8b wins $8.08");
+	await expect(log(page)).toContainText("Run 2: Hero wins $8.07");
+
+	// A row of the second run goes to its step on the preview and opens no picker.
+	await streets.nth(3).click();
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+	await expect(table(page)).toHaveAccessibleName(
+		/^Poker table, turn, step 17 of 19/,
+	);
 });

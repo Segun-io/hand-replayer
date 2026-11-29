@@ -1,5 +1,5 @@
 import type { Card } from "@hand-replayer/engine";
-import { sceneAt, type Timeline } from "@hand-replayer/table";
+import { boardAt, sceneAt, type Timeline } from "@hand-replayer/table";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 /** What the page asks the equity worker. */
@@ -29,6 +29,11 @@ export interface Spot extends EquityQuestion {
  * players who folded are out of the deck. The spot changes when a street is
  * dealt and when a known hand folds, so those are the moments it is worked
  * out again, and an all-in keeps the spot it happens in.
+ *
+ * In a hand run twice equity follows the run on the table. Up to the first
+ * run's award it is on the first board. On the steps of the second run it is
+ * on the second board as far as it has been dealt, with the first run's own
+ * cards out of the deck, as they were when the second run was dealt.
  */
 export function spotAt(timeline: Timeline, step: number): Spot | null {
 	const state = timeline.states[timeline.frames[step].state];
@@ -37,8 +42,12 @@ export function spotAt(timeline: Timeline, step: number): Spot | null {
 	const live = known.filter((p) => !p.folded);
 	if (live.length < 2) return null;
 	const hands = live.map((p) => cardsOf(p.seat));
-	const dead = known.filter((p) => p.folded).flatMap((p) => cardsOf(p.seat));
-	const board = [...state.board];
+	const run = boardAt(timeline, step);
+	const dead = [
+		...known.filter((p) => p.folded).flatMap((p) => cardsOf(p.seat)),
+		...run.dead,
+	];
+	const board = run.board;
 	return {
 		key: [
 			board.join(""),
@@ -65,6 +74,20 @@ export function leavesOutHands(timeline: Timeline, step: number): boolean {
 
 /** What the page and the video say when `leavesOutHands`. */
 export const KNOWN_HANDS_ONLY = "Equity counts only the hands that are known.";
+
+/**
+ * In a hand run twice, the run that equity at `step` is for: the run whose
+ * own cards the step deals or pays. Null where the step shows no equity,
+ * where it belongs to no run (before the runs part, equity is the same for
+ * both), and in every hand with one board. The page and the video then say
+ * which run the percentages are for.
+ */
+export function equityRun(timeline: Timeline, step: number): 1 | 2 | null {
+	return spotAt(timeline, step) ? (timeline.frames[step].run ?? null) : null;
+}
+
+/** What the page and the video say when `equityRun`. */
+export const equityRunText = (run: 1 | 2) => `Equity is for run ${run}.`;
 
 export type StepEquity =
 	/** No spot at this step: fewer than two known hands are still in. */

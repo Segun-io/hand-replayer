@@ -1,6 +1,6 @@
 import { evaluate } from "./evaluator";
 import type { Board, Card, HandRecord } from "./hand";
-import type { Pot } from "./rules";
+import { awardPots, type Pot, type State } from "./rules";
 
 // Which hands are ranked at the end of a hand, and how. The table's award
 // step (`packages/table`'s timeline) and the importers' winner check
@@ -74,4 +74,57 @@ export function rankShowdown(
 		rank: rankOn(board),
 		secondRank: second.length === 5 ? rankOn(second) : undefined,
 	};
+}
+
+/** One run of a hand run twice: its share of each pot, and what it pays. */
+export interface RunAward {
+	/** The run's share of each of the state's pots, after the rake. */
+	pots: Pot[];
+	/** What the run pays each seat. */
+	awards: Record<number, number>;
+}
+
+/**
+ * `awardPots` for a hand run twice, one run at a time, for a replay that
+ * pays each run when its board is complete. The split is `awardPots`' own:
+ * the rake comes off the pots in order, and of what is left of each pot the
+ * first run pays the half with the odd chip and the second run the other.
+ * Each run then pays its halves as `awardPots` pays a pot.
+ *
+ * The two runs add up to `awardPots` for every seat. That is checked on
+ * every call, so if the rule in `awardPots` changes and this doesn't, it
+ * throws and never gives amounts that differ from the engine's. It also
+ * throws what `awardPots` throws.
+ */
+export function awardRuns(
+	state: State,
+	showdown: {
+		rank: (seat: number) => number;
+		secondRank: (seat: number) => number;
+		rake?: number;
+	},
+): [RunAward, RunAward] {
+	const total = awardPots(state, showdown);
+	let rake = showdown.rake ?? 0;
+	const first: Pot[] = [];
+	const second: Pot[] = [];
+	for (const pot of state.pots) {
+		const deduction = Math.min(rake, pot.amount);
+		rake -= deduction;
+		const net = pot.amount - deduction;
+		first.push({ ...pot, amount: Math.ceil(net / 2) });
+		second.push({ ...pot, amount: Math.floor(net / 2) });
+	}
+	const pay = (pots: Pot[], rank: (seat: number) => number): RunAward => ({
+		pots,
+		awards: awardPots({ ...state, pots }, { rank }),
+	});
+	const runs: [RunAward, RunAward] = [
+		pay(first, showdown.rank),
+		pay(second, showdown.secondRank),
+	];
+	for (const [seat, amount] of Object.entries(total))
+		if (runs[0].awards[+seat] + runs[1].awards[+seat] !== amount)
+			throw new Error("The two runs do not add up to the award");
+	return runs;
 }
