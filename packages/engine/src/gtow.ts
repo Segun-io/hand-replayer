@@ -141,14 +141,14 @@ export function gtowWarnings(
 	// as PokerStars does, "folds [Th 3d]" (pokerstars/export.ts, `foldShown`).
 	// None of the three uploaded files has such a line (docs/research/gtow),
 	// so what GTO Wizard makes of it isn't known (#89, from the review of #87,
-	// R2). GGPoker text writes the cards on a "shows" line, which no uploaded
-	// file has either, but that is no new line for GGPoker text: it is not
-	// warned about here.
+	// R2). GGPoker text writes the cards on a "shows" line; the uploaded
+	// GGPoker file has "shows" lines, but none for a seat that folded. That is
+	// no new line for GGPoker text, so it is not warned about here.
 	if (format === "pokerstars" && foldShows(record))
 		warnings.push({
 			kind: "foldShows",
 			title: "A fold that shows its cards",
-			detail: `The text writes a player who folds and shows their cards as PokerStars does, with the cards on the fold line (“folds [Th 3d]”). No hand with such a line has been uploaded, so what GTO Wizard makes of it isn't known.`,
+			detail: `The text writes a player who folds and shows their cards as PokerStars does, with the cards on the fold line (for example “folds [Th 3d]”). No hand with such a line has been uploaded, so what GTO Wizard makes of it isn't known.`,
 			basis: "unconfirmed",
 		});
 
@@ -301,9 +301,13 @@ export function exportCaveats(
 				basis: "tested",
 			});
 		// #89: some real cash headers have no currency code after the stakes
-		// ("($0.10/$0.25)", in 2008 and 2009 hands, and "(€0.02/€0.05)"). The
-		// importer reads the currency from the sign, and the exporter writes
-		// the code, as the uploaded cash file has it ("($0.50/$1 USD)").
+		// ("($0.10/$0.25)" in 2008 and 2009 hands, and "(€0.02/€0.05)" in euro
+		// hands of 2025 and 2026). The importer reads the currency from the
+		// sign, and the exporter writes the code where the uploaded cash file
+		// has it ("($0.50/$1.00 USD)"). The exporter keeps the hand's own form
+		// of the time: a header with a code and the 2008 form
+		// ("2008/09/03 - 21:14:06 (ET)") is in no uploaded file, and the review
+		// of #94 found it in no real hand either, so the caveat says so.
 		const original = sameSite ? source?.rawText?.split("\n", 1)[0] : undefined;
 		if (
 			cash &&
@@ -314,7 +318,7 @@ export function exportCaveats(
 			caveats.push({
 				kind: "currencyCode",
 				title: `The header adds the currency code ${record.currency}`,
-				detail: `The history's header gives the stakes with no currency code. The text adds “${record.currency}”, read from the stakes' sign, as PokerStars' later headers and the cash hand GTO Wizard imported have it.`,
+				detail: `The history's header gives the stakes with no currency code. The text adds “${record.currency}”, read from the stakes' sign, which is where the cash hand GTO Wizard imported has its code.${/ - \d\d?:\d\d:\d\d \([A-Z]{2,4}\)\s*$/.test(header) ? " No header with a code and this hand's form of the time has been uploaded." : ""}`,
 				basis: "tested",
 			});
 		// A name that isn't buy-in text PokerStars writes, such as another

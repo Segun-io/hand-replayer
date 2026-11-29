@@ -170,8 +170,11 @@ export function failValidation(
  * odd chips of the pots it shares go to any of the players sharing them: in
  * a pot (or a run of the board) of n chips shared by k players, each gets
  * n / k rounded down and at most all n mod k odd chips on top. A pot run
- * twice is halved first, and either half may take the odd chip. A pot one
- * player wins gives that player exactly what the engine gives.
+ * twice is halved first, and either half may take the odd chip: each run is
+ * bounded by the better of its two sizes on its own, so for a pot run twice
+ * the range is at most one odd chip a run wider than any payment (review of
+ * #94, R3). A pot one player wins gives that player exactly what the engine
+ * gives.
  */
 export function awardsByCards(
 	hand: HandRecord,

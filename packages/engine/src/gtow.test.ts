@@ -514,6 +514,25 @@ describe("text from #89", () => {
 		expect(kinds(caveats)).toEqual(["currencyCode", "notOriginal"]);
 		expect(caveats[0].title).toBe("The header adds the currency code USD");
 		expect(caveats[0].detail).toContain("“USD”");
+		// It is worked out from the text, so the page tags it "Known"; and the
+		// header it writes, a code with the 2008 form of the time, is one
+		// nobody uploaded (review of #94, R1 and R6).
+		expect(caveats[0].basis).toBe("tested");
+		expect(caveats[0].detail).toContain(
+			"No header with a code and this hand's form of the time has been uploaded.",
+		);
+		// A play-money cash hand's stakes have no code and get none.
+		// Every dollar amount as whole chips: "$0.10" is 10, "$25" is 2500.
+		const play = one(
+			cash2008.replace(/\$(\d+)(?:\.(\d{1,2}))?/g, (_, whole, cents = "") =>
+				String(Number(whole) * 100 + Number(`${cents}00`.slice(0, 2))),
+			),
+			parsePokerStars,
+		);
+		expect(exportPokerStars(play).split("\n")[0]).toContain("(10/25)");
+		expect(kinds(exportCaveats(play, "pokerstars"))).not.toContain(
+			"currencyCode",
+		);
 		const euro = one(cash2008.replaceAll("$", "€"), parsePokerStars);
 		expect(exportPokerStars(euro).split("\n")[0]).toContain(
 			"(€0.10/€0.25 EUR)",

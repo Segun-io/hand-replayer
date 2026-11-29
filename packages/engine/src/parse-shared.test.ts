@@ -68,7 +68,9 @@ describe("awardsByCards", () => {
 		// A pot of 17 run twice, halves of 9 and 8, all three tie on both runs:
 		// a royal flush on the first board, the ace-high flush on the second.
 		// The run of 8 pays one of them 4 (2 and both odd chips), the run of 9
-		// pays 3 each, so a sharer may get 4 to 8 in all.
+		// pays 3 each, so a sharer gets 5 to 7 in all. The bound is 4 to 8: each
+		// run is bounded by the better of its two sizes on its own, which is at
+		// most one odd chip a run wider than any payment (review of #94, R3).
 		const hand = allIn(
 			5,
 			{ 1: ["2c", "3d"], 2: ["4c", "5d"], 4: ["6s", "7s"] },
