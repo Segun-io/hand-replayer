@@ -1,6 +1,15 @@
 import type { Card, HandRecord } from "@hand-replayer/engine";
 import { useSyncExternalStore } from "react";
 import { handTitle } from "./hand-text";
+import {
+	CHANGED,
+	entriesAt,
+	isPublicId,
+	SUMMARIES,
+	subscribe,
+	TOKENS,
+	tokensIn,
+} from "./saved-storage";
 
 /**
  * What this browser keeps about the hands it saved, in localStorage, under
@@ -20,13 +29,21 @@ import { handTitle } from "./hand-text";
  *   left over from a hand an older tab deleted: it is never shown, and it
  *   goes at the next write.
  *
+ * How the two keys are read is in `saved-storage.ts`, which is all the start
+ * screen loads for a browser that holds no hand.
+ *
  * The edit tokens never leave this module except to the two calls that need
  * them (`hands:update` and `hands:remove`): no summary, address or log line
  * holds one.
+ *
+ * What the keys hold is whatever the browser has: it may have been written
+ * by hand, by an extension or by another version of the app. So both are
+ * read as lists of entries into `Map`s, never as objects to look a key up
+ * on (an object answers `constructor` and `__proto__` for every key of that
+ * name), and whatever they hold, reading gives a list and throws nothing:
+ * an entry that isn't a hand's is left out, a summary that isn't one is
+ * dropped, and the hands beside them are listed.
  */
-const TOKENS = "hand-replayer.editTokens";
-const SUMMARIES = "hand-replayer.savedHands";
-const CHANGED = "hand-replayer:edit-tokens";
 
 /** The storage this module needs; the tests give it one of their own. */
 export type Store = Pick<Storage, "getItem" | "setItem">;
@@ -57,28 +74,17 @@ export interface SavedHand {
 const MAX_TITLE = 80;
 const CARD = /^[2-9TJQKA][shdc]$/;
 
-/** JSON under a key, as an object; `{}` for anything else, and never a throw. */
-function objectAt(text: string | null): Record<string, unknown> {
-	try {
-		const value: unknown = JSON.parse(text ?? "{}");
-		if (typeof value !== "object" || value === null || Array.isArray(value))
-			return {};
-		return value as Record<string, unknown>;
-	} catch {
-		// The key holds something that isn't JSON.
-		return {};
-	}
-}
+/** A number that is a time: one a `Date` can hold (ECMAScript's limit). */
+export const isTime = (value: unknown): value is number =>
+	typeof value === "number" && Math.abs(value) <= 8.64e15;
 
-function tokensIn(text: string | null): Record<string, string> {
-	return Object.fromEntries(
-		Object.entries(objectAt(text)).filter(
-			(entry): entry is [string, string] => typeof entry[1] === "string",
-		),
-	);
-}
-
-/** A summary as stored, or `undefined` for anything that isn't one. */
+/**
+ * A summary as stored, or `undefined` for anything that isn't one: the one
+ * door a row's words come through from storage. What it lets through can be
+ * drawn as it is: a title with something in it, a time that is a date, two
+ * different cards or none. A hand whose summary isn't one is listed without
+ * it, and read from the server again.
+ */
 function asSummary(value: unknown): Summary | undefined {
 	if (typeof value !== "object" || value === null) return undefined;
 	const { title, cards, detail, savedAt, checkedAt } = value as Record<
@@ -87,17 +93,17 @@ function asSummary(value: unknown): Summary | undefined {
 	>;
 	if (
 		typeof title !== "string" ||
+		title.trim() === "" ||
 		typeof detail !== "string" ||
-		typeof savedAt !== "number" ||
-		!Number.isFinite(savedAt) ||
-		typeof checkedAt !== "number" ||
-		!Number.isFinite(checkedAt)
+		!isTime(savedAt) ||
+		!isTime(checkedAt)
 	)
 		return undefined;
 	const hero =
 		Array.isArray(cards) &&
 		cards.length === 2 &&
-		cards.every((card) => typeof card === "string" && CARD.test(card))
+		cards.every((card) => typeof card === "string" && CARD.test(card)) &&
+		cards[0] !== cards[1]
 			? (cards as [Card, Card])
 			: undefined;
 	return {
@@ -109,10 +115,11 @@ function asSummary(value: unknown): Summary | undefined {
 	};
 }
 
-function summariesIn(text: string | null): Record<string, Summary> {
-	return Object.fromEntries(
-		Object.entries(objectAt(text)).flatMap(([publicId, value]) => {
-			const summary = asSummary(value);
+/** The summaries under their key that are summaries, each under a public id. */
+function summariesIn(text: string | null): Map<string, Summary> {
+	return new Map(
+		entriesAt(text).flatMap(([publicId, value]) => {
+			const summary = isPublicId(publicId) ? asSummary(value) : undefined;
 			return summary ? [[publicId, summary] as const] : [];
 		}),
 	);
@@ -122,22 +129,23 @@ function summariesIn(text: string | null): Record<string, Summary> {
  * The saved hands in what the two keys hold, newest first: by the last time
  * each was saved, and for hands with no summary yet (so no date) by the order
  * they were saved in, after the dated ones. Whatever the keys hold, this
- * gives a list and throws nothing.
+ * gives a list and throws nothing, and what isn't a hand's entry is left
+ * out: the hands beside it are listed all the same.
  */
 export function savedHandsIn(
 	tokens: string | null,
 	summaries: string | null,
 ): SavedHand[] {
 	const kept = summariesIn(summaries);
-	return Object.entries(tokensIn(tokens))
-		.map(([publicId, editToken], position) => ({
-			hand: {
-				publicId,
-				editToken,
-				...(kept[publicId] && { summary: kept[publicId] }),
-			} as SavedHand,
-			position,
-		}))
+	return [...tokensIn(tokens)]
+		.filter(([publicId]) => isPublicId(publicId))
+		.map(([publicId, editToken], position) => {
+			const summary = kept.get(publicId);
+			return {
+				hand: { publicId, editToken, ...(summary && { summary }) } as SavedHand,
+				position,
+			};
+		})
 		.sort(
 			(a, b) =>
 				(b.hand.summary?.savedAt ?? Number.NEGATIVE_INFINITY) -
@@ -156,9 +164,14 @@ function raw(store: Store, key: string): string | null {
 	}
 }
 
-function write(store: Store, key: string, value: unknown) {
+/**
+ * Writes a map back under its key, as the JSON object it is read from.
+ * `Object.fromEntries` defines each entry as the object's own, so a key named
+ * `__proto__` is stored as a key and sets nothing.
+ */
+function write(store: Store, key: string, entries: Map<string, unknown>) {
 	try {
-		store.setItem(key, JSON.stringify(value));
+		store.setItem(key, JSON.stringify(Object.fromEntries(entries)));
 	} catch {
 		// Without storage the hand is still saved; this browser just can't
 		// list, edit or delete it later.
@@ -198,17 +211,18 @@ export const newer = (record: HandRecord) =>
 /** The same functions over a given storage, so the tests can run them. */
 export function savedHandsOf(store: Store, changed: () => void = () => {}) {
 	const tokens = () => tokensIn(raw(store, TOKENS));
+	/** This browser's token for the hand, if it holds one. */
+	const token = (publicId: string): string | undefined =>
+		isPublicId(publicId) ? tokens().get(publicId) : undefined;
 
 	/** Keeps a hand's summary; summaries left without a token go. */
 	const putSummary = (publicId: string, summary: Summary) => {
 		const held = tokens();
-		const kept = Object.entries(summariesIn(raw(store, SUMMARIES))).filter(
-			([id]) => Object.hasOwn(held, id),
+		const kept = new Map(
+			[...summariesIn(raw(store, SUMMARIES))].filter(([id]) => held.has(id)),
 		);
-		write(store, SUMMARIES, {
-			...Object.fromEntries(kept),
-			[publicId]: summary,
-		});
+		kept.set(publicId, summary);
+		write(store, SUMMARIES, kept);
 	};
 
 	const summaryNow = (record: HandRecord, savedAt: number): Summary => ({
@@ -219,18 +233,18 @@ export function savedHandsOf(store: Store, changed: () => void = () => {}) {
 
 	/** Forgets a hand: its token first, then its summary. */
 	const forget = (publicId: string) => {
-		const { [publicId]: _gone, ...rest } = tokens();
-		write(store, TOKENS, rest);
-		const { [publicId]: _summary, ...summaries } = summariesIn(
-			raw(store, SUMMARIES),
-		);
+		const held = tokens();
+		held.delete(publicId);
+		write(store, TOKENS, held);
+		const summaries = summariesIn(raw(store, SUMMARIES));
+		summaries.delete(publicId);
 		write(store, SUMMARIES, summaries);
 		changed();
 	};
 
 	return {
 		list: () => savedHandsIn(raw(store, TOKENS), raw(store, SUMMARIES)),
-		token: (publicId: string): string | undefined => tokens()[publicId],
+		token,
 
 		/**
 		 * A hand this browser has just saved. The summary is written before
@@ -243,13 +257,13 @@ export function savedHandsOf(store: Store, changed: () => void = () => {}) {
 			} catch {
 				// A record the summary can't be made from: the list reads it later.
 			}
-			write(store, TOKENS, { ...tokens(), [publicId]: editToken });
+			write(store, TOKENS, tokens().set(publicId, editToken));
 			changed();
 		},
 
 		/** A hand this browser has just saved again, in the editor. */
 		edited(publicId: string, record: HandRecord) {
-			if (tokens()[publicId] === undefined) return;
+			if (token(publicId) === undefined) return;
 			try {
 				putSummary(publicId, summaryNow(record, Date.now()));
 			} catch {
@@ -270,7 +284,7 @@ export function savedHandsOf(store: Store, changed: () => void = () => {}) {
 			publicId: string,
 			hand: { record: HandRecord; updatedAt: number } | null,
 		): "gone" | "kept" | "unreadable" | "not held" {
-			if (tokens()[publicId] === undefined) return "not held";
+			if (token(publicId) === undefined) return "not held";
 			if (hand === null) {
 				forget(publicId);
 				return "gone";
@@ -318,16 +332,6 @@ export const heardOfHand = (
 	publicId: string,
 	hand: { record: HandRecord; updatedAt: number } | null,
 ) => inStorage((hands) => hands.heard(publicId, hand), "not held" as const);
-
-function subscribe(changed: () => void) {
-	window.addEventListener(CHANGED, changed);
-	// Another tab saving, editing or deleting.
-	window.addEventListener("storage", changed);
-	return () => {
-		window.removeEventListener(CHANGED, changed);
-		window.removeEventListener("storage", changed);
-	};
-}
 
 /** This browser's edit token for the hand, if it saved it. */
 export function useEditToken(publicId: string): string | undefined {

@@ -5,6 +5,7 @@ import {
 	type Browser,
 	type BrowserContext,
 	expect,
+	type Locator,
 	type Page,
 	test,
 } from "@playwright/test";
@@ -39,6 +40,8 @@ const WITH_HANDS =
 const EMPTY =
 	"A hand you save is listed here, to open, edit or delete later. The list is kept in this browser only: clearing its site data, or using another browser or device, loses the list, not the hands.";
 const DAY = 24 * 60 * 60 * 1000;
+/** How many rows the list shows before "Show all". */
+const FIRST_ROWS = 10;
 // The suit signs as the page writes them: with the selector that keeps them
 // text and never an emoji.
 const [HEART, DIAMOND, CLUB] = ["♥", "♦", "♣"].map((sign) => `${sign}\uFE0E`);
@@ -59,6 +62,11 @@ const rows = (page: Page) => page.locator("[data-saved-hand]");
 const row = (page: Page, publicId: string) =>
 	page.locator(`[data-saved-hand="${publicId}"]`);
 const titles = (page: Page) => rows(page).locator("[data-title]");
+/**
+ * The section's status line, by its attribute: while a dialog is open the
+ * page behind it is hidden from a search by role.
+ */
+const said = (page: Page) => section(page).locator('[role="status"]');
 const showAll = (page: Page) =>
 	section(page).getByRole("button", { name: /^Show all \d+ hands$/ });
 /** A row's parts: the words' link, and its three actions. */
@@ -257,15 +265,81 @@ async function answerReads(page: Page, answer: (publicId: string) => Answer) {
 	return asked;
 }
 
-/** The page's reads of the server (`hands:get` over HTTP), counted. */
+/**
+ * The page's reads of the server (`hands:get` over HTTP), counted: every
+ * request to the backend's query address, whatever is added to it.
+ */
 function readsOf(page: Page) {
 	const reads: string[] = [];
 	page.on("request", (request) => {
-		if (request.url() === `${BACKEND}/api/query` && request.method() === "POST")
+		if (
+			request.url().startsWith(`${BACKEND}/api/query`) &&
+			request.method() === "POST"
+		)
 			reads.push(request.postData() ?? "");
 	});
 	return reads;
 }
+
+/** What the two keys hold, as text: to see that nothing was written. */
+const storedText = (page: Page) =>
+	page.evaluate(
+		(keys) => keys.map((key) => localStorage.getItem(key)),
+		[TOKENS, SUMMARIES],
+	);
+
+/**
+ * Stands on the page's live connection to the backend, where `hands:remove`
+ * is sent, and keeps every delete from the server. `error` answers it in the
+ * server's place with a failure that is no refusal of the backend's own (as
+ * when the function throws). `drop` closes the connection on it and lets no
+ * new one open, so the delete gets no answer at all. Everything else goes
+ * through. Gives the count of deletes it kept and of connections it refused.
+ */
+async function failRemoves(page: Page, how: "error" | "drop") {
+	const seen = { removes: 0, refused: 0 };
+	let down = false;
+	await page.routeWebSocket(/\/api\/[^/]+\/sync$/, (socket) => {
+		if (down) {
+			seen.refused += 1;
+			socket.close();
+			return;
+		}
+		const server = socket.connectToServer();
+		socket.onMessage((message) => {
+			const sent =
+				typeof message === "string"
+					? (JSON.parse(message) as {
+							type?: string;
+							udfPath?: string;
+							requestId?: number;
+						})
+					: {};
+			if (sent.type !== "Mutation" || sent.udfPath !== "hands:remove")
+				return server.send(message);
+			seen.removes += 1;
+			if (how === "drop") {
+				down = true;
+				socket.close();
+				return;
+			}
+			socket.send(
+				JSON.stringify({
+					type: "MutationResponse",
+					requestId: sent.requestId,
+					success: false,
+					result: "Server Error",
+					logLines: [],
+				}),
+			);
+		});
+	});
+	return seen;
+}
+
+/** Whether the focus is inside the element. */
+const holdsFocus = (part: Locator) =>
+	part.evaluate((element) => element.contains(document.activeElement));
 
 /** Every error the page throws or logs, for a test to end with none. */
 function errorsOf(page: Page) {
@@ -460,6 +534,55 @@ test("after Save & share the start screen lists the hand with its title; opening
 		`Edit Friday Night Special, A${CLUB} K${DIAMOND}, saved ${await written(page, edited.savedAt)}`,
 	);
 
+	// A read of this hand by the list, whose token the test knows. Its
+	// summary is made one confirmed two days ago, so the next visit asks the
+	// server about it, once. Every request to the query address is taken,
+	// whatever is added to it.
+	const queries: { address: string; body: string }[] = [];
+	page.on("request", (request) => {
+		if (
+			request.url().startsWith(`${BACKEND}/api/query`) &&
+			request.method() === "POST"
+		)
+			queries.push({ address: request.url(), body: request.postData() ?? "" });
+	});
+	await page.evaluate(
+		([key, id, checkedAt]) => {
+			const summaries = JSON.parse(localStorage.getItem(key) ?? "{}");
+			summaries[id].checkedAt = checkedAt;
+			localStorage.setItem(key, JSON.stringify(summaries));
+		},
+		[SUMMARIES, publicId, Date.now() - 2 * DAY] as const,
+	);
+	await page.reload();
+	await expect(titles(page)).toHaveText(["Friday Night Special"]);
+	await expect.poll(() => queries.length).toBe(1);
+	// The token is in neither the read's address nor its body.
+	for (const query of queries) {
+		expect(query.address).not.toContain(editToken);
+		expect(query.body).not.toContain(editToken);
+	}
+	// It is the public id alone, to the query address as it is.
+	expect(
+		queries.map((query) => [query.address, JSON.parse(query.body)]),
+	).toEqual([
+		[
+			`${BACKEND}/api/query`,
+			{
+				path: "hands:get",
+				format: "convex_encoded_json",
+				args: [{ publicId }],
+			},
+		],
+	]);
+	// The server's answer is kept: the summary is confirmed as of now.
+	await expect
+		.poll(async () => (await storedSummaries(page))[publicId].checkedAt)
+		.toBeGreaterThan(Date.now() - DAY);
+	const confirmed = (await storedSummaries(page))[publicId];
+	const nameNow = `Friday Night Special, A${CLUB} K${DIAMOND}, saved ${await written(page, confirmed.savedAt)}`;
+	await expect(parts(line).remove).toHaveAccessibleName(`Delete ${nameNow}`);
+
 	// Delete: the saved hand's page's confirmation. Cancel keeps the hand,
 	// and gives the focus back to the button.
 	await parts(line).remove.click();
@@ -472,6 +595,8 @@ test("after Save & share the start screen lists the hand with its title; opening
 	await expect(rows(page)).toHaveCount(1);
 	await expect(parts(line).remove).toBeFocused();
 	expect(await onServer(publicId)).toBe(true);
+	// Nothing was deleted, so nothing is said.
+	await expect(section(page).getByRole("status")).toHaveText("");
 
 	// Delete hand: it leaves the list, the server and the browser's storage.
 	await parts(line).remove.click();
@@ -484,6 +609,10 @@ test("after Save & share the start screen lists the hand with its title; opening
 	await expect(
 		section(page).getByRole("heading", { name: "Saved hands" }),
 	).toBeFocused();
+	// A screen reader is told which hand went, and how many are left.
+	await expect(section(page).getByRole("status")).toHaveText(
+		`Hand deleted: ${nameNow}. No saved hands left.`,
+	);
 	expect(await onServer(publicId)).toBe(false);
 	expect(await storedTokens(page)).toEqual({});
 	expect(await storedSummaries(page)).toEqual({});
@@ -500,7 +629,7 @@ test("after Save & share the start screen lists the hand with its title; opening
 		.map((frame) => (JSON.parse(frame) as { udfPath: string }).udfPath);
 	expect(carriers).toEqual(["hands:update", "hands:remove"]);
 	// The summaries never held it either.
-	expect(JSON.stringify([saved, edited])).not.toContain(editToken);
+	expect(JSON.stringify([saved, edited, confirmed])).not.toContain(editToken);
 });
 
 test("hands in storage with no summary, as every hand saved before the list existed, are listed with their titles from one read each, and a later visit asks nothing", async ({
@@ -571,15 +700,29 @@ test("hands in storage with no summary, as every hand saved before the list exis
 	expect(errors).toEqual([]);
 });
 
-test("a browser with no saved hands sees the empty state", async ({ page }) => {
+/** The scripts the page loaded for the list of hands, its dialogs and the save. */
+function listScriptsOf(page: Page) {
+	const scripts: string[] = [];
+	page.on("request", (request) => {
+		const { pathname } = new URL(request.url());
+		if (/\/(saved-list|saved-hands|share|person-check)\.tsx?$/.test(pathname))
+			scripts.push(pathname.split("/").at(-1) ?? "");
+	});
+	return scripts;
+}
+
+test("a browser with no saved hands sees the empty state, and loads none of the list's script", async ({
+	page,
+}) => {
 	const errors = errorsOf(page);
 	const reads = readsOf(page);
+	const scripts = listScriptsOf(page);
 	await openStart(page);
 	await expect(section(page)).toHaveAttribute("data-saved", "empty");
+	// A heading and a sentence, and nothing else: no row, no control.
 	await expect(section(page).locator("h2, p, li, button, a")).toHaveText([
 		"Saved hands",
 		EMPTY,
-		"",
 	]);
 	await expect(rows(page)).toHaveCount(0);
 	// It stands under the two choices, 24px down.
@@ -589,6 +732,38 @@ test("a browser with no saved hands sees the empty state", async ({ page }) => {
 	expect(heading.y - (tile.y + tile.height)).toBe(24);
 	expect(reads).toEqual([]);
 	expect(errors).toEqual([]);
+	// The list, the delete dialog and the share dialog are for a browser
+	// that holds a hand: this one loaded none of them (the tests run the
+	// dev server, which serves each module by its own address).
+	expect(scripts).toEqual([]);
+
+	// A hand saved in another tab, as this app saves one (its words, then
+	// its token): the list's script comes then, and the list with it, with
+	// no reload.
+	const other = await page.context().newPage();
+	await other.goto("/replay");
+	const saved = fakeHands(1);
+	await other.evaluate(
+		([tokensKey, summariesKey, tokens, summaries]) => {
+			localStorage.setItem(summariesKey, summaries);
+			localStorage.setItem(tokensKey, tokens);
+		},
+		[
+			TOKENS,
+			SUMMARIES,
+			JSON.stringify(saved.tokens),
+			JSON.stringify(saved.summaries),
+		],
+	);
+	await expect(section(page)).toHaveAttribute("data-saved", "list");
+	await expect(titles(page)).toHaveText([KINDS[0].title]);
+	expect(scripts).toEqual(
+		expect.arrayContaining(["saved-list.tsx", "share.tsx"]),
+	);
+	// The hand was listed from its summary: the server was asked nothing.
+	expect(reads).toEqual([]);
+	expect(errors).toEqual([]);
+	await other.close();
 });
 
 for (const [what, raw] of [
@@ -599,22 +774,217 @@ for (const [what, raw] of [
 		"an object of other things",
 		{ tokens: '{"a":1,"b":{"token":"x"},"c":null}', summaries: '{"a":"b"}' },
 	],
+	[
+		// Members of every object: looked up on one, they answer for a key
+		// nobody stored a hand under.
+		"keys named __proto__, constructor and toString",
+		{
+			tokens: '{"__proto__":"x","constructor":"x","toString":"x"}',
+			summaries:
+				'{"__proto__":{"title":"t","detail":"","savedAt":1,"checkedAt":1},"constructor":5}',
+		},
+	],
+	["the key __proto__ alone", { tokens: '{"__proto__":"x"}' }],
+	[
+		"text under keys that are no hand's id",
+		{ tokens: '{"x":"y","hand":"token","":"t"}', summaries: '{"x":{}}' },
+	],
 ] as const)
 	test(`storage that holds ${what} under the keys shows the empty state, and nothing throws`, async ({
 		page,
 		context,
 	}) => {
 		const errors = errorsOf(page);
+		const reads = readsOf(page);
 		await store(context, { raw });
 		await openStart(page);
 		await expect(section(page)).toHaveAttribute("data-saved", "empty");
 		await expect(section(page).locator("p").first()).toHaveText(EMPTY);
 		await expect(rows(page)).toHaveCount(0);
 		// The two choices are as ever.
+		await expect(startScreen(page)).toBeVisible();
 		await expect(way(page, "Replay a hand history")).toBeVisible();
 		await expect(way(page, "Build a hand")).toBeVisible();
+		// Nothing in it is a hand, so the server is asked about nothing.
+		expect(reads).toEqual([]);
 		expect(errors).toEqual([]);
 	});
+
+// The names every object answers to: `{}["constructor"]` is a function and
+// `{}["__proto__"]` an object, for a key nobody stored.
+const MEMBERS = [
+	"__proto__",
+	"constructor",
+	"toString",
+	"hasOwnProperty",
+	"valueOf",
+];
+
+test("keys named like what every object has are no hands: the hands beside them are listed, their pages say not found, and nothing throws or is written", async ({
+	page,
+	context,
+}) => {
+	const errors = errorsOf(page);
+	const { tokens, summaries } = fakeHands(2);
+	const junk = (value: unknown) =>
+		MEMBERS.map((name) => `${JSON.stringify(name)}:${JSON.stringify(value)}`);
+	const whole = (entries: Record<string, unknown>) =>
+		Object.entries(entries).map(
+			([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(value)}`,
+		);
+	// The junk first and last, around the two hands, under both keys.
+	const raw = {
+		tokens: `{${[...junk("x"), ...whole(tokens), '"__proto__":"again"'].join(",")}}`,
+		summaries: `{${[...junk(summaries[fakeId(0)]), ...whole(summaries)].join(",")}}`,
+	};
+	await store(context, { raw });
+	const reads = readsOf(page);
+	await openStart(page);
+	// The start screen, with its two choices and the two hands.
+	await expect(startScreen(page)).toBeVisible();
+	await expect(way(page, "Replay a hand history")).toBeVisible();
+	await expect(way(page, "Build a hand")).toBeVisible();
+	await expect(section(page)).toHaveAttribute("data-saved", "list");
+	await expect(titles(page)).toHaveText([KINDS[0].title, KINDS[1].title]);
+	await expect(rows(page).nth(0)).toHaveAttribute("data-saved-hand", fakeId(0));
+	await expect(rows(page).nth(1)).toHaveAttribute("data-saved-hand", fakeId(1));
+	await expect(page.getByText("Something went wrong")).toHaveCount(0);
+	const before = await storedText(page);
+	expect(before).toEqual([raw.tokens, raw.summaries]);
+
+	// The pages that ask for a hand's token by its id, at each name: no
+	// token, so no Delete, no Edit and no editor, and nothing forgotten.
+	for (const name of MEMBERS) {
+		await page.goto(`/h/${name}`);
+		await expect(
+			page.getByRole("heading", { name: "Hand not found" }),
+		).toBeVisible();
+		await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
+		await expect(page.getByRole("link", { name: "Edit" })).toHaveCount(0);
+		await page.goto(`/h/${name}/edit`);
+		await expect(
+			page.getByRole("heading", { name: "Hand not found" }),
+		).toBeVisible();
+		await expect(editor(page)).toHaveCount(0);
+	}
+	expect(await storedText(page)).toEqual(before);
+	expect(errors).toEqual([]);
+
+	// Back on the start screen, a delete from the list writes both keys
+	// back: the junk stays as keys, and the other hand stays listed.
+	await wordmark(page).click();
+	await expect(rows(page)).toHaveCount(2);
+	await parts(row(page, fakeId(0))).remove.click();
+	await page
+		.getByRole("dialog", { name: "Delete this hand?" })
+		.getByRole("button", { name: "Delete hand" })
+		.click();
+	await expect(titles(page)).toHaveText([KINDS[1].title]);
+	// Read in the page: an object with a key named `__proto__` doesn't come
+	// back from it whole.
+	const [tokensAfter, summariesAfter] = await page.evaluate(
+		(keys) =>
+			keys.map((key) =>
+				Object.entries(JSON.parse(localStorage.getItem(key) ?? "{}")),
+			),
+		[TOKENS, SUMMARIES],
+	);
+	expect(tokensAfter).toEqual([
+		["__proto__", "again"],
+		...MEMBERS.slice(1).map((name) => [name, "x"]),
+		[fakeId(1), fakeToken(1)],
+	]);
+	expect(summariesAfter).toEqual([[fakeId(1), summaries[fakeId(1)]]]);
+	await page.reload();
+	await expect(titles(page)).toHaveText([KINDS[1].title]);
+	// The summaries were fresh: nothing was asked about, the junk least of all.
+	expect(reads).toEqual([]);
+	// The one thing logged is the server's refusal of that delete (it has
+	// no such hand), which the backend's client writes to the console.
+	expect(
+		errors.filter((error) => !error.includes("[CONVEX M(hands:remove)]")),
+	).toEqual([]);
+	expect(errors).toHaveLength(1);
+});
+
+test("a hand whose stored summary is something else is listed as a saved hand, with its actions, and gets its words from the server; nothing throws", async ({
+	page,
+	context,
+}) => {
+	const errors = errorsOf(page);
+	const fine = { title: "t", detail: "d", savedAt: 1, checkedAt: 1 };
+	// One hand for each thing found where its summary should be.
+	const BAD: unknown[] = [
+		7,
+		"text",
+		[1, 2],
+		{ ...fine, title: 5 },
+		{ ...fine, title: "" },
+		// A time no date can hold: asking such a date for its text throws.
+		{ ...fine, savedAt: 1e300 },
+		{ ...fine, savedAt: "yesterday" },
+		{ ...fine, savedAt: null },
+		{ ...fine, checkedAt: -1e300 },
+	];
+	const tokens: Record<string, string> = {};
+	const summaries: Record<string, unknown> = {};
+	BAD.forEach((bad, n) => {
+		tokens[fakeId(n)] = fakeToken(n);
+		summaries[fakeId(n)] = bad;
+	});
+	await store(context, {
+		raw: {
+			tokens: JSON.stringify(tokens),
+			summaries: JSON.stringify(summaries),
+		},
+	});
+	// The server's answers wait until the rows have been looked at.
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	const asked = await answerReads(page, () => ({
+		hand: { record: cash, updatedAt: 1_700_000_000_000 },
+	}));
+	await page.route(`${BACKEND}/api/query`, async (route) => {
+		if (route.request().method() === "POST") await held;
+		await route.fallback();
+	});
+	await openStart(page);
+	// Every hand has its row, with what stands for a title and all it can do.
+	await expect(startScreen(page)).toBeVisible();
+	await expect(way(page, "Build a hand")).toBeVisible();
+	await expect(titles(page)).toHaveText(BAD.map(() => "Saved hand"));
+	await expect(page.getByText("Something went wrong")).toHaveCount(0);
+	for (const [n] of BAD.entries()) {
+		const { open, edit, copy, remove } = parts(row(page, fakeId(n)));
+		await expect(open).toHaveText("Saved handLoading its details…");
+		await expect(open).toHaveAttribute("href", `/h/${fakeId(n)}`);
+		await expect(open.locator("time")).toHaveCount(0);
+		await expect(edit).toHaveAttribute("href", `/h/${fakeId(n)}/edit`);
+		await expect(copy).toBeEnabled();
+		await expect(remove).toBeEnabled();
+	}
+	expect(await storedTokens(page)).toEqual(tokens);
+	expect(errors).toEqual([]);
+
+	// The server's answers: each row gets its words, and what is kept now is
+	// a summary.
+	answer();
+	await expect(titles(page)).toHaveText(BAD.map(() => CASH_TITLE));
+	expect([...asked].sort()).toEqual(BAD.map((_, n) => fakeId(n)));
+	const kept = await storedSummaries(page);
+	for (const [n] of BAD.entries())
+		expect(kept[fakeId(n)]).toMatchObject({
+			title: CASH_TITLE,
+			savedAt: 1_700_000_000_000,
+		});
+	expect(await storedTokens(page)).toEqual(tokens);
+	await page.reload();
+	await expect(titles(page)).toHaveText(BAD.map(() => CASH_TITLE));
+	expect(asked).toHaveLength(BAD.length);
+	expect(errors).toEqual([]);
+});
 
 test("where the browser refuses storage the start screen shows the empty state, and nothing throws", async ({
 	page,
@@ -760,7 +1130,19 @@ for (const [what, answer] of NOT_READ)
 		const { open, edit, copy, remove } = parts(unread);
 		await expect(open).toHaveAttribute("href", `/h/${bare}`);
 		await expect(edit).toHaveAttribute("href", `/h/${bare}/edit`);
-		await expect(edit).toHaveAccessibleName("Edit Saved hand");
+		// It has no words of its own, so it is named by its place in the list.
+		await expect(open).toHaveAccessibleName(
+			"Saved hand, number 2 in the list. Its details couldn't be loaded. The hand is still saved.",
+		);
+		await expect(edit).toHaveAccessibleName(
+			"Edit Saved hand, number 2 in the list",
+		);
+		await expect(copy).toHaveAccessibleName(
+			"Copy the link to Saved hand, number 2 in the list",
+		);
+		await expect(remove).toHaveAccessibleName(
+			"Delete Saved hand, number 2 in the list",
+		);
 		await expect(copy).toBeEnabled();
 		await expect(remove).toBeEnabled();
 
@@ -984,6 +1366,245 @@ test("where the browser won't let the page write to the clipboard, Copy link sho
 	await fitsThePage(page, 360);
 });
 
+test("a delete the server fails keeps the row, the token and the summary, and says so in the dialog, where the focus stays", async ({
+	page,
+	context,
+}) => {
+	await store(context, fakeHands(3));
+	const seen = await failRemoves(page, "error");
+	await openStart(page);
+	await expect(rows(page)).toHaveCount(3);
+	const before = await storedText(page);
+	const line = row(page, fakeId(1));
+	await parts(line).remove.click();
+	const confirm = page.getByRole("dialog", { name: "Delete this hand?" });
+	const go = confirm.getByRole("button", { name: "Delete hand" });
+	await go.click();
+	// The dialog says the delete failed, and stays open with the focus in it.
+	await expect(confirm.getByRole("alert")).toHaveText(
+		"Couldn't delete the hand. Try again.",
+	);
+	await expect(confirm).toBeVisible();
+	await expect(go).toBeEnabled();
+	await expect(go).toBeFocused();
+	expect(await holdsFocus(confirm)).toBe(true);
+	expect(seen.removes).toBe(1);
+	// Nothing was forgotten: the row, and both keys as they were.
+	await expect(rows(page)).toHaveCount(3);
+	await expect(line).toBeAttached();
+	expect(await storedText(page)).toEqual(before);
+	await expect(said(page)).toHaveText("");
+
+	// Again, by keyboard, from where the focus is: the same answer, the same
+	// alert, nothing lost.
+	await page.keyboard.press("Enter");
+	await expect.poll(() => seen.removes).toBe(2);
+	await expect(confirm.getByRole("alert")).toHaveText(
+		"Couldn't delete the hand. Try again.",
+	);
+	await expect(go).toBeFocused();
+	expect(await storedText(page)).toEqual(before);
+
+	// Cancel: the row is there, with the focus back on its Delete, and a
+	// dialog opened again starts with no alert.
+	await confirm.getByRole("button", { name: "Cancel" }).click();
+	await expect(confirm).toBeHidden();
+	await expect(parts(line).remove).toBeFocused();
+	await expect(rows(page)).toHaveCount(3);
+	await parts(line).remove.click();
+	await expect(confirm).toBeVisible();
+	await expect(confirm.getByRole("alert")).toHaveCount(0);
+	// On a later visit the hand is still listed.
+	await page.reload();
+	await expect(rows(page)).toHaveCount(3);
+	expect(await storedText(page)).toEqual(before);
+});
+
+test("a delete that gets no answer, the connection having dropped, forgets nothing: the row, the token and the summary stay while the dialog waits", async ({
+	page,
+	context,
+}) => {
+	await store(context, fakeHands(3));
+	const seen = await failRemoves(page, "drop");
+	await openStart(page);
+	await expect(rows(page)).toHaveCount(3);
+	const before = await storedText(page);
+	const line = row(page, fakeId(1));
+	await parts(line).remove.click();
+	const confirm = page.getByRole("dialog", { name: "Delete this hand?" });
+	await confirm.getByRole("button", { name: "Delete hand" }).click();
+	// The delete was sent and the connection went with it; the page tries
+	// to connect again and can't.
+	await expect.poll(() => seen.removes).toBe(1);
+	await expect.poll(() => seen.refused, { timeout: 30_000 }).toBeGreaterThan(0);
+	// The dialog is still waiting, with the focus in it, and nothing is
+	// forgotten for an answer that hasn't come.
+	await expect(confirm).toBeVisible();
+	const waiting = confirm.getByRole("button", { name: "Deleting…" });
+	await expect(waiting).toBeDisabled();
+	await expect(waiting).toBeFocused();
+	// Dimmed, and deaf to the pointer, as a disabled button is.
+	await expect(waiting).toHaveCSS("opacity", "0.5");
+	await expect(waiting).toHaveCSS("pointer-events", "none");
+	await expect(confirm.getByRole("alert")).toHaveCount(0);
+	expect(await holdsFocus(confirm)).toBe(true);
+	// Pressing it again sends nothing more.
+	await page.keyboard.press("Enter");
+	expect(seen.removes).toBe(1);
+	await expect(rows(page)).toHaveCount(3);
+	await expect(line).toBeAttached();
+	expect(await storedText(page)).toEqual(before);
+	await expect(said(page)).toHaveText("");
+});
+
+test("on the saved hand's page a delete the server fails keeps the hand and its token, and says so in the dialog, where the focus stays", async ({
+	page,
+	context,
+}) => {
+	const hand = await saveDirectly(cash);
+	await store(context, { tokens: { [hand.publicId]: hand.editToken } });
+	const seen = await failRemoves(page, "error");
+	await page.goto(`/h/${hand.publicId}`);
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	const before = await storedText(page);
+	const remove = page.getByRole("button", { name: "Delete" });
+	await remove.click();
+	const confirm = page.getByRole("dialog", { name: "Delete this hand?" });
+	const go = confirm.getByRole("button", { name: "Delete hand" });
+	await go.click();
+	await expect(confirm.getByRole("alert")).toHaveText(
+		"Couldn't delete the hand. Try again.",
+	);
+	await expect(confirm).toBeVisible();
+	await expect(go).toBeEnabled();
+	await expect(go).toBeFocused();
+	expect(await holdsFocus(confirm)).toBe(true);
+	expect(seen.removes).toBe(1);
+	// The hand is on the server and on the page, and the token in the browser.
+	expect(await onServer(hand.publicId)).toBe(true);
+	expect(await storedText(page)).toEqual(before);
+	expect(await storedTokens(page)).toEqual({ [hand.publicId]: hand.editToken });
+	await confirm.getByRole("button", { name: "Cancel" }).click();
+	await expect(confirm).toBeHidden();
+	await expect(remove).toBeFocused();
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await expect(
+		page.getByRole("heading", { name: "Hand not found" }),
+	).toHaveCount(0);
+	// The start screen still lists it, and reads its words.
+	await wordmark(page).click();
+	await expect(titles(page)).toHaveText([CASH_TITLE]);
+	expect(await storedTokens(page)).toEqual({ [hand.publicId]: hand.editToken });
+});
+
+test("rows with no words of their own are told apart by their place in the list, in the name of every control, and the names follow the list when a row leaves", async ({
+	page,
+	context,
+}) => {
+	// Twelve hands with no summary, as hands saved before the list existed.
+	const { tokens } = fakeHands(12);
+	await store(context, { tokens });
+	// Their reads wait, then fail: the rows stay without words.
+	let fail = () => {};
+	const held = new Promise<void>((resolve) => {
+		fail = resolve;
+	});
+	await answerReads(page, () => "abort");
+	await page.route(`${BACKEND}/api/query`, async (route) => {
+		if (route.request().method() === "POST") await held;
+		await route.fallback();
+	});
+	await openStart(page);
+	await expect(rows(page)).toHaveCount(10);
+	/** The accessible name of every link and button in the section. */
+	const names = () =>
+		section(page)
+			.getByRole("link")
+			.or(section(page).getByRole("button"))
+			.evaluateAll((controls) =>
+				controls.map(
+					(control) =>
+						control.getAttribute("aria-label") ?? control.textContent ?? "",
+				),
+			);
+	const expected = (line: string, count = 10) => [
+		...Array.from({ length: count }, (_, n) => {
+			const name = `Saved hand, number ${n + 1} in the list`;
+			return [
+				`${name}. ${line}`,
+				`Edit ${name}`,
+				`Copy the link to ${name}`,
+				`Delete ${name}`,
+			];
+		}).flat(),
+		"Show all 12 hands",
+	];
+	// While they load: 41 controls, 41 names.
+	const loading = await names();
+	expect(loading).toEqual(expected("Loading its details…"));
+	expect(new Set(loading).size).toBe(41);
+	// What is on the screen is as it was: the same words in every such row.
+	await expect(titles(page)).toHaveText(Array(10).fill("Saved hand"));
+	await expect(rows(page).nth(2).locator("[data-open]")).toHaveText(
+		"Saved handLoading its details…",
+	);
+	// The names as the browser computes them, for the third row.
+	const third = parts(rows(page).nth(2));
+	await expect(third.open).toHaveAccessibleName(
+		"Saved hand, number 3 in the list. Loading its details…",
+	);
+	await expect(third.edit).toHaveAccessibleName(
+		"Edit Saved hand, number 3 in the list",
+	);
+	await expect(third.copy).toHaveAccessibleName(
+		"Copy the link to Saved hand, number 3 in the list",
+	);
+	await expect(third.remove).toHaveAccessibleName(
+		"Delete Saved hand, number 3 in the list",
+	);
+
+	// When the reads have failed: the same, with the row's new line.
+	fail();
+	await expect(rows(page).nth(9).locator("[data-open]")).toHaveText(
+		"Saved handIts details couldn't be loaded. The hand is still saved.",
+	);
+	const failed = "Its details couldn't be loaded. The hand is still saved.";
+	await expect.poll(names).toEqual(expected(failed));
+
+	// The third row is deleted (the server has no such hand, and says so):
+	// the row that was fourth is the third now, and is named so.
+	const fourth = await rows(page).nth(3).getAttribute("data-saved-hand");
+	await third.remove.click();
+	const confirm = page.getByRole("dialog", { name: "Delete this hand?" });
+	await confirm.getByRole("button", { name: "Delete hand" }).click();
+	await expect(rows(page).nth(2)).toHaveAttribute(
+		"data-saved-hand",
+		String(fourth),
+	);
+	await expect(section(page).getByRole("status")).toHaveText(
+		"Removed from the list: Saved hand, number 3 in the list. 11 saved hands left.",
+	);
+	await expect(parts(rows(page).nth(2)).remove).toHaveAccessibleName(
+		"Delete Saved hand, number 3 in the list",
+	);
+	await expect(rows(page).nth(9).locator("[data-open]")).toHaveText(
+		"Saved handIts details couldn't be loaded. The hand is still saved.",
+	);
+	const after = await names();
+	expect(after.slice(0, -1)).toEqual(expected(failed).slice(0, -1));
+	expect(after.at(-1)).toBe("Show all 11 hands");
+	expect(new Set(after).size).toBe(41);
+	// The row now third is deleted too: the same row name, and the status
+	// line still changes, so it is said again.
+	await parts(rows(page).nth(2)).remove.click();
+	await confirm.getByRole("button", { name: "Delete hand" }).click();
+	await expect(section(page).getByRole("status")).toHaveText(
+		"Removed from the list: Saved hand, number 3 in the list. 10 saved hands left.",
+	);
+	await expect(rows(page)).toHaveCount(10);
+	await expect(showAll(page)).toHaveCount(0);
+});
+
 test.describe("with scripts off", () => {
 	test.use({ javaScriptEnabled: false });
 
@@ -1090,6 +1711,9 @@ async function listOf(
 	const page = await context.newPage();
 	const reads = readsOf(page);
 	await openStart(page);
+	// The list's script is loaded once the page is alive, for a browser that
+	// holds a hand: the rows are there a moment after.
+	await expect(rows(page)).toHaveCount(Math.min(options.count, FIRST_ROWS));
 	return { context, page, reads };
 }
 
@@ -1323,6 +1947,11 @@ test("at 360px the list is worked by keyboard alone: each row's link and three a
 		);
 		await expect(parts(rows(page).nth(10)).open).toBeFocused();
 		expect(Object.keys(await storedTokens(page))).toHaveLength(59);
+		// Said for a screen reader, which the focus tells only of the next
+		// row. The server had no such hand, so it doesn't say "deleted".
+		await expect(section(page).getByRole("status")).toHaveText(
+			/^Removed from the list: .+, saved .+\. 59 saved hands left\.$/,
+		);
 
 		// The last row deleted: the focus goes to the row now last.
 		await parts(rows(page).nth(58)).remove.focus();
@@ -1331,6 +1960,9 @@ test("at 360px the list is worked by keyboard alone: each row's link and three a
 		await page.keyboard.press("Enter");
 		await expect(rows(page)).toHaveCount(58);
 		await expect(parts(rows(page).nth(57)).open).toBeFocused();
+		await expect(section(page).getByRole("status")).toHaveText(
+			/^Removed from the list: .+, saved .+\. 58 saved hands left\.$/,
+		);
 		await context.close();
 	}
 });

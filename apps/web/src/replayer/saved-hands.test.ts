@@ -217,6 +217,21 @@ describe("storage that can't be used", () => {
 		expect(savedHandsIn(`{"x":1,"${A}":"${tokenOf(A)}"}`, "nonsense")).toEqual([
 			{ publicId: A, editToken: tokenOf(A) },
 		]);
+		// Text under a key that isn't a public id (16 letters and digits) is
+		// no hand: the server makes no such id and has no hand for one.
+		for (const key of [
+			"x",
+			"a".repeat(15),
+			"a".repeat(17),
+			`${"a".repeat(15)}-`,
+		])
+			expect(
+				savedHandsIn(
+					JSON.stringify({ [key]: tokenOf(A), [A]: tokenOf(A) }),
+					null,
+				),
+				key,
+			).toEqual([{ publicId: A, editToken: tokenOf(A) }]);
 	});
 
 	it("lists a hand without its words when its summary is something else, and never throws", () => {
@@ -238,6 +253,24 @@ describe("storage that can't be used", () => {
 			`{"${A}":{"title":"t","detail":"","savedAt":"1","checkedAt":1}}`,
 			`{"${A}":{"title":"t","detail":"","savedAt":1}}`,
 			`{"${A}":{"title":"t","detail":"","savedAt":null,"checkedAt":1}}`,
+			// A number, a truth value or a list where a summary should be.
+			`{"${A}":7,"${B}":true}`,
+			`{"${A}":[1,2],"${B}":["t","d",1,1]}`,
+			// A title with nothing in it.
+			`{"${A}":{"title":"","detail":"","savedAt":1,"checkedAt":1}}`,
+			`{"${A}":{"title":"  ","detail":"","savedAt":1,"checkedAt":1}}`,
+			// A detail line that isn't text.
+			`{"${A}":{"title":"t","detail":4,"savedAt":1,"checkedAt":1}}`,
+			`{"${A}":{"title":"t","savedAt":1,"checkedAt":1}}`,
+			// Times no date can hold: a `Date` made of one throws when asked
+			// for its text.
+			`{"${A}":{"title":"t","detail":"","savedAt":1e300,"checkedAt":1}}`,
+			`{"${A}":{"title":"t","detail":"","savedAt":-1e300,"checkedAt":1}}`,
+			`{"${A}":{"title":"t","detail":"","savedAt":8640000000000001,"checkedAt":1}}`,
+			`{"${A}":{"title":"t","detail":"","savedAt":1,"checkedAt":1e300}}`,
+			`{"${A}":{"title":"t","detail":"","savedAt":"2026-11-29","checkedAt":1}}`,
+			`{"${A}":{"title":"t","detail":"","savedAt":{},"checkedAt":1}}`,
+			`{"${A}":{"title":"t","detail":"","savedAt":true,"checkedAt":1}}`,
 		])
 			expect(
 				savedHandsIn(tokens, value).map((hand) => hand.summary),
@@ -250,8 +283,17 @@ describe("storage that can't be used", () => {
 			{ publicId: A, editToken: tokenOf(A), summary: good },
 			{ publicId: B, editToken: tokenOf(B) },
 		]);
-		// Cards that aren't two cards are left out, not shown.
-		for (const cards of [["As"], ["As", "Kd", "Qc"], ["Zz", "Kd"], "AsKd", 5])
+		// Cards that aren't two cards are left out, not shown: one, three, a
+		// card there is no such, the same card twice, text, a number.
+		for (const cards of [
+			["As"],
+			["As", "Kd", "Qc"],
+			["Zz", "Kd"],
+			["As", "As"],
+			[1, 2],
+			"AsKd",
+			5,
+		])
 			expect(
 				savedHandsIn(tokens, JSON.stringify({ [A]: { ...good, cards } }))[0]
 					.summary,
@@ -264,6 +306,180 @@ describe("storage that can't be used", () => {
 			)[0].summary?.title,
 		).toHaveLength(80);
 	});
+
+	it("lets through only a summary a row can draw: a title with something in it and a time that is a date", () => {
+		const tokens = JSON.stringify({ [A]: tokenOf(A) });
+		const dates = new Intl.DateTimeFormat(undefined, {
+			dateStyle: "medium",
+			timeStyle: "short",
+		});
+		// The latest and the earliest times there are, and a time with a part
+		// of a millisecond, are dates; one past them is not.
+		for (const [savedAt, kept] of [
+			[8.64e15, true],
+			[-8.64e15, true],
+			[1_700_000_000_000.5, true],
+			[0, true],
+			[8.64e15 + 2, false],
+			[-8.64e15 - 2, false],
+			[Number.MAX_VALUE, false],
+		] as const) {
+			const [hand] = savedHandsIn(
+				tokens,
+				JSON.stringify({
+					[A]: { title: "t", detail: "", savedAt, checkedAt: 0 },
+				}),
+			);
+			expect(hand.summary !== undefined, String(savedAt)).toBe(kept);
+			// What the row does with the time (saved-list.tsx).
+			if (hand.summary) {
+				const at = hand.summary.savedAt;
+				expect(() => new Date(at).toISOString()).not.toThrow();
+				expect(() => dates.format(at)).not.toThrow();
+			}
+		}
+		// The same times, kept out, are what would throw there.
+		expect(() => new Date(8.64e15 + 2).toISOString()).toThrow(RangeError);
+		expect(() => dates.format(1e300)).toThrow(RangeError);
+	});
+});
+
+describe("keys named like what every object has", () => {
+	// `__proto__`, `constructor` and the rest are members of every plain
+	// object: looked up on one, they answer for a key nobody stored.
+	const NAMES = [
+		"__proto__",
+		"constructor",
+		"toString",
+		"hasOwnProperty",
+		"valueOf",
+		"toLocaleString",
+		"isPrototypeOf",
+		"propertyIsEnumerable",
+		"__defineGetter__",
+		"__lookupSetter__",
+	];
+	/** JSON text with these keys, each written as a key of its own. */
+	const text = (entries: [string, unknown][]) =>
+		`{${entries.map(([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(value)}`).join(",")}}`;
+	const good: Summary = {
+		title: "A title",
+		detail: "9 players",
+		savedAt: 10,
+		checkedAt: 20,
+	};
+
+	it("are no hands under the tokens' key, alone or beside a hand", () => {
+		for (const name of NAMES) {
+			expect(savedHandsIn(text([[name, "x"]]), null), name).toEqual([]);
+			expect(savedHandsIn(text([[name, "x"]]), text([[name, good]]))).toEqual(
+				[],
+			);
+			// The hand beside it is listed, with its own summary or with none:
+			// never with one that came from the object's prototype.
+			expect(
+				savedHandsIn(
+					text([
+						[name, "x"],
+						[A, tokenOf(A)],
+					]),
+					null,
+				),
+				name,
+			).toEqual([{ publicId: A, editToken: tokenOf(A) }]);
+			expect(
+				savedHandsIn(
+					text([
+						[A, tokenOf(A)],
+						[name, "x"],
+					]),
+					text([
+						[name, good],
+						[A, good],
+					]),
+				),
+				name,
+			).toEqual([{ publicId: A, editToken: tokenOf(A), summary: good }]);
+		}
+		// All of them at once.
+		expect(
+			savedHandsIn(
+				text([
+					...NAMES.map((name): [string, unknown] => [name, "x"]),
+					[A, tokenOf(A)],
+				]),
+				text(NAMES.map((name): [string, unknown] => [name, good])),
+			),
+		).toEqual([{ publicId: A, editToken: tokenOf(A) }]);
+	});
+
+	it("give no token and are never taken for a hand this browser holds", () => {
+		// Nothing stored at all, then the names stored as keys.
+		const stored: Record<string, string>[] = [
+			{},
+			{ [TOKENS]: text(NAMES.map((name): [string, unknown] => [name, "x"])) },
+		];
+		for (const initial of stored) {
+			const { store, data, writes } = memory(initial);
+			const before = { ...data };
+			const hands = savedHandsOf(store);
+			for (const name of NAMES) {
+				expect(hands.token(name), name).toBeUndefined();
+				expect(hands.heard(name, null), name).toBe("not held");
+				expect(hands.heard(name, { record: mtt, updatedAt: 1 }), name).toBe(
+					"not held",
+				);
+				hands.edited(name, mtt);
+			}
+			expect(hands.list()).toEqual([]);
+			expect(writes).toEqual([]);
+			expect(data).toEqual(before);
+		}
+	});
+
+	it("stay keys when the tokens are written back, and set nothing on any object", () => {
+		const junk = NAMES.map((name): [string, unknown] => [name, "x"]);
+		const { store, data } = memory({
+			[TOKENS]: text([...junk, [A, tokenOf(A)]]),
+			[SUMMARIES]: text(NAMES.map((name): [string, unknown] => [name, good])),
+		});
+		const hands = savedHandsOf(store);
+		// A save, an edit, an answer from the server and a delete: every write.
+		hands.remember(B, tokenOf(B), cash);
+		hands.edited(A, mtt);
+		hands.heard(A, { record: mtt, updatedAt: 5 });
+		hands.forget(B);
+		// The tokens' key: what it held, as keys of its own, and the hand.
+		const stored = JSON.parse(data[TOKENS]);
+		expect(Object.keys(stored)).toEqual([...NAMES, A]);
+		for (const name of NAMES) {
+			expect(Object.hasOwn(stored, name), name).toBe(true);
+			expect(stored[name], name).toBe("x");
+		}
+		// An older tab reads the same.
+		expect(olderApp(store).readAll()[A]).toBe(tokenOf(A));
+		// The summaries' key holds the hand's alone.
+		expect(Object.keys(JSON.parse(data[SUMMARIES]))).toEqual([A]);
+		expect(ids(store)).toEqual([A]);
+		// No object got a member from any of it.
+		const plain: Record<string, unknown> = {};
+		expect(plain.title).toBeUndefined();
+		expect(Object.getPrototypeOf(plain)).toBe(Object.prototype);
+		expect(typeof plain.toString).toBe("function");
+	});
+
+	it("are stored as keys, and are no hands, even when given as a hand's id", () => {
+		const { store, data } = memory();
+		const hands = savedHandsOf(store);
+		for (const name of NAMES) {
+			expect(() => hands.remember(name, tokenOf(A), mtt)).not.toThrow();
+			expect(() => hands.forget(name)).not.toThrow();
+		}
+		hands.remember("__proto__", tokenOf(A), mtt);
+		expect(Object.keys(JSON.parse(data[TOKENS]))).toEqual(["__proto__"]);
+		expect(hands.list()).toEqual([]);
+		expect(hands.token("__proto__")).toBeUndefined();
+	});
 });
 
 describe("the order of the list", () => {
@@ -274,23 +490,24 @@ describe("the order of the list", () => {
 			savedAt,
 			checkedAt: 0,
 		});
+		// Ids of the form the server makes, each named for its place.
+		const id = (name: string) => name.padEnd(16, "0");
 		const tokens = JSON.stringify(
 			Object.fromEntries(
-				["old", "undated1", "new", "undated2", "middle"].map((id) => [id, id]),
+				["old", "undated1", "new", "undated2", "middle"].map((name) => [
+					id(name),
+					name,
+				]),
 			),
 		);
 		const summaries = JSON.stringify({
-			old: at(100),
-			new: at(300),
-			middle: at(200),
+			[id("old")]: at(100),
+			[id("new")]: at(300),
+			[id("middle")]: at(200),
 		});
-		expect(savedHandsIn(tokens, summaries).map((h) => h.publicId)).toEqual([
-			"new",
-			"middle",
-			"old",
-			"undated2",
-			"undated1",
-		]);
+		expect(savedHandsIn(tokens, summaries).map((h) => h.publicId)).toEqual(
+			["new", "middle", "old", "undated2", "undated1"].map(id),
+		);
 	});
 
 	it("puts a hand at the top when it is saved again", () => {

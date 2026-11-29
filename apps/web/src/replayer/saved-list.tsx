@@ -3,11 +3,16 @@ import type { HandRecord } from "@hand-replayer/engine";
 import { Button } from "@hand-replayer/ui/components/button";
 import { Link } from "@tanstack/react-router";
 import { ConvexHttpClient } from "convex/browser";
-import { useConvex } from "convex/react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { cardText } from "./hand-text";
-import { heardOfHand, type SavedHand, useSavedHands } from "./saved-hands";
+import {
+	heardOfHand,
+	isTime,
+	type SavedHand,
+	useSavedHands,
+} from "./saved-hands";
+import { SavedSection } from "./saved-section";
 import { absolute, copy, DeleteDialog, handPath } from "./share";
 import { CardFace, field, label } from "./ui";
 
@@ -21,20 +26,15 @@ const READ_TIME_LIMIT = 10_000;
 const AT_ONCE = 4;
 
 /**
- * The hands this browser has saved, under the start screen's two choices
- * (issue #102; docs/design/replayer.md, "The hands this browser has saved").
- *
- * Nothing is drawn on the server, which can't know the browser's storage, nor
- * in an app with no backend, where nothing can be saved: the section appears
- * when the page comes alive, as the list or as the empty state, never one
- * after the other.
+ * The list of the hands this browser has saved, for the start screen
+ * (`SavedHands` in `saved-section.tsx`, which loads this only for a browser
+ * that holds a hand; docs/design/replayer.md, "The hands this browser has
+ * saved"). `url` is the backend's address.
  */
-export function SavedList() {
-	// `useConvex` is the one Convex hook that doesn't throw without a client.
-	const convex = useConvex();
+export function SavedList({ url }: { url: string }) {
 	const hands = useSavedHands();
-	if (!convex || hands === null) return null;
-	return <Section url={convex.url} hands={hands} />;
+	if (hands === null) return null;
+	return <Section url={url} hands={hands} />;
 }
 
 /**
@@ -53,11 +53,7 @@ function readHand(url: string, publicId: string) {
 		.then((hand: unknown) => {
 			if (hand === null) return null;
 			const { record, updatedAt } = (hand ?? {}) as Record<string, unknown>;
-			if (
-				typeof record !== "object" ||
-				record === null ||
-				typeof updatedAt !== "number"
-			)
+			if (typeof record !== "object" || record === null || !isTime(updatedAt))
 				throw new Error("The answer is not a hand.");
 			return { record: record as HandRecord, updatedAt };
 		});
@@ -114,7 +110,6 @@ function useDetails(url: string, shown: SavedHand[]) {
 }
 
 function Section({ url, hands }: { url: string; hands: SavedHand[] }) {
-	const heading = useId();
 	const headingRef = useRef<HTMLHeadingElement>(null);
 	const list = useRef<HTMLUListElement>(null);
 	const [all, setAll] = useState(false);
@@ -127,12 +122,15 @@ function Section({ url, hands }: { url: string; hands: SavedHand[] }) {
 	const [copied, setCopied] = useState<{
 		publicId: string;
 		done: boolean;
-		name: string;
 	} | null>(null);
-	// The hand the delete dialog is about, and where its row stood.
+	// What was last done to a row, in words, for a screen reader (the status
+	// line under the list).
+	const [said, setSaid] = useState("");
+	// The hand the delete dialog is about, where its row stood, and its name.
 	const [deleting, setDeleting] = useState<{
 		hand: SavedHand;
 		index: number;
+		name: string;
 	} | null>(null);
 	const [confirming, setConfirming] = useState(false);
 
@@ -143,24 +141,7 @@ function Section({ url, hands }: { url: string; hands: SavedHand[] }) {
 	};
 
 	return (
-		<section
-			aria-labelledby={heading}
-			data-saved={hands.length ? "list" : "empty"}
-			className="flex flex-col"
-		>
-			<h2
-				id={heading}
-				ref={headingRef}
-				tabIndex={-1}
-				className={`${label} outline-none`}
-			>
-				Saved hands
-			</h2>
-			<p className="mt-2 text-[15px] leading-[1.4] text-muted-foreground">
-				{hands.length
-					? "Kept in this browser only. Clearing its site data, or using another browser or device, loses this list and the way to edit or delete these hands. The hands stay, and their links still work."
-					: "A hand you save is listed here, to open, edit or delete later. The list is kept in this browser only: clearing its site data, or using another browser or device, loses the list, not the hands."}
-			</p>
+		<SavedSection hands={hands.length} headingRef={headingRef}>
 			{hands.length > 0 && (
 				<div className="mt-3 border border-border bg-card">
 					<ul ref={list} className="divide-y divide-border">
@@ -172,11 +153,19 @@ function Section({ url, hands }: { url: string; hands: SavedHand[] }) {
 								copied={
 									copied?.publicId === hand.publicId ? copied.done : undefined
 								}
-								onCopied={(done, name) =>
-									setCopied({ publicId: hand.publicId, done, name })
-								}
-								onDelete={() => {
-									setDeleting({ hand, index });
+								// Its place in the whole list, which names a row that has
+								// no words of its own yet.
+								place={index + 1}
+								onCopied={(done, name) => {
+									setCopied({ publicId: hand.publicId, done });
+									setSaid(
+										done
+											? `Link copied: ${name}.`
+											: `The link is selected, press Ctrl+C or ⌘C to copy: ${name}.`,
+									);
+								}}
+								onDelete={(name) => {
+									setDeleting({ hand, index, name });
 									setConfirming(true);
 								}}
 							/>
@@ -201,12 +190,10 @@ function Section({ url, hands }: { url: string; hands: SavedHand[] }) {
 					)}
 				</div>
 			)}
-			{/* For a screen reader: the button's own words change too. */}
+			{/* For a screen reader, which is told nothing by a row that leaves
+			    or a button whose words change: what was copied, and what went. */}
 			<p role="status" className="sr-only">
-				{copied &&
-					(copied.done
-						? `Link copied: ${copied.name}.`
-						: `The link is selected, press Ctrl+C or ⌘C to copy: ${copied.name}.`)}
+				{said}
 			</p>
 			{deleting && (
 				<DeleteDialog
@@ -214,6 +201,23 @@ function Section({ url, hands }: { url: string; hands: SavedHand[] }) {
 					editToken={deleting.hand.editToken}
 					open={confirming}
 					onOpenChange={setConfirming}
+					// The focus goes to the next row, which a screen reader then
+					// reads; this says that the row before it went, and how many
+					// are left, so two deletes in a row never say the same thing.
+					onGone={(deleted) => {
+						const left = hands.filter(
+							(h) => h.publicId !== deleting.hand.publicId,
+						).length;
+						setSaid(
+							`${deleted ? "Hand deleted" : "Removed from the list"}: ${deleting.name}. ${
+								left === 0
+									? "No saved hands left."
+									: left === 1
+										? "1 saved hand left."
+										: `${left} saved hands left.`
+							}`,
+						);
+					}}
 					// A deleted hand's row is gone, and its Delete button with it:
 					// the focus goes to the row that took its place. After Cancel
 					// it goes back to the button, as any dialog's does.
@@ -224,7 +228,7 @@ function Section({ url, hands }: { url: string; hands: SavedHand[] }) {
 					}
 				/>
 			)}
-		</section>
+		</SavedSection>
 	);
 }
 
@@ -249,23 +253,33 @@ const outline =
 function Row(props: {
 	hand: SavedHand;
 	unread: Unread | undefined;
+	/** The row's place in the list, from 1. */
+	place: number;
 	/** Whether this row's link was the last copied, and whether it could be. */
 	copied: boolean | undefined;
 	onCopied: (done: boolean, name: string) => void;
-	onDelete: () => void;
+	onDelete: (name: string) => void;
 }) {
 	const { publicId, summary } = props.hand;
 	const link = absolute(handPath(publicId));
 	const title = summary?.title ?? "Saved hand";
 	const saved = summary && when(summary.savedAt);
-	// What tells this hand from the others, for the names of its actions.
-	const name = [
-		title,
-		summary?.cards?.map(cardText).join(" "),
-		saved && `saved ${saved}`,
-	]
-		.filter(Boolean)
-		.join(", ");
+	// What tells this hand from the others, for the names of its controls. A
+	// hand with no words of its own yet (its details are loading, or couldn't
+	// be) is told apart by its place in the list, which a screen reader says
+	// for the row too: every such row reads "Saved hand" otherwise.
+	const name = summary
+		? [title, summary.cards?.map(cardText).join(" "), saved && `saved ${saved}`]
+				.filter(Boolean)
+				.join(", ")
+		: `${title}, number ${props.place} in the list`;
+	const line = summary
+		? undefined
+		: props.unread === "failed"
+			? "Its details couldn't be loaded. The hand is still saved."
+			: props.unread === "unreadable"
+				? "Reload the page to see its details."
+				: "Loading its details…";
 	return (
 		<li
 			data-saved-hand={publicId}
@@ -276,6 +290,9 @@ function Row(props: {
 					to="/h/$publicId"
 					params={{ publicId }}
 					data-open
+					// With words of its own the link is named by them; without,
+					// by its place and what the row says.
+					aria-label={summary ? undefined : `${name}. ${line}`}
 					className="group flex min-h-11 min-w-0 flex-col justify-center outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 				>
 					<span className="flex min-w-0 items-center gap-2">
@@ -302,12 +319,8 @@ function Row(props: {
 								</time>
 								{summary.detail && ` · ${summary.detail}`}
 							</>
-						) : props.unread === "failed" ? (
-							"Its details couldn't be loaded. The hand is still saved."
-						) : props.unread === "unreadable" ? (
-							"Reload the page to see its details."
 						) : (
-							"Loading its details…"
+							line
 						)}
 					</span>
 				</Link>
@@ -348,7 +361,7 @@ function Row(props: {
 					variant="outline"
 					size="touch"
 					aria-label={`Delete ${name}`}
-					onClick={props.onDelete}
+					onClick={() => props.onDelete(name)}
 				>
 					Delete
 				</Button>

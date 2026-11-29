@@ -428,6 +428,11 @@ export function DeleteDialog(props: {
 	onOpenChange: (open: boolean) => void;
 	/** Where the focus goes when the dialog closes, when not back to its opener. */
 	finalFocus?: () => HTMLElement | null;
+	/**
+	 * The hand has just been forgotten here: deleted by this call (`true`),
+	 * or answered `not_found` (`false`).
+	 */
+	onGone?: (deleted: boolean) => void;
 }) {
 	const { publicId, editToken, open, onOpenChange } = props;
 	const remove = useMutation(api.hands.remove);
@@ -461,11 +466,17 @@ export function DeleteDialog(props: {
 					</DialogClose>
 					<Button
 						size="touch"
+						// While the delete is on its way the button can't be pressed
+						// but keeps the focus: a button disabled outright drops it on
+						// the page behind the dialog, and a failed delete would leave
+						// a keyboard there, away from the alert and "Delete hand".
 						disabled={busy}
-						className="bg-destructive text-white hover:bg-destructive/85"
+						focusableWhenDisabled
+						className="bg-destructive text-white hover:bg-destructive/85 data-disabled:pointer-events-none data-disabled:opacity-50"
 						onClick={async () => {
 							setBusy(true);
 							setError(null);
+							let deleted = true;
 							try {
 								await remove({ publicId, editToken });
 							} catch (e) {
@@ -475,8 +486,10 @@ export function DeleteDialog(props: {
 										failureMessage(e, "Couldn't delete the hand. Try again."),
 									);
 								}
+								deleted = false;
 							}
 							forgetHand(publicId);
+							props.onGone?.(deleted);
 							setBusy(false);
 							onOpenChange(false);
 						}}
