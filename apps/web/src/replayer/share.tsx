@@ -13,7 +13,7 @@ import {
 import { ConvexHttpClient } from "convex/browser";
 import { useConvex, useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { PersonCheck } from "./person-check";
 import { forgetToken, rememberToken } from "./saved-hands";
 import { SaveNotSent, SaveUnanswered, sendSave } from "./send-save";
@@ -22,6 +22,20 @@ import { field, label } from "./ui";
 export const handPath = (publicId: string) => `/h/${publicId}`;
 export const absolute = (path: string) =>
 	new URL(path, window.location.origin).href;
+
+/**
+ * Under the embed code. The code is the same whatever theme this page is in,
+ * and the embed is dark unless its address asks for light (src/theme.ts).
+ */
+const EMBED_THEME_HINT = (
+	<>
+		The embed is dark. For the light theme, add{" "}
+		<code className="font-mono text-[13px] whitespace-nowrap text-foreground">
+			?theme=light
+		</code>{" "}
+		to the address in the code.
+	</>
+);
 
 export function embedSnippet(publicId: string) {
 	return `<iframe src="${absolute(`/embed/${publicId}`)}" width="960" height="600" style="border:0;max-width:100%" title="Poker hand replay" loading="lazy"></iframe>`;
@@ -270,6 +284,7 @@ export function ShareDialog(props: {
 							copyLabel="Copy the embed code"
 							value={embedSnippet(publicId)}
 							rows={4}
+							hint={EMBED_THEME_HINT}
 						/>
 						<DialogFooter>
 							<a
@@ -331,8 +346,11 @@ function CopyField(props: {
 	copyLabel: string;
 	value: string;
 	rows: number;
+	/** A muted line under the field, read out with it. */
+	hint?: ReactNode;
 }) {
 	const id = useId();
+	const hintId = useId();
 	const box = useRef<HTMLTextAreaElement>(null);
 	const [state, setState] = useState<"idle" | "copied" | "select">("idle");
 	return (
@@ -347,6 +365,7 @@ function CopyField(props: {
 					readOnly
 					rows={props.rows}
 					value={props.value}
+					aria-describedby={props.hint ? hintId : undefined}
 					onFocus={(event) => event.currentTarget.select()}
 					className={`${field} min-w-0 flex-1 resize-none bg-background px-3 py-2.5 font-mono text-[13px] leading-[1.5] break-all ${props.rows === 1 ? "h-11 overflow-hidden whitespace-nowrap" : ""}`}
 				/>
@@ -369,6 +388,11 @@ function CopyField(props: {
 			<p className={`${label} min-h-4`} aria-live="polite">
 				{state === "select" ? "Selected: press Ctrl+C or ⌘C to copy" : ""}
 			</p>
+			{props.hint && (
+				<p id={hintId} className="text-muted-foreground">
+					{props.hint}
+				</p>
+			)}
 		</div>
 	);
 }

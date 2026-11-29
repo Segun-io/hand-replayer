@@ -28,8 +28,8 @@ import {
 	useMemo,
 	useRef,
 	useState,
-	useSyncExternalStore,
 } from "react";
+import { usePageTheme } from "../theme";
 import {
 	awaitsHands,
 	equityRun,
@@ -69,20 +69,6 @@ import { SPEEDS, type Speed, usePlayback } from "./use-playback";
 import { ExportVideoButton } from "./video/export-dialog";
 
 const STREETS: Street[] = ["preflop", "flop", "turn", "river"];
-
-const DARK = "(prefers-color-scheme: dark)";
-/** The system's theme, which the page's colours follow; the table is drawn in it. */
-export function useSystemTheme(): ThemeName {
-	return useSyncExternalStore(
-		(changed) => {
-			const query = window.matchMedia(DARK);
-			query.addEventListener("change", changed);
-			return () => query.removeEventListener("change", changed);
-		},
-		() => (window.matchMedia(DARK).matches ? "dark" : "light"),
-		() => "dark",
-	);
-}
 
 /**
  * The replay of one of the pasted hands: the table, the controls under it,
@@ -248,7 +234,7 @@ function Replay(props: {
 	const { t, step, playing, goTo, stepForward, stepBack, toggle } = playback;
 	const frame = frames[step];
 	const last = frames.length - 1;
-	const theme = useSystemTheme();
+	const theme = usePageTheme();
 	const scrubberId = useId();
 
 	const names = useMemo(
