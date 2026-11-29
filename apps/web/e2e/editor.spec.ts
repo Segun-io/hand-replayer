@@ -8,6 +8,7 @@ import {
 	test,
 } from "@playwright/test";
 import { CLOUDFLARE_WAIT, saveInDialog, TEST_TOKEN } from "./person-check";
+import { BACKEND } from "./servers";
 
 const read = (path: string) =>
 	readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
@@ -762,7 +763,7 @@ test("a note longer than the editor allows is kept whole, and can only get short
 	// Another program saves a hand with a 5,000-character note.
 	const posts = mtt.actions.findIndex((a) => a.type !== "post");
 	const record = { ...mtt, notes: { [posts]: "n".repeat(5000) } };
-	const response = await request.post("http://127.0.0.1:3210/api/action", {
+	const response = await request.post(`${BACKEND}/api/action`, {
 		data: {
 			path: "hands:create",
 			args: { record, turnstileToken: TEST_TOKEN },
@@ -1519,7 +1520,7 @@ test("a save over a version saved somewhere else since is refused, and the work 
 
 /** The hand as the backend has it now. */
 async function storedHand(page: Page, publicId: string) {
-	const response = await page.request.post("http://127.0.0.1:3210/api/query", {
+	const response = await page.request.post(`${BACKEND}/api/query`, {
 		data: { path: "hands:get", args: { publicId }, format: "json" },
 	});
 	const { value } = (await response.json()) as {
@@ -2390,7 +2391,7 @@ test("the editor makes no request to Cloudflare until its save dialog opens", as
 	page,
 	request,
 }) => {
-	const response = await request.post("http://127.0.0.1:3210/api/action", {
+	const response = await request.post(`${BACKEND}/api/action`, {
 		data: {
 			path: "hands:create",
 			args: { record: mtt, turnstileToken: TEST_TOKEN },

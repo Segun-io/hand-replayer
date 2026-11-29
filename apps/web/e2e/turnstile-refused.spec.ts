@@ -5,6 +5,7 @@ import {
 	setLocalTurnstileSecret,
 } from "../../../scripts/local-turnstile-secret.mjs";
 import { CLOUDFLARE_WAIT, saveInDialog } from "./person-check";
+import { BACKEND } from "./servers";
 
 // Runs after every other test (its own project in playwright.config.ts),
 // with the local backend on Cloudflare's always-fail test secret, so that
@@ -101,7 +102,7 @@ test("a refused save in the editor keeps the draft", async ({ page }) => {
 test("the server asks Cloudflare, and refuses what it refuses", async () => {
 	// Through the local backend's HTTP API, as any client could: the token
 	// the test site key gives, which the always-fail secret refuses.
-	const response = await fetch("http://127.0.0.1:3210/api/action", {
+	const response = await fetch(`${BACKEND}/api/action`, {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({
