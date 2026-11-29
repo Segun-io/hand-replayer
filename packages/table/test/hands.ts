@@ -170,3 +170,56 @@ export function crowdedHand(
 		notes: { [shove]: NOTE },
 	};
 }
+
+/**
+ * The hand the brief measures the pace of the table's motion by: an ordinary
+ * six-handed cash hand at $1/$2 that goes to the river. Two players fold, the
+ * cutoff raises, the button and the small blind fold and the big blind
+ * calls; the big blind check-calls a bet on the flop, the turn and the
+ * river, and both hands are shown. Four folds and eleven other actions, in
+ * 21 steps. The hero is the cutoff.
+ */
+export const typicalHand: HandRecord = {
+	version: 2,
+	schemaVersion: 2,
+	game: "NLHE",
+	tableSize: 6,
+	sb: 100,
+	bb: 200,
+	ante: 0,
+	anteType: "none",
+	currency: "USD",
+	seats: ["Ada", "Bram", "Cleo", "Dov", "Edda", "Finn"].map((name, i) => ({
+		seat: i + 1,
+		name,
+		stack: 20000,
+		...(i === 2 && { cards: ["As", "Kd"] as [Card, Card] }),
+	})),
+	buttonSeat: 4,
+	heroSeat: 3,
+	actions: [
+		{ seat: 5, street: "preflop", type: "post", kind: "sb", amount: 100 },
+		{ seat: 6, street: "preflop", type: "post", kind: "bb", amount: 200 },
+		{ seat: 1, street: "preflop", type: "fold" },
+		{ seat: 2, street: "preflop", type: "fold" },
+		{ seat: 3, street: "preflop", type: "raise", amount: 500 },
+		{ seat: 4, street: "preflop", type: "fold" },
+		{ seat: 5, street: "preflop", type: "fold" },
+		{ seat: 6, street: "preflop", type: "call", amount: 300 },
+		{ seat: 6, street: "flop", type: "check" },
+		{ seat: 3, street: "flop", type: "bet", amount: 600 },
+		{ seat: 6, street: "flop", type: "call", amount: 600 },
+		{ seat: 6, street: "turn", type: "check" },
+		{ seat: 3, street: "turn", type: "bet", amount: 1500 },
+		{ seat: 6, street: "turn", type: "call", amount: 1500 },
+		{ seat: 6, street: "river", type: "check" },
+		{ seat: 3, street: "river", type: "bet", amount: 4000 },
+		{ seat: 6, street: "river", type: "call", amount: 4000 },
+	],
+	board: { flop: ["Ah", "8c", "4s"], turn: "Td", river: "2c" },
+	showdown: [
+		{ seat: 3, type: "show", cards: ["As", "Kd"] },
+		{ seat: 6, type: "show", cards: ["Ac", "Jc"] },
+	],
+	rake: 0,
+};

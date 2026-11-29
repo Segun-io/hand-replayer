@@ -44,7 +44,7 @@ const only = (
 	return hands[0];
 };
 const mtt = only(mttText);
-only(threeWayText);
+const threeWay = only(threeWayText);
 const gg = only(ggText, parseGGPoker);
 const runTwice = only(runTwiceText, parseGGPoker);
 
@@ -1402,16 +1402,49 @@ test.describe("with reduced motion", () => {
 		await scrubber.fill(String(last));
 		await expect(canvas).toHaveAttribute("data-step", String(last));
 
-		// At half speed the deal stands for two seconds before the next step.
+		// Every picture the canvas is given from here on, with its time: the
+		// page tells a step and whether it has settled in two attributes.
+		await canvas.evaluate((element) => {
+			const seen: { at: number; step: string; settled: string }[] = [];
+			const note = () =>
+				seen.push({
+					at: performance.now(),
+					step: element.getAttribute("data-step") ?? "",
+					settled: element.getAttribute("data-settled") ?? "",
+				});
+			new MutationObserver(note).observe(element, {
+				attributes: true,
+				attributeFilter: ["data-step", "data-settled"],
+			});
+			(window as unknown as { seen: typeof seen }).seen = seen;
+		});
+		// At half speed the deal stands for as long as it takes with motion at
+		// that speed, its move and its hold, and then the blinds are there.
+		const deal = buildTimeline(threeWay).frames[0];
+		const stands = (deal.end - deal.start) / 0.5;
+		expect(stands).toBeGreaterThanOrEqual(1000);
 		await page.getByLabel("Speed").selectOption("0.5");
 		await page.getByRole("button", { name: "Play" }).click();
 		await expect(canvas).toHaveAttribute("data-step", "0");
-		for (let i = 0; i < 8; i++) {
-			expect(await canvas.getAttribute("data-step")).toBe("0");
-			expect(await canvas.getAttribute("data-settled")).toBe("true");
-			await page.waitForTimeout(100);
-		}
 		await expect(canvas).toHaveAttribute("data-step", "1");
-		expect(await canvas.getAttribute("data-settled")).toBe("true");
+		const seen = await page.evaluate(
+			() =>
+				(
+					window as unknown as {
+						seen: { at: number; step: string; settled: string }[];
+					}
+				).seen,
+		);
+		// Nothing but settled steps was drawn: the deal, then the blinds.
+		expect(seen.map((s) => s.settled)).not.toContain("false");
+		expect([...new Set(seen.map((s) => s.step))].slice(0, 2)).toEqual([
+			"0",
+			"1",
+		]);
+		const at = (step: string) => seen.find((s) => s.step === step)?.at ?? 0;
+		// The clock counts from the first frame after Play, so the deal is on
+		// screen a frame or two longer than its length, never shorter.
+		expect(at("1") - at("0")).toBeGreaterThanOrEqual(stands - 20);
+		expect(at("1") - at("0")).toBeLessThan(stands + 1000);
 	});
 });
