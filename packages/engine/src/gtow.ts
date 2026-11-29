@@ -238,9 +238,12 @@ export function exportCaveats(
 	const sameSite = from === site;
 	const t = record.tournament;
 
-	// The exporters keep a hand's number only while the hand is unedited and
-	// written to its own site (their doc comments); read from the text, so no
-	// rule is copied here.
+	// The hand number comes from the exported header. For a hand with no source,
+	// the exporters use options.playedAt (or the current time), a synthetic
+	// tournament id when its id is nonnumeric, and "Replayer" or a generated
+	// tournament table number when no table name is supplied; see their header
+	// construction below the doc comments in pokerstars/export.ts and
+	// ggpoker/export.ts.
 	const header = text.slice(0, text.indexOf("\n"));
 	const kept =
 		source?.originalHandId && header.includes(`#${source.originalHandId}:`);
@@ -317,14 +320,9 @@ export function exportCaveats(
 		];
 		if (format === "pokerstars" && record.rake > 0)
 			changes.push("the rake is one figure");
-		if (
-			format === "ggpoker" &&
-			from === "PokerStars" &&
-			cash &&
-			record.rake > 0
-		)
+		if (format === "ggpoker" && cash && record.rake > 0)
 			changes.push(
-				"the rake is listed as Rake, Jackpot, Bingo, Fortune and Tax, with the whole rake under Rake when read back",
+				"the summary lists Jackpot, Bingo, Fortune and Tax at $0 beside the Rake; read back, these add four empty parts to the hand",
 			);
 		caveats.push({
 			kind: "crossSite",
@@ -351,7 +349,7 @@ export function exportCaveats(
 						kind: "notOriginal",
 						title: "Not the original history, line for line",
 						detail:
-							"The text is written from the hand as the replayer holds it: it leaves out lines the record doesn't keep, and writes other lines in its own form or adds them.",
+							"The text is written from the hand as the replayer holds it, so it can leave out lines the record doesn't keep, write other lines in its own form, or add lines.",
 						basis: "tested",
 					},
 		);
@@ -400,10 +398,11 @@ function nameCaveat(
 	site: string,
 ): ExportWarning {
 	const as = back?.tournament?.name;
+	const inPlace = as === "Freeroll" ? "“Freeroll”" : "the buy-in";
 	return {
 		kind: "tournamentName",
 		title: "The tournament name gives way to the buy-in",
-		detail: `A ${site} header can't carry the name “${name}”, so the text has the buy-in in its place${as ? `, which reads back as “${as}”` : ""}.`,
+		detail: `A ${site} header can't carry the name “${name}”, so the text has ${inPlace} in its place${as ? `, which reads back as “${as}”` : ""}.`,
 		basis: "tested",
 	};
 }

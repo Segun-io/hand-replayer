@@ -204,16 +204,14 @@ Each is worked out from the record or by reading the text back with the engine's
 
 | When | Says | Rests on |
 |---|---|---|
-| The text hasn't the hand's own number | For a hand built here: the text has a made-up hand number and time, and for a tournament, a made-up tournament number and table name. | The text's header and the exporters' doc comments |
+| The text hasn't the hand's own number | The hand number is made up, and why: a hand from the other site, one built here (whose time and table name are made up too, and a tournament's number), one changed since import, or names hidden. | The text's header and the exporters' doc comments |
 | PokerStars text, raked cash hand with side pots | The split of the rake across pots is an estimate that matched 7 of 10 real hands from 2010 to 2026 | #36, R13 |
-| PokerStars text, a tournament name `namesBuyIn` refuses (such as another site's name) | The buy-in is in its place, and what it reads back as | the exporter's `namesBuyIn` |
+| PokerStars text, a tournament name `namesBuyIn` refuses (such as another site's name) | The buy-in, or `Freeroll` for none, is in its place, and what it reads back as | the exporter's `namesBuyIn` |
 | GGPoker text, raked cash hand with side pots | The split of the rake across pots is an estimate, a rule inferred from real hands that matched 45 of 50 of them | #43, R3 |
 | GGPoker text, a tournament name `namesTitle` refuses | The buy-in is in its place | the exporter's `namesTitle` |
 | GGPoker text, a buy-in that reads back differently | The two buy-ins | #43, R1 |
-| PokerStars cash text with a tournament name the exporter doesn't recognise | The text uses the buy-in in its place and says what the text reads back as | `namesBuyIn` and reading the text back |
-| A GGPoker cash text from a PokerStars hand with rake | The text lists Rake, Jackpot, Bingo, Fortune and Tax; read back, the whole rake is under Rake | the GGPoker exporter and reading the text back |
-| A hand from the other site | Same play; a cash table name is made up, a tournament table is named in the target site's form, and (PokerStars text) the rake is one figure | the exporters' doc comments |
-| Same site, names shown, original text kept | Either the original history line for line, or not: the text can leave out lines the record doesn't keep, write other lines in its own form, or add lines | comparing the text with `source.rawText` |
+| A hand from the other site | Same play; a cash table name is made up, a tournament table is named in the target site's form, and (PokerStars text) the rake is one figure. For GGPoker cash text from a PokerStars hand with rake, the summary lists Jackpot, Bingo, Fortune and Tax at $0 beside the Rake; read back, these add four empty parts to the hand. | the exporters' doc comments; GGPoker exporter and reading the text back |
+| Same site, names shown, original text kept | Either the original history line for line, or not: the text is written from the hand as the replayer holds it, so it can leave out lines the record doesn't keep, write other lines in its own form, or add lines | comparing the text with `source.rawText` |
 | An EV Cashout in the original | Left out | #43, #74 |
 
 One guess made on import has no line of its own: a PokerStars table line from 2005 doesn't say the table's size, and the importer stores such a hand as 9 seats (the most a record allows), so its text is written `9-max` whatever the table was. Two real hands were found like this, both at 9-seat tables. The only thing that tells the viewer is "Not the original history, line for line".
