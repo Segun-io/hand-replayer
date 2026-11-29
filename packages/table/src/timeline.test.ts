@@ -7,7 +7,10 @@ import {
 } from "@hand-replayer/engine";
 import { describe, expect, it } from "vitest";
 import {
+	finalTable,
 	fixtures,
+	foldShows,
+	foldShowsLate,
 	headsUpCash,
 	nineHanded,
 	runTwice,
@@ -25,6 +28,7 @@ import {
 	realTimeAt,
 	type Scene,
 	sceneAt,
+	showsLate,
 	stepAt,
 	type Timeline,
 	timelineTimeAt,
@@ -453,6 +457,570 @@ describe("hole cards", () => {
 			tag: { label: "Fold", tone: "muted", fresh: true },
 		});
 	});
+});
+
+describe("cards hidden until they were shown", () => {
+	const faces = (timeline: Timeline, step: number, seat: number) =>
+		seatOf(sceneAt(timeline, timeline.frames[step].settled), seat).cards.map(
+			(c) => c.face,
+		);
+	const shown = buildTimeline(foldShows);
+	const known = buildTimeline(foldShows, { showCards: "known" });
+	const foldStep = shown.frames.findIndex((f) => {
+		const action = foldShows.actions[f.actions[0]];
+		return f.kind === "action" && action.seat === 2 && action.type === "fold";
+	});
+	const showdown = shown.frames.findIndex((f) => f.kind === "showdown");
+	const last = shown.frames.length - 1;
+
+	it("is the default", () => {
+		expect(buildTimeline(foldShows, { showCards: "shown" })).toEqual(shown);
+	});
+
+	it("turns the cards of a player who folds and shows at the fold, and keeps them", () => {
+		expect(foldShows.actions[shown.frames[foldStep].actions[0]]).toEqual({
+			seat: 2,
+			street: "turn",
+			type: "fold",
+		});
+		for (let step = 0; step < foldStep; step++)
+			expect(faces(shown, step, 2)).toEqual([0, 0]);
+		// The cards flip over the fold's own tween, where a fold's cards leave.
+		expect(shown.frames[foldStep].tweens).toContainEqual({
+			type: "flip",
+			seat: 2,
+			begin: 0,
+			finish: 1,
+		});
+		expect(shown.frames[foldStep].tweens.some((tw) => tw.type === "muck")).toBe(
+			false,
+		);
+		const frame = shown.frames[foldStep];
+		const during = seatOf(sceneAt(shown, (frame.start + frame.settled) / 2), 2);
+		expect(during.cards.map((c) => c.card)).toEqual(["As", "Ks"]);
+		expect(during.cards[0].face).toBeGreaterThan(0);
+		expect(during.cards[0].face).toBeLessThan(1);
+		// From the fold to the end of the hand: face up on a folded seat.
+		for (let step = foldStep; step <= last; step++) {
+			const seat = seatOf(sceneAt(shown, shown.frames[step].settled), 2);
+			expect(seat.folded).toBe(true);
+			expect(seat.cards.map((c) => [c.card, c.face])).toEqual([
+				["As", 1],
+				["Ks", 1],
+			]);
+		}
+		expect(
+			seatOf(sceneAt(shown, shown.frames[foldStep].settled), 2).tag,
+		).toMatchObject({ label: "Fold", fresh: true });
+	});
+
+	it("never turns a mucked hand the record knows, and a hand never known", () => {
+		// Seat 3 mucks at the showdown with cards the record has; seat 5 folds
+		// before the flop and is never known.
+		expect(shown.known[3]).toEqual(["Qd", "Js"]);
+		for (let step = 0; step < showdown; step++)
+			expect(faces(shown, step, 3)).toEqual([0, 0]);
+		const muck = shown.frames[showdown];
+		expect(muck.tweens).toContainEqual({
+			type: "muck",
+			seat: 3,
+			begin: 0.4,
+			finish: 1,
+		});
+		// It leaves face down: no moment of the muck shows a face.
+		for (const q of [0, 0.25, 0.5, 0.75, 0.99]) {
+			const t = muck.start + (muck.settled - muck.start) * q;
+			for (const c of seatOf(sceneAt(shown, t), 3).cards)
+				expect(c.face).toBe(0);
+		}
+		expect(faces(shown, showdown, 3)).toEqual([]);
+		expect(faces(shown, last, 3)).toEqual([]);
+		expect(faces(shown, 0, 5)).toEqual([0, 0]);
+		expect(shown.faceUpFrom).toEqual({ 1: 0, 2: foldStep, 3: null, 5: null });
+	});
+
+	it("says at which step the record shows each hand, the same in both views", () => {
+		expect(shown.shownAt).toEqual({ 1: showdown, 2: foldStep });
+		expect(known.shownAt).toEqual(shown.shownAt);
+		expect(known.faceUpFrom).toEqual({ 1: 0, 2: 0, 3: 0, 5: null });
+	});
+
+	it("keeps a hand the record knows but never shows face down, and still pays it", () => {
+		// The big blind's cards are in the record with no show: it wins the pot
+		// with them face down, as a winner who doesn't show does at the table.
+		const record: HandRecord = {
+			...foldShows,
+			seats: foldShows.seats.map((s) =>
+				s.seat === 3 ? { ...s, cards: ["Qh", "Qs"] } : s,
+			),
+			showdown: [{ seat: 1, type: "show", cards: ["9h", "9c"] }],
+		};
+		expect(validate(record)).toEqual([]);
+		const timeline = buildTimeline(record);
+		expect(timeline.outcome).toMatchObject({
+			kind: "awarded",
+			awards: { 3: 21500 },
+		});
+		expect(timeline.faceUpFrom[3]).toBeNull();
+		for (const frame of timeline.frames) {
+			const cards = seatOf(sceneAt(timeline, frame.settled), 3).cards;
+			expect(cards.map((c) => c.face)).toEqual([0, 0]);
+		}
+		expect(seatOf(sceneAt(timeline, timeline.duration), 3).tag).toMatchObject({
+			label: "Wins",
+			amount: 21500,
+		});
+	});
+
+	it("leaves a fold as it was with every known hand shown: the cards go", () => {
+		expect(known.frames[foldStep].tweens).toContainEqual({
+			type: "muck",
+			seat: 2,
+			begin: 0,
+			finish: 1,
+		});
+		expect(faces(known, foldStep - 1, 2)).toEqual([1, 1]);
+		expect(faces(known, foldStep, 2)).toEqual([]);
+	});
+
+	it("turns the hands of an all-in over when the betting ends, before the board runs out", () => {
+		for (const record of [sidePotShowdown, nineHanded, finalTable]) {
+			const timeline = buildTimeline(record);
+			const turned = timeline.frames.find((f) =>
+				f.tweens.some((tw) => tw.type === "flip"),
+			);
+			if (!turned) throw new Error("No step turns a hand over");
+			expect(turned.kind).toBe("showdown");
+			// Cards are still to come after it.
+			expect(timeline.stills[turned.step].board).toBeLessThan(5);
+			expect(
+				timeline.frames.slice(turned.step + 1).some((f) => f.kind === "street"),
+			).toBe(true);
+			for (const [seat, step] of Object.entries(timeline.shownAt))
+				expect([Number(seat), step]).toEqual([Number(seat), turned.step]);
+		}
+	});
+
+	it("turns the hands of a hand run twice over before the first run", () => {
+		for (const record of [runTwice, runTwicePreflop]) {
+			const timeline = buildTimeline(record);
+			const firstRun = timeline.frames.findIndex((f) => f.run === 1);
+			for (const [seat, step] of Object.entries(timeline.shownAt)) {
+				expect(step).toBeLessThan(firstRun);
+				if (Number(seat) !== record.heroSeat)
+					expect(timeline.faceUpFrom[Number(seat)]).toBe(step);
+			}
+			expect(Object.keys(timeline.shownAt)).toHaveLength(
+				record.showdown?.length ?? 0,
+			);
+		}
+	});
+
+	describe("a folded player who shows, in a hand from GGPoker", () => {
+		// GGPoker's text has such a player's `shows` line after the betting,
+		// not on the fold: the cards leave at the fold like any other, face
+		// down, and come back face up on the step after the last action.
+		const ggpoker = (record: HandRecord): HandRecord => ({
+			...record,
+			source: {
+				site: "GGPoker",
+				originalHandId: "HD4600000047",
+				playedAt: "2026-11-29T12:00:00.000Z",
+			},
+		});
+		const foldOf = (timeline: Timeline, seat: number) =>
+			timeline.frames.findIndex((f) => {
+				const action = timeline.record.actions[f.actions[0]];
+				return (
+					f.kind === "action" && action.seat === seat && action.type === "fold"
+				);
+			});
+		const lastOf = (timeline: Timeline, kind: string) =>
+			timeline.frames.map((f) => f.kind as string).lastIndexOf(kind);
+		/** No moment of steps `from` to before `to` shows a face on the seat. */
+		const neverUp = (
+			timeline: Timeline,
+			seat: number,
+			from: number,
+			to: number,
+		) => {
+			for (const frame of timeline.frames.slice(from, to))
+				for (const q of [0, 0.25, 0.5, 0.75, 1]) {
+					const t = frame.start + (frame.settled - frame.start) * q;
+					for (const c of seatOf(sceneAt(timeline, t), seat).cards)
+						expect([frame.step, q, c.face]).toEqual([frame.step, q, 0]);
+				}
+		};
+		/** From `step` to the end the seat is folded with its cards face up, muted. */
+		const upFrom = (timeline: Timeline, seat: number, step: number) => {
+			const cards = timeline.known[seat];
+			for (const frame of timeline.frames.slice(step)) {
+				const scene = seatOf(sceneAt(timeline, frame.settled), seat);
+				expect(scene.folded).toBe(true);
+				expect(scene.cards).toEqual(
+					cards?.map((card) => ({
+						card,
+						face: 1,
+						alpha: 1,
+						travel: 0,
+						muted: 1,
+					})),
+				);
+			}
+		};
+
+		it("goes by the site the hand was imported from", () => {
+			expect(showsLate(foldShowsLate)).toBe(true);
+			expect(showsLate(foldShows)).toBe(false);
+			const stars: HandRecord = {
+				...foldShowsLate,
+				source: { ...ggpoker(foldShows).source, site: "PokerStars" } as never,
+			};
+			expect(validate(stars)).toEqual([]);
+			expect(showsLate(stars)).toBe(false);
+			// PokerStars writes the cards on the fold line: shown at the fold,
+			// as in a hand with no source.
+			const timeline = buildTimeline(stars);
+			expect(timeline.shownAt[2]).toBe(foldStep);
+			expect(timeline.faceUpFrom[2]).toBe(foldStep);
+			expect(faces(timeline, foldStep, 2)).toEqual([1, 1]);
+		});
+
+		it("turns the cards up on the showdown that ends the hand, not on the fold", () => {
+			const timeline = buildTimeline(foldShowsLate);
+			expect(validate(foldShowsLate)).toEqual([]);
+			expect(foldOf(timeline, 2)).toBe(foldStep);
+			expect(lastOf(timeline, "showdown")).toBe(showdown);
+			expect(showdown).toBeGreaterThan(foldStep + 1);
+			// Face down to the fold, where they leave face down like any fold's.
+			neverUp(timeline, 2, 0, showdown);
+			expect(timeline.frames[foldStep].tweens).toContainEqual({
+				type: "muck",
+				seat: 2,
+				begin: 0,
+				finish: 1,
+			});
+			// From the fold to the showdown the seat is any folded seat: what it
+			// is with every known hand shown, with no cards and no tag kept.
+			const everyHand = buildTimeline(foldShowsLate, { showCards: "known" });
+			for (let step = foldStep; step < showdown; step++) {
+				const at = timeline.frames[step].settled;
+				const seat = seatOf(sceneAt(timeline, at), 2);
+				expect(seat.cards).toEqual([]);
+				expect(seat).toEqual(seatOf(sceneAt(everyHand, at), 2));
+			}
+			expect(
+				seatOf(sceneAt(timeline, timeline.frames[showdown - 1].settled), 2).tag,
+			).toBeNull();
+			// They come back with the hands the showdown turns over.
+			expect(timeline.frames[showdown].tweens).toContainEqual({
+				type: "dealHole",
+				seat: 2,
+				begin: 0.4,
+				finish: 1,
+			});
+			upFrom(timeline, 2, showdown);
+			expect(timeline.shownAt).toEqual({ 1: showdown, 2: showdown });
+			expect(timeline.faceUpFrom).toEqual({
+				1: 0,
+				2: showdown,
+				3: null,
+				5: null,
+			});
+			// Arriving, they are face up and already muted.
+			const frame = timeline.frames[showdown];
+			const arriving = seatOf(
+				sceneAt(timeline, frame.start + (frame.settled - frame.start) * 0.7),
+				2,
+			);
+			expect(arriving.cards.map((c) => [c.card, c.face, c.muted])).toEqual([
+				["As", 1, 1],
+				["Ks", 1, 1],
+			]);
+			expect(arriving.cards[0].travel).toBeGreaterThan(0);
+		});
+
+		it("with every known hand shown, is the hand it was: the cards leave at the fold", () => {
+			const late = buildTimeline(foldShowsLate, { showCards: "known" });
+			const { record: _a, shownAt: lateShown, ...rest } = late;
+			const {
+				record: _b,
+				shownAt: _c,
+				...same
+			} = buildTimeline(
+				{ ...foldShowsLate, source: undefined },
+				{ showCards: "known" },
+			);
+			expect(rest).toEqual(same);
+			// The record showed them at the same step either way.
+			expect(lateShown).toEqual({ 1: showdown, 2: showdown });
+			expect(
+				late.frames.some(
+					(f) => f.step > 0 && f.tweens.some((tw) => tw.type === "dealHole"),
+				),
+			).toBe(false);
+		});
+
+		it("turns them up on the step that pays the pot when there was no showdown", () => {
+			// The big blind folds the turn too: the hero wins without showing.
+			const record = ggpoker({
+				...foldShows,
+				actions: [
+					...foldShows.actions.slice(0, 14),
+					{ seat: 3, street: "turn", type: "fold" },
+				],
+				board: { flop: ["9d", "7s", "2s"], turn: "Qc" },
+				showdown: [{ seat: 2, type: "show", cards: ["As", "Ks"] }],
+			});
+			expect(validate(record)).toEqual([]);
+			const timeline = buildTimeline(record);
+			expect(timeline.outcome.kind).toBe("awarded");
+			expect(lastOf(timeline, "showdown")).toBe(-1);
+			const award = lastOf(timeline, "award");
+			expect(award).toBe(timeline.frames.length - 1);
+			const fold = foldOf(timeline, 2);
+			expect(award).toBeGreaterThan(fold + 1);
+			neverUp(timeline, 2, 0, award);
+			expect(timeline.frames[award].tweens).toContainEqual({
+				type: "dealHole",
+				seat: 2,
+				begin: 0,
+				finish: 1,
+			});
+			upFrom(timeline, 2, award);
+			expect(timeline.shownAt).toEqual({ 2: award });
+			expect(timeline.faceUpFrom[2]).toBe(award);
+			// The same hand with no source shows them at the fold.
+			expect(buildTimeline({ ...record, source: undefined }).shownAt).toEqual({
+				2: fold,
+			});
+		});
+
+		// Seat 5 folds before the flop and shows; the hand is all in on the turn.
+		const allIn = (showdownEntries: HandRecord["showdown"]) =>
+			ggpoker({
+				...sidePotShowdown,
+				seats: sidePotShowdown.seats.map((s) =>
+					s.seat === 5 ? { ...s, cards: ["Qh", "Jh"] as [string, string] } : s,
+				) as HandRecord["seats"],
+				showdown: showdownEntries,
+			});
+
+		it("after an all-in, turns them up after the last card, not with the hands still in", () => {
+			const record = allIn([
+				...(sidePotShowdown.showdown ?? []),
+				{ seat: 5, type: "show", cards: ["Qh", "Jh"] },
+			]);
+			expect(validate(record)).toEqual([]);
+			const timeline = buildTimeline(record);
+			// The hands still in turn over before the river; no showdown follows
+			// it, so the step after the last card is the one that pays.
+			const turned = lastOf(timeline, "showdown");
+			expect(timeline.stills[turned].board).toBe(4);
+			const award = lastOf(timeline, "award");
+			expect(timeline.frames[award - 1].kind).toBe("street");
+			neverUp(timeline, 5, 0, award);
+			upFrom(timeline, 5, award);
+			expect(timeline.shownAt).toEqual({
+				3: turned,
+				4: turned,
+				5: award,
+				6: turned,
+			});
+		});
+
+		it("after an all-in that ends in a muck, turns them up on that last showdown", () => {
+			const record = allIn([
+				{ seat: 6, type: "show", cards: ["9c", "9d"] },
+				{ seat: 4, type: "show", cards: ["7s", "7c"] },
+				{ seat: 3, type: "muck" },
+				{ seat: 5, type: "show", cards: ["Qh", "Jh"] },
+			]);
+			expect(validate(record)).toEqual([]);
+			const timeline = buildTimeline(record);
+			const end = lastOf(timeline, "showdown");
+			expect(timeline.stills[end].board).toBe(5);
+			expect(timeline.frames[end].tweens).toContainEqual(
+				expect.objectContaining({ type: "muck", seat: 3 }),
+			);
+			neverUp(timeline, 5, 0, end);
+			upFrom(timeline, 5, end);
+			expect(timeline.shownAt[5]).toBe(end);
+		});
+
+		it("in a hand run twice, turns them up on the step that pays the second run", () => {
+			const record = ggpoker({
+				...runTwice,
+				seats: runTwice.seats.map((s) =>
+					s.seat === 5 ? { ...s, cards: ["9h", "9s"] as [string, string] } : s,
+				) as HandRecord["seats"],
+				showdown: [
+					...(runTwice.showdown ?? []),
+					{ seat: 5, type: "show", cards: ["9h", "9s"] },
+				],
+			});
+			expect(validate(record)).toEqual([]);
+			const timeline = buildTimeline(record);
+			const last = timeline.frames.length - 1;
+			expect(timeline.frames[last]).toMatchObject({ kind: "award", run: 2 });
+			neverUp(timeline, 5, 0, last);
+			upFrom(timeline, 5, last);
+			expect(timeline.shownAt[5]).toBe(last);
+			// Everything else is the hand as it was.
+			const plain = buildTimeline(runTwice);
+			expect(timeline.outcome).toEqual(plain.outcome);
+			expect(timeline.duration).toBe(plain.duration);
+		});
+
+		it("with no step after the betting, turns them up on the last step", () => {
+			// One hand still in is not known, so nobody is paid and the hand
+			// ends on the river card.
+			const record = allIn([
+				{ seat: 6, type: "show", cards: ["9c", "9d"] },
+				{ seat: 4, type: "show", cards: ["7s", "7c"] },
+				{ seat: 5, type: "show", cards: ["Qh", "Jh"] },
+			]);
+			const timeline = buildTimeline(record);
+			expect(timeline.outcome.kind).toBe("undecided");
+			const last = timeline.frames.length - 1;
+			expect(timeline.frames[last].kind).toBe("street");
+			neverUp(timeline, 5, 0, last);
+			upFrom(timeline, 5, last);
+			expect(timeline.shownAt[5]).toBe(last);
+		});
+
+		it("takes the hero's cards away at the fold and brings them back", () => {
+			// The hero is the one who folds and shows.
+			const record: HandRecord = { ...foldShowsLate, heroSeat: 2 };
+			const timeline = buildTimeline(record);
+			for (let step = 0; step < foldStep; step++)
+				expect(faces(timeline, step, 2)).toEqual([1, 1]);
+			for (let step = foldStep; step < showdown; step++)
+				expect(faces(timeline, step, 2)).toEqual([]);
+			upFrom(timeline, 2, showdown);
+			// The viewer has seen them from the deal.
+			expect(timeline.faceUpFrom[2]).toBe(0);
+			expect(timeline.shownAt[2]).toBe(showdown);
+		});
+	});
+
+	// Every step of every fixture, at several moments: its own limit.
+	it("mutes the shown cards of a folded seat and keeps a quiet fold tag on it", {
+		timeout: 60_000,
+	}, () => {
+		// At the fold the cards turn over and become muted as they do.
+		const frame = shown.frames[foldStep];
+		const during = seatOf(sceneAt(shown, (frame.start + frame.settled) / 2), 2);
+		expect(during.cards[0].muted).toBeGreaterThan(0);
+		expect(during.cards[0].muted).toBeLessThan(1);
+		expect(during.cards[0].muted).toBe(during.cards[0].face);
+		for (let step = foldStep; step <= last; step++) {
+			const seat = seatOf(sceneAt(shown, shown.frames[step].settled), 2);
+			expect(seat.cards.map((c) => c.muted)).toEqual([1, 1]);
+			// The fold's own tag on its step, then the quiet one on every later
+			// step, where a folded seat without cards has none.
+			expect(seat.tag).toEqual({
+				label: "Fold",
+				tone: "muted",
+				fresh: step === foldStep,
+			});
+		}
+		// Past the street that follows the fold, the step itself has no tag.
+		expect(shown.stills[last].seats[2].tag).toBeNull();
+		// Nothing else changes: in every settled scene of every fixture, a card
+		// is muted and a fold tag is kept only on a folded seat whose cards are
+		// face up, and with every known hand shown there is no such seat.
+		for (const { record } of fixtures)
+			for (const showCards of ["shown", "known"] as const) {
+				const timeline = buildTimeline(record, { showCards });
+				for (const f of timeline.frames)
+					for (const seat of sceneAt(timeline, f.settled).seats) {
+						const still = timeline.stills[f.step].seats[seat.seat];
+						const kept = still.folded && still.cards === "up";
+						if (showCards === "known") expect(kept).toBe(false);
+						expect(seat.cards.map((c) => c.muted)).toEqual(
+							seat.cards.map(() => (kept ? 1 : undefined)),
+						);
+						expect(seat.tag).toEqual(
+							still.tag ??
+								(kept ? { label: "Fold", tone: "muted", fresh: false } : null),
+						);
+					}
+			}
+	});
+
+	// Every step of every fixture, at several moments: its own limit.
+	it("shows no face of a hand before the step that turns it up, at any moment", {
+		timeout: 60_000,
+	}, () => {
+		for (const { record } of fixtures) {
+			const timeline = buildTimeline(record);
+			for (const frame of timeline.frames)
+				for (const q of [0, 0.1, 0.3, 0.5, 0.7, 0.9, 1]) {
+					const t = frame.start + (frame.settled - frame.start) * q;
+					for (const seat of sceneAt(timeline, t).seats) {
+						const from = timeline.faceUpFrom[seat.seat];
+						if (from !== null && from <= frame.step) continue;
+						for (const c of seat.cards)
+							expect([seat.seat, frame.step, q, c.face]).toEqual([
+								seat.seat,
+								frame.step,
+								q,
+								0,
+							]);
+					}
+				}
+		}
+	});
+
+	it.each(fixtures)(
+		"has the same steps, times, chips and awards either way: $id",
+		({ record }) => {
+			const a = buildTimeline(record);
+			const b = buildTimeline(record, { showCards: "known" });
+			// Everything but the cards: which way up they are, and the tweens that
+			// turn them or take them away.
+			const withoutCards = (t: Timeline) => ({
+				duration: t.duration,
+				outcome: t.outcome,
+				runs: t.runs,
+				amounts: t.amounts,
+				shownAt: t.shownAt,
+				frames: t.frames.map((f) => ({
+					...f,
+					// Past the deal, a `dealHole` brings back the cards of a player
+					// who had folded and shows after the betting.
+					tweens: f.tweens.filter(
+						(tw) =>
+							tw.type !== "flip" &&
+							tw.type !== "muck" &&
+							!(tw.type === "dealHole" && f.step > 0),
+					),
+				})),
+				stills: t.stills.map((still) => ({
+					...still,
+					seats: Object.fromEntries(
+						Object.entries(still.seats).map(([seat, s]) => [
+							seat,
+							{ ...s, cards: null },
+						]),
+					),
+				})),
+			});
+			expect(withoutCards(a)).toEqual(withoutCards(b));
+			// A hand is turned or taken away on the same steps, over the same part
+			// of the tween; only whether it flips or leaves can differ.
+			const cardMoves = (t: Timeline) =>
+				t.frames.map((f) =>
+					f.tweens
+						.filter((tw) => tw.type === "muck")
+						.map((tw) => ({ ...tw, type: null })),
+				);
+			for (const [step, moves] of cardMoves(b).entries())
+				for (const move of cardMoves(a)[step])
+					expect(moves).toContainEqual(move);
+		},
+	);
 });
 
 describe("sceneAt", () => {
