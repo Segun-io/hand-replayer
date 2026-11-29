@@ -342,8 +342,8 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 		sized ? amountText(action.amount, money) : "",
 	);
 	const note = draft.notes[index] ?? "";
-	// The most the note has been in this editor, in each count: an undo or a
-	// redo may put back as much (`historyFits`).
+	// The most the note has been in this editor, in each count: an undo may
+	// put back as much (`historyFits`).
 	const most = useRef(noteSize(note));
 	useEffect(() => {
 		most.current = largest(most.current, noteSize(note));
@@ -356,42 +356,57 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 	// An input method's composition while it is under way: the field shows it
 	// as the browser has it, and it is measured when it ends.
 	const [composing, setComposing] = useState<string | null>(null);
-	// Set while the field is changed by the editor's own commands below, so
-	// that the inputs they make aren't taken for the user's.
+	// Set while the editor puts text in the field itself, so that an input
+	// it makes isn't refused again.
 	const busy = useRef(false);
 	// The field's text when an input was last measured, so that the end of a
 	// composition already measured isn't measured again.
 	const settled = useRef(note);
-	// The input the browser said, just before, that it was making in this
-	// field, and the selection it was made at: only such an input is known to
-	// be the last step of the browser's undo history, which is shared by
-	// every field of the page (review of #100, N3). It is kept for the rest of
-	// the task that makes the input, or for a composition from its start until
-	// the task after its end, and an input with none (one a script makes, as
-	// an extension or a password manager does) is written into the field.
-	const known = useRef<Known | null>(null);
+	// The selection the browser said, just before, that an input of this type
+	// was made at, kept for the rest of that task, and the selection a
+	// composition started at, kept until the task after its end: where the
+	// selection goes back to when that input is refused whole.
+	const before = useRef<Known | null>(null);
 	const composition = useRef<Known | null>(null);
+	// The field's text once the editor has put in what fits of an input: the
+	// browser's input for that is the editor's own, already measured, so it
+	// leaves the status line as it is. Some inputs (several characters put
+	// in at once, as Playwright's `insertText` does) get it only after the
+	// listener has returned, so it is kept until the next input (review of
+	// #100, N13).
+	const inserted = useRef<string | null>(null);
 	// Both limits are kept here, not by `maxLength`, which counts code units
 	// and would cut inside a character: what doesn't fit of an input is left
-	// out, and the note's own text stays. An input that says before it goes
-	// in what it puts where (`insertedText`) is kept from going in when it
-	// doesn't fit, and what fits of it is put in by the browser, so the
-	// browser's undo history stays whole: one undo takes out what went in.
-	// Any other input, such as an input method's composition or a spelling
-	// fix, is measured after it went in (`settle`).
+	// out, and the note's own text stays. The editor never undoes or redoes
+	// anything through the browser: in Chromium and WebKit the page's undo
+	// history is shared by every field, so an undo the page asks for can take
+	// back an edit in another one (review of #100, N3 and N9). An input is
+	// either refused before it goes in or measured after:
+	// - An input that says before it goes in what it puts where
+	//   (`insertedText`) goes in untouched when it fits, and otherwise is
+	//   kept from going in and only what fits of it is put in, so the field
+	//   is never rewritten and the browser's undo history stays whole.
+	// - Any other input, such as an input method's composition or a spelling
+	//   fix, is measured after it went in (`settle`): when it doesn't fit,
+	//   the field is written, and the browser's undo history of the field is
+	//   lost.
 	const area = useRef<HTMLTextAreaElement>(null);
 	useEffect(() => {
 		const box = area.current;
 		if (!box) return;
 		const onBeforeInput = (event: InputEvent) => {
 			if (busy.current) return;
+			inserted.current = null;
+			// A script's `beforeinput` puts nothing in by itself; what a script
+			// writes is measured at its `input` (review of #100, N10).
+			if (!event.isTrusted) return;
 			const start = box.selectionStart;
 			const end = box.selectionEnd;
-			if (event.isTrusted && !event.isComposing) {
+			if (!event.isComposing) {
 				const input = { type: event.inputType, start, end };
-				known.current = input;
+				before.current = input;
 				setTimeout(() => {
-					if (known.current === input) known.current = null;
+					if (before.current === input) before.current = null;
 				});
 			}
 			const data = insertedText(event);
@@ -399,13 +414,38 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 			const kept = fitInsert(box.value, start, end, data);
 			if (kept.kept === data) return;
 			event.preventDefault();
-			known.current = null;
-			if (kept.kept !== "" && !command("insertText", kept.kept)) {
-				// A browser that can't insert text by script: the field is
-				// written, and its undo history is lost.
-				box.setRangeText(kept.kept, start, end, "end");
-				settled.current = box.value;
-				change((d) => setNote(d, index, box.value, box.selectionEnd));
+			before.current = null;
+			if (kept.kept !== "") {
+				const was = box.value;
+				const expected = `${was.slice(0, start)}${kept.kept}${was.slice(end)}`;
+				// Put in by the browser only where the browser puts it, in the
+				// field that has focus: so only when that is the note.
+				const own = event.target === box && document.activeElement === box;
+				inserted.current = expected;
+				busy.current = true;
+				let put = false;
+				try {
+					put = own && command("insertText", kept.kept);
+				} finally {
+					busy.current = false;
+				}
+				const exact = put && box.value === expected;
+				if (!exact) {
+					// A browser that can't insert text by script, or an insert
+					// the browser didn't make in the note: the note is written,
+					// and its undo history is lost.
+					if (box.value !== was) box.value = was;
+					box.setRangeText(kept.kept, start, end, "end");
+				}
+				const text = box.value;
+				const caret = box.selectionEnd;
+				settled.current = text;
+				// The browser's input for this has come already (or never will,
+				// where the note was written) unless it is still expected.
+				if (!exact || inserted.current !== text) inserted.current = null;
+				// Taken now, so that a render before a late input doesn't put
+				// back the note as it was (review of #100, N13).
+				change((d) => setNote(d, index, text, caret));
 			}
 			setFull(kept.cut);
 		};
@@ -413,19 +453,14 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 		return () => box.removeEventListener("beforeinput", onBeforeInput);
 	}, [change, index]);
 	/**
-	 * Measures an input that went in before it could be: what doesn't fit of
-	 * it comes out again. It is taken out through the browser's own history
-	 * where that is safe, so that the field's undo stays whole: the input is
-	 * undone, and what fits of it is put in its place by the browser, so one
-	 * undo brings back the note as it was before the input. That relies on
-	 * the browser keeping the input as its own step, which Chromium does here
-	 * because React writes the field's `defaultValue` after every input; a
-	 * browser that joins it to the typing before it (Firefox and WebKit do
-	 * for typed keys) undoes more, which the check below sees. Where it can't
-	 * be done, isn't safe (the input isn't known to be this field's last
-	 * step), or doesn't give the note it should, the field is written, and
-	 * its undo history is lost; the note's text never is, and no other field
-	 * is touched.
+	 * Measures an input that went in before it could be: when it is within
+	 * both limits nothing is done, and otherwise what doesn't fit of it comes
+	 * out again, the note's own text kept. The field is written, so its undo
+	 * history is lost; the note's text never is, and no other field is
+	 * touched. An undo is taken as long as it gives a note no longer than the
+	 * most this one has been in this editor, so that a deletion in a note
+	 * longer than the limits can be undone; a redo only as any input is, so
+	 * that it can't put back an input that was refused (review of #100, N11).
 	 */
 	const settle = (box: HTMLTextAreaElement, type: string) => {
 		setComposing(null);
@@ -433,14 +468,11 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 		const end = box.selectionEnd;
 		const at = /Composition/.test(type)
 			? composition.current
-			: known.current?.type === type
-				? known.current
+			: before.current?.type === type
+				? before.current
 				: null;
-		known.current = null;
-		// Driven only for an input known to be this field's last undo step.
-		const safe = document.activeElement === box ? at : null;
-		const history = type === "historyUndo" || type === "historyRedo";
-		if (history && historyFits(text, most.current)) {
+		before.current = null;
+		if (type === "historyUndo" && historyFits(text, most.current)) {
 			settled.current = text;
 			setFull(null);
 			change((d) => setNote(d, index, text, end, most.current));
@@ -448,53 +480,26 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 		}
 		const kept = fitNote(note, text, end);
 		if (kept.note !== text) {
-			// Where what was put in starts and ends in the note as it was.
-			const from = kept.caret - kept.kept.length;
-			const to = note.length - (kept.note.length - kept.caret);
-			let undone = false;
-			busy.current = true;
-			try {
-				// An undo isn't stepped through again. A redo is: one that
-				// doesn't fit can only bring back an input refused whole here,
-				// which the browser keeps in its redo history, and its undo
-				// leaves the history as it was (review of #100, N4).
-				if (safe && type !== "historyUndo" && command("undo")) {
-					if (box.value !== note) {
-						// It took out more than the input, or something else.
-					} else if (kept.kept === "") {
-						// The selection the input was made at, which the browser's
-						// undo doesn't always give back: in the middle of a note
-						// it can leave the note's own characters selected, for the
-						// next key to replace (review of #100, N1).
-						box.setSelectionRange(safe.start, safe.end);
-						undone = true;
-					} else {
-						box.setSelectionRange(from, to);
-						undone =
-							command("insertText", kept.kept) && box.value === kept.note;
-					}
-				}
-			} finally {
-				busy.current = false;
-			}
-			if (!undone) {
-				box.value = kept.note;
-				// A selection that nothing replaced stays; otherwise the caret
-				// goes after what was kept.
-				if (kept.kept === "" && kept.note === note && at)
-					box.setSelectionRange(at.start, at.end);
-				else box.setSelectionRange(kept.caret, kept.caret);
-			}
+			box.value = kept.note;
+			// A selection that nothing replaced stays, as the input was made
+			// at; otherwise the caret goes after what was kept (review of
+			// #100, N1).
+			if (kept.kept === "" && kept.note === note && at)
+				box.setSelectionRange(at.start, at.end);
+			else box.setSelectionRange(kept.caret, kept.caret);
 		}
 		settled.current = box.value;
 		setFull(kept.note === text ? null : kept.cut);
 		change((d) => setNote(d, index, text, end));
 	};
 	// The end of a composition, which some browsers say with an input and
-	// some only with `compositionend`, and some with both.
+	// some only with `compositionend`, and some with both. One that ends
+	// with the field as it was (cancelled) clears the status line it set
+	// while under way (review of #100, N14).
 	const composed = (box: HTMLTextAreaElement) => {
 		setComposing(null);
 		if (box.value !== settled.current) settle(box, "insertCompositionText");
+		else setFull(null);
 	};
 	// What the engine allows where this action is made.
 	const legal = useMemo(() => {
@@ -540,17 +545,27 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 					className={`${field} w-full resize-y px-3 py-2 text-[15px] leading-[1.4] placeholder:text-muted-foreground`}
 					value={composing ?? note}
 					onChange={(event) => {
-						if (busy.current) return;
 						const box = event.target;
 						const input = event.nativeEvent as InputEvent;
+						const echo = inserted.current;
+						inserted.current = null;
+						if (echo !== null && box.value === echo) {
+							// The editor's own insert of what fits of an input.
+							const caret = box.selectionEnd;
+							settled.current = echo;
+							change((d) => setNote(d, index, echo, caret));
+							return;
+						}
 						if (input.isComposing) {
 							// A composition under way is left as it is until it
 							// ends. When it is past a limit the status line says so
 							// already, so that nothing moves when it ends, as on a
 							// click that ends it (review of #100, N6).
+							// Shortened until it fits again, the line goes (review
+							// of #100, N14).
 							setComposing(box.value);
 							const kept = fitNote(note, box.value, box.selectionEnd);
-							if (kept.note !== box.value) setFull(kept.cut);
+							setFull(kept.note !== box.value ? kept.cut : null);
 						} else if (/Composition$/.test(input.inputType ?? ""))
 							composed(box);
 						else settle(box, input.inputType ?? "");
@@ -1270,9 +1285,11 @@ interface Known {
 /**
  * Runs one of the browser's editing commands on the field that has focus, as
  * the user's own input, into its undo history: `false` where it can't, as in
- * a browser that has dropped `execCommand`, which is deprecated.
+ * a browser that has dropped `execCommand`, which is deprecated. Only
+ * `insertText`: the editor never undoes or redoes through the browser
+ * (review of #100, N9), which `actions.test.ts` holds.
  */
-function command(name: "insertText" | "undo", value?: string): boolean {
+function command(name: "insertText", value: string): boolean {
 	try {
 		return (
 			typeof document.execCommand === "function" &&

@@ -1671,7 +1671,7 @@ describe("the smaller findings of the review", () => {
 		expect(noteFits(within.note)).toBe(true);
 	});
 
-	test("an undo or a redo in a note over the limit puts back what the note had (review N15)", () => {
+	test("an undo in a note over the limit puts back what the note had, and a redo is taken as any change (review N15; review of #100, N11)", () => {
 		const long = "n".repeat(5000);
 		const mtt = hand("pokerstars_mtt");
 		const d = draftFromRecord({ ...mtt, notes: { 12: long } });
@@ -1684,6 +1684,20 @@ describe("the smaller findings of the review", () => {
 		).toBe(long);
 		// The same text as a key is still refused.
 		expect(setNote(shorter, index, long, 5000)).toBe(shorter);
+		// A redo of the backspace shortens the note, so it is taken as any
+		// change is.
+		const undone = setNote(shorter, index, long, 5000, noteSize(long));
+		expect(setNote(undone, index, long.slice(0, -1), 4999).notes[index]).toBe(
+			long.slice(0, -1),
+		);
+		// Brought down to 280, a redo that would put back 15 refused letters
+		// is refused as they were, though the note has been longer
+		// (review of #100, N11).
+		const fits = setNote(shorter, index, "n".repeat(NOTE_LENGTH));
+		expect(fits.notes[index]).toBe("n".repeat(NOTE_LENGTH));
+		expect(
+			setNote(fits, index, `${"n".repeat(NOTE_LENGTH)}${"k".repeat(15)}`, 295),
+		).toBe(fits);
 		// Nothing longer than the note has been is taken back.
 		expect(historyFits(long, noteSize(long))).toBe(true);
 		expect(historyFits(`${long}x`, noteSize(long))).toBe(false);

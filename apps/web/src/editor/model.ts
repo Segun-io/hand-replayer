@@ -1601,7 +1601,6 @@ export function fitNote(old: string, text: string, end?: number): FittedNote {
 	);
 }
 
-/**
 /** How long a note is in each of its two limits. */
 export interface NoteSize {
 	/** Characters as a reader sees them (`noteLength`). */
@@ -1624,14 +1623,13 @@ export function largest(a: NoteSize, b: NoteSize): NoteSize {
 }
 
 /**
- * Whether a step back or forward through the field's own history (undo or
- * redo) may put `text` in a note that has been at most `most` in this
- * editor: when it is within both limits, or no longer than `most` in
- * characters and in code units. Every text the history holds as a step is
- * one the note had in this editor, so in a note longer than the limits,
- * which only another program writes, a deletion can be undone (review of
- * #88, N15), also after a change that gave the note more characters and
- * fewer code units (review of #100, N8).
+ * Whether a step back through the field's own history (an undo) may put
+ * `text` in a note that has been at most `most` in this editor: when it is
+ * within both limits, or no longer than `most` in characters and in code
+ * units. So in a note longer than the limits, which only another program
+ * writes, a deletion can be undone (review of #88, N15), also after a
+ * change that gave the note more characters and fewer code units (review
+ * of #100, N8), and no undo gives a note longer than it has been.
  */
 export function historyFits(text: string, most: NoteSize): boolean {
 	return (
@@ -1642,8 +1640,9 @@ export function historyFits(text: string, most: NoteSize): boolean {
 
 /**
  * An action's note, as `fitNote` keeps it. With `most`, the most the note
- * has been in this editor (`historyFits`), the text is an undo or a redo,
- * and is taken whole when `historyFits` says it may be.
+ * has been in this editor (`historyFits`), the text is an undo, and is
+ * taken whole when `historyFits` says it may be. A redo is taken as any
+ * input is (review of #100, N11).
  */
 export function setNote(
 	draft: Draft,
