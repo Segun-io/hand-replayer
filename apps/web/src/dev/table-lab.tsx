@@ -28,7 +28,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
  */
 
 type Shape = "wide" | "tall" | "square" | "live";
-type Cards = "hero" | "known";
+type Cards = "shown" | "known";
 
 export interface TableLabSearch {
 	fixture?: string;
@@ -160,7 +160,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 	const [shape, setShape] = useState<Shape>(initial.shape ?? "wide");
 	const [theme, setTheme] = useState<ThemeName>(initial.theme ?? "dark");
 	const [units, setUnits] = useState<Units>(initial.units ?? "chips");
-	const [cards, setCards] = useState<Cards>(initial.cards ?? "hero");
+	const [cards, setCards] = useState<Cards>(initial.cards ?? "shown");
 	const [anonymize, setAnonymize] = useState(initial.anon ?? false);
 	const [overlay, setOverlay] = useState(initial.overlay ?? false);
 	const [playing, setPlaying] = useState(false);
@@ -366,7 +366,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 						label="Hole cards"
 						value={cards}
 						options={[
-							["hero", "Hero only until showdown"],
+							["shown", "When they were shown"],
 							["known", "Every known hand"],
 						]}
 						onChange={setCards}

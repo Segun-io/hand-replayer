@@ -188,16 +188,57 @@ export interface Timeline {
 	stills: Still[];
 	/** Hole cards known for each seat, from the seat or from the showdown. */
 	known: Record<number, readonly [Card, Card] | null>;
+	/**
+	 * The step at which the record shows each seat's cards: the showdown step
+	 * that turns a hand over, and for a seat that folds and shows, its fold or
+	 * the step after the betting (see `showsLate`). A seat the record never
+	 * shows has no entry. It is what the hand showed, so it is the same
+	 * whatever `showCards` is.
+	 */
+	shownAt: Record<number, number>;
+	/**
+	 * The first step on which each seat's cards are face up in this view, or
+	 * null when they never are. From that step on the cards have been seen, so
+	 * a number may rest on them. With `showCards` at `known` it is step 0 for
+	 * every hand the record knows; at `shown` it is step 0 for the hero and
+	 * `shownAt` for everyone else.
+	 */
+	faceUpFrom: Record<number, number | null>;
 	positions: Record<number, string>;
 }
 
+/**
+ * Which hole cards are face up, and from when:
+ * - `shown`: the hand as it was seen at the table. The hero's cards are face
+ *   up from the deal; another seat's turn up at the step where the record
+ *   shows them (`Timeline.shownAt`), and a hand that was mucked or never
+ *   shown stays face down, also when the record knows it.
+ * - `known`: every hand the record knows is face up from the deal, for study.
+ *
+ * Only the cards differ: the steps, their times, the chips and the awards are
+ * the same in both.
+ */
+export type ShowCards = "shown" | "known";
+
 export interface TimelineOptions {
-	/**
-	 * `hero` (the default) shows only the hero's hole cards until showdown.
-	 * `known` shows every hand the record knows from the deal, for study.
-	 */
-	showCards?: "hero" | "known";
+	/** `shown` when left out. */
+	showCards?: ShowCards;
 }
+
+/**
+ * Whether a player of this hand who folded and showed did so after the
+ * betting, not as they folded. The record keeps a fold and a `show` entry
+ * for both, so the site the hand was imported from decides:
+ * - GGPoker writes such a player's `shows` line after the last action, and
+ *   after the last card when the board was still to come. So the cards turn
+ *   up on the showdown that ends the hand, or else on the step that pays the
+ *   pot (the last one, in a hand run twice).
+ * - PokerStars writes the cards on the fold's own line (`folds [As Ks]`),
+ *   and a hand with no source (one built in the editor) has no later moment
+ *   to give, so the cards turn up on the fold.
+ */
+export const showsLate = (record: HandRecord) =>
+	record.source?.site === "GGPoker";
 
 /** Tween and hold time of each kind of step, in ms at normal speed. */
 export const DURATIONS: Record<StepKind, { tween: number; hold: number }> = {
@@ -241,6 +282,8 @@ const sum = (ns: readonly number[]) => ns.reduce((a, b) => a + b, 0);
 const potTotal = (pots: readonly Pot[]) => sum(pots.map((p) => p.amount));
 const plain = (label: string): Tag => ({ label, tone: "plain", fresh: true });
 const ALL_IN: Tag = { label: "All-in", tone: "danger", fresh: true };
+/** The quiet tag of a folded seat whose shown cards are still on it. */
+const FOLDED: Tag = { label: "Fold", tone: "muted", fresh: false };
 
 const POST_LABELS = {
 	straddle: "Straddle",
@@ -276,9 +319,17 @@ export function buildTimeline(
 	const known: Timeline["known"] = {};
 	for (const s of record.seats)
 		known[s.seat] = holeCards(record, s.seat) ?? null;
+	const all = options.showCards === "known";
 	const shownFromDeal = (seat: number) =>
+		!!known[seat] && (all || seat === record.heroSeat);
+	/** Whether the record says the seat showed its cards, and knows them. */
+	const shows = (seat: number) =>
 		!!known[seat] &&
-		(options.showCards === "known" || seat === record.heroSeat);
+		!!record.showdown?.some((e) => e.seat === seat && e.type === "show");
+	const shownAt: Timeline["shownAt"] = {};
+	const late = showsLate(record);
+	/** Folded seats that show after the betting, in the order they folded. */
+	const showLater: number[] = [];
 
 	const frames: Frame[] = [];
 	const stills: Still[] = [];
@@ -325,7 +376,9 @@ export function buildTimeline(
 			seats[p.seat] = {
 				stack: p.stack,
 				bet: p.bet,
-				cards: p.folded ? "none" : was.cards,
+				// A hand that was shown at its fold stays on the folded seat.
+				cards:
+					p.folded && !(was.folded && was.cards === "up") ? "none" : was.cards,
 				folded: p.folded,
 				allIn: p.allIn,
 				tag: was.tag && { ...was.tag, fresh: false },
@@ -502,9 +555,12 @@ export function buildTimeline(
 						next.tag = { label: "Muck", tone: "muted", fresh: true };
 						tweens.push({ type: "muck", seat, begin: flipAt, finish: 1 });
 					}
-				} else if (known[seat] && was.cards === "down") {
-					next.cards = "up";
-					tweens.push({ type: "flip", seat, begin: flipAt, finish: 1 });
+				} else if (shows(seat)) {
+					shownAt[seat] ??= frames.length;
+					if (was.cards === "down") {
+						next.cards = "up";
+						tweens.push({ type: "flip", seat, begin: flipAt, finish: 1 });
+					}
 				}
 			}
 			seats[seat] = next;
@@ -558,7 +614,23 @@ export function buildTimeline(
 			const tweens = chipMoves(before, still);
 			if (action.type === "fold") {
 				seat.tag = { label: "Fold", tone: "muted", fresh: true };
-				if (before.seats[action.seat].cards !== "none")
+				const had = before.seats[action.seat].cards;
+				const atFold = shows(action.seat) && !late;
+				if (atFold) shownAt[action.seat] = frames.length;
+				else if (shows(action.seat)) showLater.push(action.seat);
+				// A player who folds and shows: the cards turn over and stay. With
+				// every known hand face up from the deal they leave, as any fold's,
+				// and so do the cards of a player who shows only after the betting.
+				if (atFold && !all) {
+					seat.cards = "up";
+					if (had === "down")
+						tweens.push({
+							type: "flip",
+							seat: action.seat,
+							begin: 0,
+							finish: 1,
+						});
+				} else if (had !== "none")
 					tweens.push({ type: "muck", seat: action.seat, begin: 0, finish: 1 });
 			} else
 				seat.tag = seat.allIn
@@ -733,6 +805,45 @@ export function buildTimeline(
 			if (awards) award(awards);
 		}
 	}
+	// Folded players who showed after the betting (`showsLate`): their cards,
+	// which left at the fold, come back face up and stay to the end.
+	if (showLater.length) {
+		const kinds = frames.map((f) => f.kind);
+		const ending = kinds.lastIndexOf("showdown");
+		const paying = kinds.lastIndexOf("award");
+		// The showdown that ends the hand, after the last card. A showdown
+		// before the board has run out is not it, and nor is the one a hand run
+		// twice has between its runs.
+		const atShowdown = !twice && ending >= 0 && stills[ending].board === 5;
+		// A hand with neither step (its winner is not recorded, or it is not
+		// finished) shows them on its last step.
+		const step = atShowdown ? ending : paying >= 0 ? paying : frames.length - 1;
+		const frame = frames[step];
+		const begin =
+			frame.tweens.find((tw) => tw.type === "flip" || tw.type === "muck")
+				?.begin ?? 0;
+		for (const seat of showLater) {
+			shownAt[seat] = step;
+			if (all) continue;
+			// On the seat's own fold (a hand that stops there) the cards turn
+			// over in place of leaving, as a fold that shows does.
+			const own = frame.tweens.findIndex(
+				(tw) => tw.type === "muck" && tw.seat === seat,
+			);
+			const had = step > 0 ? stills[step - 1].seats[seat].cards : "none";
+			if (own >= 0) frame.tweens.splice(own, 1);
+			if (had !== "up")
+				frame.tweens.push({
+					type: had === "down" ? "flip" : "dealHole",
+					seat,
+					begin,
+					finish: 1,
+				});
+			for (const still of stills.slice(step))
+				still.seats[seat] = { ...still.seats[seat], cards: "up" };
+		}
+	}
+
 	// Where no step turned the hands over before a card only one run has, the
 	// rows are apart for the whole hand.
 	if (twice)
@@ -767,6 +878,13 @@ export function buildTimeline(
 		amounts,
 		stills,
 		known,
+		shownAt,
+		faceUpFrom: Object.fromEntries(
+			seatNumbers.map((seat) => [
+				seat,
+				shownFromDeal(seat) ? 0 : all ? null : (shownAt[seat] ?? null),
+			]),
+		),
 		positions: positionNames(record),
 	};
 }
@@ -779,6 +897,12 @@ export interface SceneCard {
 	alpha: number;
 	/** 0 at the seat, 1 at the middle of the table. */
 	travel: number;
+	/**
+	 * Set on the shown cards of a player who has folded, which stay on the
+	 * seat: how far they are drawn muted, up to 1. Left out on every other
+	 * card.
+	 */
+	muted?: number;
 }
 
 export interface SceneSeat {
@@ -791,7 +915,10 @@ export interface SceneSeat {
 	folded: boolean;
 	allIn: boolean;
 	toAct: boolean;
-	/** Two cards, or none when the seat has folded or mucked. */
+	/**
+	 * Two cards, or none when the seat has folded or mucked. A player who
+	 * folded and showed keeps the shown cards (`SceneCard.muted`).
+	 */
 	cards: SceneCard[];
 	tag: Tag | null;
 }
@@ -1072,6 +1199,22 @@ export function sceneAt(timeline: Timeline, t: number): Scene {
 					card = { face, alpha: 1 - q, travel: easeOut(q) * 0.6 };
 				else card = { face: q, alpha: 1, travel: 0 };
 			}
+			// The shown cards of a player who has folded stay on the seat. They
+			// are muted, and the seat keeps a quiet fold tag when it has no
+			// other, so that it never reads as a hand still in.
+			const kept = now.folded && now.cards === "up";
+			if (kept && card)
+				card = {
+					...card,
+					// Cards that come back are muted as they arrive; cards that
+					// turn over or stay at the fold become so over the step.
+					muted:
+						(a.folded && a.cards === "up") || tween?.type === "dealHole"
+							? 1
+							: tween
+								? q
+								: progress,
+				};
 			return {
 				seat: s.seat,
 				name: s.name,
@@ -1085,7 +1228,7 @@ export function sceneAt(timeline: Timeline, t: number): Scene {
 				cards: card
 					? [0, 1].map((i) => ({ ...card, card: hole ? hole[i] : null }))
 					: [],
-				tag: now.tag,
+				tag: now.tag ?? (kept ? FOLDED : null),
 			};
 		});
 

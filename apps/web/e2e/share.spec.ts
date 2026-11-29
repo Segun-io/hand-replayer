@@ -272,6 +272,93 @@ test("a hand saved without its original text replays", async ({ page }) => {
 	await expect(cell(page, hero.seat, "name")).toHaveText(hero.name);
 });
 
+/** The seats whose cards are face up in the table's picture, in seat order. */
+const faceUp = (page: Page) =>
+	expect.poll(async () =>
+		((await table(page).getAttribute("data-face-up")) ?? "")
+			.split(" ")
+			.filter(Boolean)
+			.map(Number),
+	);
+
+test("a saved hand opens with cards hidden for every viewer, and one viewer's switch changes nobody else's page", async ({
+	page,
+	browser,
+}) => {
+	// The hero is in seat 8; seat 5 is all in against them and shows.
+	expect(hero.seat).toBe(8);
+	const path = await saveDirectly(mtt);
+	const showAll = (p: Page) =>
+		p.getByRole("switch", { name: "Show all cards" });
+	const hidden = async (p: Page) => {
+		await expect(table(p)).toHaveAttribute("data-step", "0");
+		await expect(showAll(p)).not.toBeChecked();
+		await faceUp(p).toEqual([8]);
+		await expect(cell(p, 5, "equity")).toHaveText("");
+	};
+
+	await page.goto(path);
+	await hidden(page);
+	const stored = () =>
+		page.evaluate(() =>
+			JSON.stringify([
+				Object.entries(localStorage),
+				Object.entries(sessionStorage),
+			]),
+		);
+	const before = await stored();
+	await showAll(page).click();
+	await faceUp(page).toEqual([5, 8]);
+	await expect(cell(page, 5, "equity")).toHaveText(/%$/);
+	// The choice is in this page only: not in the address, not in storage.
+	expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(path);
+	expect(await stored()).toBe(before);
+
+	// Another viewer, while the first has every hand shown.
+	const other = await browser.newContext();
+	try {
+		const viewer = await other.newPage();
+		await viewer.goto(path);
+		await hidden(viewer);
+		// The embed is the same: hidden, with the switch, and no parameter in
+		// its address shows the cards.
+		await viewer.goto(path.replace("/h/", "/embed/"));
+		await hidden(viewer);
+		await viewer.goto(`${path.replace("/h/", "/embed/")}?cards=all&showAll=1`);
+		await hidden(viewer);
+		await showAll(viewer).click();
+		await faceUp(viewer).toEqual([5, 8]);
+	} finally {
+		await other.close();
+	}
+
+	// The first viewer's page still has it on, and a reload starts hidden.
+	await faceUp(page).toEqual([5, 8]);
+	await page.reload();
+	await hidden(page);
+});
+
+test("the editor's preview shows every card that was entered, from the deal, with no switch", async ({
+	page,
+}) => {
+	// Saved in this browser, so it holds the hand's edit token.
+	const { path } = await saveHand(page);
+	await page.goto(path);
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await faceUp(page).toEqual([8]);
+
+	await page.getByRole("link", { name: "Edit" }).click();
+	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+	// The preview, on the deal: the villain's cards, which the hand shows only
+	// at the showdown, are face up for the person building the hand.
+	await page.getByRole("slider", { name: "Step" }).fill("0");
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await faceUp(page).toEqual([5, 8]);
+	await expect(
+		page.getByRole("switch", { name: "Show all cards" }),
+	).toHaveCount(0);
+});
+
 test("a link that was never saved says not found", async ({ page }) => {
 	await page.goto("/h/0123456789abcdef");
 	await expect(
@@ -555,6 +642,8 @@ test("a reconnect keeps the replay where it was", async ({ page, browser }) => {
 		await expect(table(viewer)).toHaveAttribute("data-step", "2");
 		await viewer.getByRole("switch", { name: "Hide names" }).click();
 		await expect(cell(viewer, hero.seat, "name")).toHaveText(hero.name);
+		await viewer.getByRole("switch", { name: "Show all cards" }).click();
+		await faceUp(viewer).toEqual([5, 8]);
 
 		// The server drops the connection; the page connects again and is sent
 		// the same hand.
@@ -562,6 +651,7 @@ test("a reconnect keeps the replay where it was", async ({ page, browser }) => {
 		await expect.poll(() => sockets[1]?.received ?? 0).toBeGreaterThan(0);
 		await expect(table(viewer)).toHaveAttribute("data-step", "2");
 		await expect(cell(viewer, hero.seat, "name")).toHaveText(hero.name);
+		await faceUp(viewer).toEqual([5, 8]);
 	} finally {
 		await other.close();
 	}

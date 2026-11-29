@@ -12,6 +12,7 @@ const textPairs = (
 	["all-in tag", t.onDanger, t.danger],
 	["tag and bet amount", t.text, t.tag],
 	["fold tag", t.muted, t.tag],
+	["a folded player's shown card, muted", t.muted, t.tag],
 	["stats values on the background", t.text, t.bg],
 	["stats labels on the background", t.muted, t.bg],
 	["spades on a card", t.suits.s, t.cardFace],

@@ -70,8 +70,18 @@ export interface LogRow {
 	street: Street;
 	/** What the step did, as words. */
 	text: string;
-	/** Cards the step put on the board. */
+	/**
+	 * Cards to show after the words: the ones a street put on the board, or
+	 * the two a player shows as they fold ("folds and shows").
+	 */
 	cards: Card[];
+	/**
+	 * Who shows which cards on the step, each as words and the cards after
+	 * them, in the record's order. On a showdown's row, with who mucks. On any
+	 * other row (the award of a hand that had no showdown, most often), the
+	 * players who had folded and showed once the betting was over.
+	 */
+	hands?: { text: string; cards: Card[] }[];
 	/** The note on the step's action. */
 	note: string | null;
 	/** In a hand run twice, the run the step belongs to (`Frame.run`). */
@@ -82,6 +92,12 @@ export interface LogRow {
  * One row of words per step of the timeline, for the action log and for the
  * canvas's label. Amounts come from the engine's states on either side of
  * the action, so a raise reads as the total it was raised to.
+ *
+ * A row names hole cards only on the step where the hand showed them
+ * (`Timeline.shownAt`): a showdown, the fold of a player who folds and
+ * shows, or the step after the betting on which a player who had folded
+ * shows (the table's `showsLate`). That is what the hand showed and when, so
+ * the rows are the same whichever cards the table has face up.
  */
 export function logRows(
 	timeline: Timeline,
@@ -89,13 +105,35 @@ export function logRows(
 	amount: (n: number) => string,
 ): LogRow[] {
 	const { record, states, frames, outcome } = timeline;
+	const entries = record.showdown ?? [];
+	/** A showdown entry as a row's hand, when it shows cards on `step`. */
+	const shows = (e: (typeof entries)[number], step: number) => {
+		const cards = timeline.known[e.seat];
+		return e.type === "show" && cards && timeline.shownAt[e.seat] === step
+			? [{ text: `${names.full[e.seat]} shows`, cards: [...cards] }]
+			: [];
+	};
 	return frames.map((frame): LogRow => {
+		// Players who had folded and show on this step, after the betting. A
+		// showdown lists its own hands, and a seat's own fold has the cards in
+		// its words ("folds and shows").
+		const acting =
+			frame.kind === "action" ? record.actions[frame.actions[0]] : null;
+		const hands =
+			frame.kind === "showdown"
+				? []
+				: entries.flatMap((e) =>
+						acting?.type === "fold" && acting.seat === e.seat
+							? []
+							: shows(e, frame.step),
+					);
 		const row = (text: string, cards: Card[] = []): LogRow => ({
 			step: frame.step,
 			kind: frame.kind,
 			street: frame.street,
 			text,
 			cards,
+			...(hands.length && { hands }),
 			note: frame.note,
 			...(frame.run && { run: frame.run }),
 		});
@@ -134,8 +172,14 @@ export function logRows(
 					raise: `raises to ${amount(after?.bet ?? 0)}`,
 					post: `posts ${amount(paid)}`,
 				}[action.type];
+				// A player who folds and shows: the cards are named at the fold.
+				const shown =
+					action.type === "fold" && timeline.shownAt[action.seat] === frame.step
+						? timeline.known[action.seat]
+						: null;
 				return row(
-					`${names.full[action.seat]} ${words}${after?.allIn ? ", all-in" : ""}`,
+					`${names.full[action.seat]} ${words}${after?.allIn ? ", all-in" : ""}${shown ? " and shows" : ""}`,
+					shown ? [...shown] : [],
 				);
 			}
 			case "street": {
@@ -147,8 +191,21 @@ export function logRows(
 					shown.slice(-dealt),
 				);
 			}
-			case "showdown":
-				return row("Showdown");
+			case "showdown": {
+				// Who turns a hand over on this step, and who mucks on it (a
+				// muck is this step's when its cards leave on it).
+				const mucked = new Set(
+					frame.tweens.flatMap((tw) => (tw.type === "muck" ? [tw.seat] : [])),
+				);
+				const hands = entries.flatMap((e) => {
+					if (e.type === "muck")
+						return mucked.has(e.seat)
+							? [{ text: `${names.full[e.seat]} mucks`, cards: [] }]
+							: [];
+					return shows(e, frame.step);
+				});
+				return { ...row("Showdown"), ...(hands.length && { hands }) };
+			}
 		}
 		// The award: who collected what. In a hand run twice each run has its
 		// own award, and its row says what that run paid.
@@ -168,6 +225,27 @@ export function logRows(
 /** A card as text: `J♦`. */
 export const cardText = (card: Card) =>
 	`${card[0] === "T" ? "10" : card[0]}${SUIT_SIGNS[card[1] as Suit]}`;
+
+/**
+ * A row as one line of words, for a label: the canvas's, the scrubber's.
+ * Hole cards a row names are in it, as text ("Okafor folds and shows A♠ K♠";
+ * "Showdown: Brannigan shows 9♥ 9♣, Lindqvist mucks"; "Brannigan wins $9.50.
+ * Okafor shows A♠ K♠"). A street's row stays
+ * its name: its cards are the board's, which the canvas's label doesn't list.
+ */
+export function rowWords(row: LogRow): string {
+	const cards = (list: Card[]) => list.map(cardText).join(" ");
+	const own =
+		row.kind === "street" || !row.cards.length
+			? row.text
+			: `${row.text} ${cards(row.cards)}`;
+	if (!row.hands) return own;
+	// A showdown's hands follow a colon; on any other row they are a sentence
+	// of their own ("Brannigan wins $9.50. Okafor shows A♠ K♠").
+	return `${own}${row.kind === "showdown" ? ":" : "."} ${row.hands
+		.map((h) => (h.cards.length ? `${h.text} ${cards(h.cards)}` : h.text))
+		.join(", ")}`;
+}
 
 /**
  * A title and a line of detail for a hand, from what the record knows. With

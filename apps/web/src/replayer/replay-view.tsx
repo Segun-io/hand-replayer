@@ -21,6 +21,8 @@ import {
 	type CSSProperties,
 	memo,
 	type ReactNode,
+	type Ref,
+	useCallback,
 	useEffect,
 	useId,
 	useMemo,
@@ -29,11 +31,17 @@ import {
 	useSyncExternalStore,
 } from "react";
 import {
+	awaitsHands,
 	equityRun,
 	equityRunText,
 	KNOWN_HANDS_ONLY,
 	leavesOutHands,
+	NEEDS_TWO_HANDS,
+	platesShowEquity,
+	SHOW_ALL_CARDS,
 	type StepEquity,
+	seenAt,
+	TURNS_UP_KNOWN_HANDS,
 	useEquity,
 } from "./equity";
 import { ExportTextButton } from "./export-text";
@@ -44,6 +52,7 @@ import {
 	logRows,
 	type Names,
 	namesOf,
+	rowWords,
 	STREET_NAMES,
 } from "./hand-text";
 import {
@@ -102,19 +111,27 @@ export function ReplayView(props: {
 	const record = hands[index];
 	const [units, setUnits] = useState<Units>("chips");
 	const [anonymize, setAnonymize] = useState(props.hideNames ?? false);
+	// Cards are hidden until they were shown when a replay opens, on every
+	// page. The choice lives here and nowhere else: not in the hand, a link or
+	// the browser's storage, so it never changes what another viewer sees.
+	const [showAll, setShowAll] = useState(false);
 	const [speed, setSpeed] = useState<Speed>(1);
 	const handId = useId();
 	const { title, detail } = handTitle(record, anonymize);
 
-	// Study mode: every hand the record knows is face up from the deal, which
-	// is what lets equity be shown on every street.
+	// The same steps either way; only which cards are face up differs, and
+	// with them the equity, which counts only hands that are face up.
 	const built = useMemo(() => {
 		try {
-			return { timeline: buildTimeline(record, { showCards: "known" }) };
+			return {
+				timeline: buildTimeline(record, {
+					showCards: showAll ? "known" : "shown",
+				}),
+			};
 		} catch (error) {
 			return { error: error instanceof Error ? error.message : String(error) };
 		}
-	}, [record]);
+	}, [record, showAll]);
 
 	const hand = (
 		<section
@@ -188,6 +205,8 @@ export function ReplayView(props: {
 					onUnits={setUnits}
 					anonymize={anonymize}
 					onAnonymize={setAnonymize}
+					showAll={showAll}
+					onShowAll={setShowAll}
 					speed={speed}
 					onSpeed={setSpeed}
 					exportable={!props.embed}
@@ -215,6 +234,9 @@ function Replay(props: {
 	onUnits: (units: Units) => void;
 	anonymize: boolean;
 	onAnonymize: (anonymize: boolean) => void;
+	/** Every known hand face up from the deal; `timeline` is built for it. */
+	showAll: boolean;
+	onShowAll: (showAll: boolean) => void;
 	speed: Speed;
 	onSpeed: (speed: Speed) => void;
 	/** Offers the hand-history and video exports; the embed doesn't. */
@@ -274,6 +296,16 @@ function Replay(props: {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [stepForward, stepBack, toggle, onUnits, units]);
 
+	// The button in the line under the players does what the switch does. The
+	// focus then goes to the switch, whose state it changed, without taking
+	// the page to it: on a phone the switch is a screen above the line.
+	const showAllSwitch = useRef<HTMLElement>(null);
+	const { onShowAll } = props;
+	const showAllFromLine = useCallback(() => {
+		onShowAll(true);
+		showAllSwitch.current?.focus({ preventScroll: true });
+	}, [onShowAll]);
+
 	const streetSteps = useMemo(
 		() =>
 			Object.fromEntries(
@@ -293,8 +325,8 @@ function Replay(props: {
 	const run = frame.run ? `run ${frame.run}` : null;
 	const description = [
 		`Poker table, ${[STREET_NAMES[frame.street].toLowerCase(), run].filter(Boolean).join(", ")}, step ${step + 1} of ${frames.length}.`,
-		frame.kind === "action" || frame.kind === "award"
-			? `${rows[step].text}.`
+		frame.kind === "action" || frame.kind === "award" || rows[step].hands
+			? `${rowWords(rows[step])}.`
 			: null,
 		settled.potTotal > 0 ? `Pot ${amount(settled.potTotal)}.` : null,
 		settled.undecided ? "Winner not recorded." : null,
@@ -314,7 +346,7 @@ function Replay(props: {
 					names={names}
 					theme={theme}
 					units={units}
-					equity={equity}
+					equity={platesShowEquity(timeline, step) ? equity : NO_PLATE_EQUITY}
 					step={step}
 					description={description}
 				/>
@@ -347,7 +379,7 @@ function Replay(props: {
 							max={last}
 							step={1}
 							value={step}
-							aria-valuetext={`Step ${step + 1} of ${frames.length}: ${rows[step].text}`}
+							aria-valuetext={`Step ${step + 1} of ${frames.length}: ${rowWords(rows[step])}`}
 							onChange={(event) => goTo(Number(event.target.value))}
 						/>
 					</div>
@@ -431,6 +463,12 @@ function Replay(props: {
 								checked={anonymize}
 								onChange={props.onAnonymize}
 							/>
+							<Toggle
+								label={SHOW_ALL_CARDS}
+								checked={props.showAll}
+								onChange={props.onShowAll}
+								switchRef={showAllSwitch}
+							/>
 							{props.exportable && (
 								<>
 									<ExportTextButton timeline={timeline} anonymize={anonymize} />
@@ -438,6 +476,7 @@ function Replay(props: {
 										timeline={timeline}
 										units={units}
 										anonymize={anonymize}
+										showAll={props.showAll}
 										speed={speed}
 										theme={theme}
 									/>
@@ -457,12 +496,17 @@ function Replay(props: {
 					names={names}
 					units={units}
 					equity={equity}
+					showAll={props.showAll}
+					onShowAll={showAllFromLine}
 				/>
 				<Log rows={rows} step={step} onGoTo={goTo} />
 			</aside>
 		</main>
 	);
 }
+
+/** For the plates on a step where they carry no equity. */
+const NO_PLATE_EQUITY: StepEquity = { status: "none" };
 
 function Key({
 	children,
@@ -484,11 +528,16 @@ function Toggle(props: {
 	label: string;
 	checked: boolean;
 	onChange: (checked: boolean) => void;
+	switchRef?: Ref<HTMLElement>;
 }) {
 	return (
 		// biome-ignore lint/a11y/noLabelWithoutControl: the switch is the control.
 		<label className="flex h-11 cursor-pointer items-center gap-2 text-sm font-semibold">
-			<Switch checked={props.checked} onCheckedChange={props.onChange} />
+			<Switch
+				ref={props.switchRef}
+				checked={props.checked}
+				onCheckedChange={props.onChange}
+			/>
 			{props.label}
 		</label>
 	);
@@ -575,6 +624,16 @@ export function Stage(props: {
 				aria-label={props.description}
 				data-step={props.step}
 				data-settled={scene.progress >= 1}
+				// The seats whose two cards are face up in the picture, for tests:
+				// a canvas says nothing else about which way up a card is.
+				data-face-up={scene.seats
+					.filter(
+						(s) =>
+							s.cards.length === 2 &&
+							s.cards.every((c) => c.card && c.face === 1),
+					)
+					.map((s) => s.seat)
+					.join(" ")}
 				className="absolute inset-0 block size-full"
 			/>
 			{fonts !== "ready" && (
@@ -599,6 +658,10 @@ const Panel = memo(function Panel(props: {
 	names: Names;
 	units: Units;
 	equity: StepEquity;
+	/** Every known hand is face up from the deal. */
+	showAll: boolean;
+	/** Turns every known hand face up, from the line under the players. */
+	onShowAll: () => void;
 }) {
 	const { timeline, settled, names, units, equity } = props;
 	const { record, states, frames } = timeline;
@@ -638,7 +701,12 @@ const Panel = memo(function Panel(props: {
 	const spot = equity.status === "none" ? null : equity.spot;
 	const equityOf = (seat: number, folded: boolean) => {
 		if (folded) return "–";
-		if (!timeline.known[seat]) return "unknown";
+		// A hand that takes no part in equity. With every known hand shown that
+		// is one the record doesn't know. With cards hidden until they were
+		// shown it is every hand that is face down, known or not, and its cell
+		// is empty: "unknown" beside some of them would say who shows later.
+		if (!seenAt(timeline, props.step, seat))
+			return props.showAll ? "unknown" : "";
 		if (equity.status === "pending") return "…";
 		if (equity.status !== "ready") return "–";
 		const share = equity.bySeat[seat];
@@ -647,6 +715,8 @@ const Panel = memo(function Panel(props: {
 	// The video says the same at the same steps (`video/frames.ts`).
 	const partial = spot !== null && leavesOutHands(timeline, props.step);
 	const ofRun = equityRun(timeline, props.step);
+	// Cards hidden until they were shown: why the column has no figures yet.
+	const waiting = !props.showAll && awaitsHands(timeline, props.step);
 
 	return (
 		<>
@@ -781,11 +851,37 @@ const Panel = memo(function Panel(props: {
 						})}
 					</tbody>
 				</table>
-				{(partial || ofRun) && (
-					<p className="mt-2 border-t border-border pt-2 text-[15px] leading-[1.4] text-muted-foreground">
-						{[ofRun && equityRunText(ofRun), partial && KNOWN_HANDS_ONLY]
+				{(partial || ofRun || waiting) && (
+					<p
+						data-equity-line
+						className="mt-2 border-t border-border pt-2 text-[15px] leading-[1.4] text-muted-foreground"
+					>
+						{[
+							ofRun && equityRunText(ofRun),
+							partial && KNOWN_HANDS_ONLY,
+							waiting && NEEDS_TWO_HANDS,
+						]
 							.filter(Boolean)
 							.join(" ")}
+						{waiting && (
+							<>
+								{" "}
+								{/* The padding makes the words a 44px target; the margin
+								    gives the room back, so the line keeps its height. The
+								    focus outline is drawn around the words, not the target. */}
+								<button
+									type="button"
+									data-show-all
+									className="group/way -my-3 inline-block cursor-pointer py-3 font-semibold text-foreground outline-none hover:text-primary"
+									onClick={props.onShowAll}
+								>
+									<span className="underline underline-offset-2 group-focus-visible/way:outline-solid group-focus-visible/way:outline-2 group-focus-visible/way:outline-offset-2 group-focus-visible/way:outline-ring">
+										{SHOW_ALL_CARDS}
+									</span>
+								</button>{" "}
+								{TURNS_UP_KNOWN_HANDS}
+							</>
+						)}
 					</p>
 				)}
 			</section>
@@ -845,10 +941,33 @@ const Log = memo(function Log(props: {
 								} ${current ? "bg-muted before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-primary" : ""}`}
 								onClick={() => props.onGoTo(row.step)}
 							>
-								<span className={heading ? "" : "min-w-0 break-words"}>
-									{row.text}
-									{row.note && <Note text={row.note} />}
-								</span>
+								{row.hands ? (
+									// Who shows what and who mucks, after the row's words,
+									// each kept together where the row wraps.
+									<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+										<span className="min-w-0 break-words">
+											{row.text}
+											{row.note && <Note text={row.note} />}
+										</span>
+										{row.hands.map((hand) => (
+											<span
+												key={hand.text}
+												data-hand
+												className="flex min-w-0 items-center gap-1.5"
+											>
+												<span className="min-w-0 break-words">{hand.text}</span>
+												{hand.cards.map((card) => (
+													<CardFace key={card} card={card} />
+												))}
+											</span>
+										))}
+									</span>
+								) : (
+									<span className={heading ? "" : "min-w-0 break-words"}>
+										{row.text}
+										{row.note && <Note text={row.note} />}
+									</span>
+								)}
 								{row.cards.length > 0 && (
 									<span className="flex gap-1">
 										{row.cards.map((card) => (
