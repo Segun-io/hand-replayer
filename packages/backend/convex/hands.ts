@@ -653,11 +653,34 @@ export const storageCapacity = query({
 });
 
 /**
+ * What `update` says when the hand was saved again since the caller opened
+ * it: the `updatedAt` it sent is not the one stored. Nothing is saved and
+ * nothing is counted. It carries the `updatedAt` now stored, so the caller
+ * can choose to save over that version on purpose. It is checked only after
+ * the edit token, so it tells nothing to anyone without the token.
+ */
+export const STALE = {
+	code: "stale",
+	message:
+		"This hand was saved again somewhere else while you were editing it, so your changes weren't saved.",
+} as const;
+
+/**
  * Replaces a saved hand's record. An action over `replace`, like `create`,
  * so that a bad record still counts against the hour.
+ *
+ * `updatedAt` is the one the editor opened the hand with. When it is given
+ * and the stored one differs, the update is refused with `STALE`. A caller
+ * that sends none (a web app built before it) saves over whatever is there,
+ * as before.
  */
 export const update = action({
-	args: { publicId: v.string(), editToken: v.string(), record: v.any() },
+	args: {
+		publicId: v.string(),
+		editToken: v.string(),
+		record: v.any(),
+		updatedAt: v.optional(v.number()),
+	},
 	handler: async (ctx, args): Promise<null> => {
 		const failure = await ctx.runMutation(internal.hands.replace, args);
 		if (failure) throw new ConvexError(failure);
@@ -666,12 +689,22 @@ export const update = action({
 });
 
 export const replace = internalMutation({
-	args: { publicId: v.string(), editToken: v.string(), record: v.any() },
+	args: {
+		publicId: v.string(),
+		editToken: v.string(),
+		record: v.any(),
+		updatedAt: v.optional(v.number()),
+	},
 	handler: async (
 		ctx,
-		{ publicId, editToken, record },
-	): Promise<Failure | null> => {
+		{ publicId, editToken, record, updatedAt },
+	): Promise<Failure | (typeof STALE & { updatedAt: number }) | null> => {
+		// The token first: without it every call is the same `not_found`.
 		const hand = await owned(ctx, publicId, editToken);
+		// Returned, not thrown, like the other refusals; before `admit`, so it
+		// writes nothing, not even the hour's count (as `not_found` and `busy`).
+		if (updatedAt !== undefined && updatedAt !== hand.updatedAt)
+			return { ...STALE, updatedAt: hand.updatedAt };
 		const admitted = await admit(ctx, record, hand.bytes);
 		if (!admitted.ok) return admitted.failure;
 		const { checked, bytes } = admitted;
@@ -679,7 +712,9 @@ export const replace = internalMutation({
 			record: checked,
 			bytes,
 			...queryFields(checked),
-			updatedAt: Date.now(),
+			// Always later than the last save, even within one millisecond, so
+			// two saves never share an `updatedAt` and a stale one is always seen.
+			updatedAt: Math.max(Date.now(), hand.updatedAt + 1),
 		});
 		await admitted.write();
 		return null;

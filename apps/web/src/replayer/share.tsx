@@ -37,6 +37,18 @@ export function failureMessage(error: unknown, fallback: string) {
 	return fallback;
 }
 
+/** The code of a refusal from the backend (`busy`, `stale`…), if it is one. */
+export function failureCode(error: unknown): string | null {
+	if (
+		error instanceof ConvexError &&
+		typeof error.data === "object" &&
+		error.data !== null &&
+		typeof error.data.code === "string"
+	)
+		return error.data.code as string;
+	return null;
+}
+
 export async function copy(text: string) {
 	try {
 		await navigator.clipboard.writeText(text);
