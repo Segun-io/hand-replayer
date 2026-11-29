@@ -1324,22 +1324,59 @@ describe("follow-ups from real hands (#36)", () => {
 		expect(table.tableSize).toBe(9);
 	});
 
-	it.each(["folds [7h]", "folds [7h 2c]"])(
-		'reads a fold that shows its cards, as in "%s", as a plain fold (R11)',
-		(line) => {
-			// "folds [Ks]", hand 68217212777; half the real lines show both
-			// cards, as in "folds [Th 3d]". Neither form keeps the cards.
-			const hand = parseOne(
-				edit(gtowCash, ["HRspike_Eli: folds ", `HRspike_Eli: ${line}`]),
-			);
-			expect(hand.actions).toContainEqual({
-				seat: 6,
-				street: "preflop",
-				type: "fold",
-			});
-			expect(hand.seats.find((s) => s.seat === 6)?.cards).toBeUndefined();
-		},
-	);
+	it('reads a fold that shows one card, as in "folds [Ks]", as a plain fold (R11)', () => {
+		// Hand 68217212777. The record has no place for one card.
+		const hand = parseOne(
+			edit(gtowCash, ["HRspike_Eli: folds ", "HRspike_Eli: folds [7h]"]),
+		);
+		expect(hand.actions).toContainEqual({
+			seat: 6,
+			street: "preflop",
+			type: "fold",
+		});
+		expect(hand.seats.find((s) => s.seat === 6)?.cards).toBeUndefined();
+		expect(hand.showdown?.some((e) => e.seat === 6)).toBeFalsy();
+	});
+
+	it('keeps both cards of a fold that shows them, as in "folds [Th 3d]", and writes them back (#72, R2)', () => {
+		// Half the real lines that show cards on a fold show both. The summary
+		// still says only "folded before Flop".
+		const text = edit(gtowCash, [
+			"HRspike_Eli: folds \n",
+			"HRspike_Eli: folds [7h 2c]\n",
+		]);
+		const hand = parseOne(text);
+		expect(hand.actions).toContainEqual({
+			seat: 6,
+			street: "preflop",
+			type: "fold",
+		});
+		expect(hand.seats.find((s) => s.seat === 6)?.cards).toEqual(["7h", "2c"]);
+		expect(hand.showdown).toContainEqual({
+			seat: 6,
+			type: "show",
+			cards: ["7h", "2c"],
+		});
+		const written = exportPokerStars(withoutRaw(hand));
+		expect(written).toBe(text);
+		expect(written).not.toContain("HRspike_Eli: shows");
+		expect(fingerprint(parseOne(written))).toBe(fingerprint(hand));
+	});
+
+	it("keeps the dealt order of a hero who folds and shows the cards in another order (#72, R2)", () => {
+		const text = edit(cash9maxHeroFolds, [
+			"HRfix_Hero: folds\n",
+			"HRfix_Hero: folds [Qd Ah]\n",
+		]);
+		const hand = parseOne(text);
+		expect(hand.seats.find((s) => s.name === "HRfix_Hero")?.cards).toEqual([
+			"Ah",
+			"Qd",
+		]);
+		expect(exportPokerStars(withoutRaw(hand))).toContain(
+			"HRfix_Hero: folds [Ah Qd]\n",
+		);
+	});
 
 	it("gives one error for a hand run twice (R11)", () => {
 		// Hand 90721705235 gave 7 errors.

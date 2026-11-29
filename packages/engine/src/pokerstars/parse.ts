@@ -352,10 +352,11 @@ function parseHand(rawLines: string[], firstLine: number): HandResult {
 			continue;
 		}
 		// A fold may show one card or both, as in "folds [Ks]" and
-		// "folds [Th 3d]". The record has no place for one card, and both forms
-		// are read as a plain fold: the shown cards are not kept.
+		// "folds [Th 3d]". Both cards are kept, on the seat and as a showdown
+		// entry that shows them (#72, R2): a folded seat that shows. The record
+		// has no place for one card, so "folds [Ks]" is read as a plain fold.
 		const move =
-			/^(folds)(?: \[\S\S(?: \S\S)?\])?$/.exec(rest) ??
+			/^(folds)(?: \[(\S\S)(?: (\S\S))?\])?$/.exec(rest) ??
 			/^(checks)$/.exec(rest) ??
 			/^(calls|bets) (\S+)(?: and is all-in)?$/.exec(rest) ??
 			/^(raises) \S+ to (\S+)(?: and is all-in)?$/.exec(rest);
@@ -369,6 +370,16 @@ function parseHand(rawLines: string[], firstLine: number): HandResult {
 		}
 		if (move[1] === "folds" || move[1] === "checks") {
 			push({ seat, street, type: move[1] === "folds" ? "fold" : "check" });
+			const hole = move[3] ? holeCards(move[2], move[3], i) : null;
+			if (hole) {
+				remember(seat, hole);
+				// In the order first read, so that the export writes one order.
+				showdown.push({
+					seat,
+					type: "show",
+					cards: cards.get(seat) ?? hole,
+				});
+			}
 			continue;
 		}
 		const n = amount(move[2]);
