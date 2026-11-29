@@ -4,6 +4,7 @@ import psGtowCash from "../../../docs/research/gtow/pokerstars_cash_6max_3bet.tx
 import psGtowMtt from "../../../docs/research/gtow/pokerstars_mtt_8max_bbante_allin.txt?raw";
 import ggSampleCash from "../../../docs/research/samples/ggpoker_cash.txt?raw";
 import psSampleCash from "../../../docs/research/samples/pokerstars_cash.txt?raw";
+import { superlinear } from "../test/linear";
 import pins from "./fingerprint.pins.json";
 import { exportGGPoker, parseGGPoker } from "./ggpoker";
 import ggRealNoParts from "./ggpoker/fixtures/real_2020_mtt_total_pot_no_parts.txt?raw";
@@ -224,32 +225,20 @@ describe("what migrate reads from a version 1 text", () => {
 });
 
 // The save endpoint (#12) runs `migrate()` and `validate` on records from
-// anyone, so their time must stay linear in the record's size. Every case
-// takes under 60 ms on a developer's Mac, so the bound of 1 s leaves a slow
-// runner room. What was quadratic took far longer: a run of spaces in the
-// first line took 2.5 s at 64 KB and 40 s at 256 KB, a run of " - 2020/"
-// before a U+2028 1.5 s and 23 s, and each of the validator's old loops 2.4
-// to 9 s at 256 KB (review of #45, R14).
-const env = (globalThis as { process?: { env: Record<string, string> } })
-	.process?.env;
+// anyone, so their time must stay linear in the record's size. What was
+// quadratic took far longer: a run of spaces in the first line took 2.5 s at
+// 64 KB and 40 s at 256 KB, a run of " - 2020/" before a U+2028 1.5 s and
+// 23 s, and each of the validator's old loops 2.4 to 9 s at 256 KB (review of
+// #45, R14). Every case takes under 60 ms at 256 KB on a developer's Mac.
+// Each is timed at 64 and 256 KB in the same run (see `test/linear.ts`), so a
+// slow or loaded runner slows both (#57).
 describe("migrate and validate on hostile records", () => {
-	const bound = 1000;
-	const time = (
-		record: unknown,
-		run: (r: unknown) => unknown = (r) => validate(migrate(r)),
-	) => {
-		let best = Number.POSITIVE_INFINITY;
-		for (let i = 0; i < 2; i++) {
-			const copy = structuredClone(record);
-			const start = performance.now();
-			try {
-				run(copy);
-			} catch {
-				// An invalid record is refused, which is what the endpoint does.
-			}
-			best = Math.min(best, performance.now() - start);
+	const run = (record: unknown) => {
+		try {
+			validate(migrate(structuredClone(record)));
+		} catch {
+			// An invalid record is refused, which is what the endpoint does.
 		}
-		return best;
 	};
 	const fill = (head: string, unit: string, size: number, tail = "x") =>
 		head +
@@ -353,27 +342,26 @@ describe("migrate and validate on hostile records", () => {
 			],
 		];
 	};
-	for (const n of [64 * 1024, 256 * 1024])
-		it.runIf(!!env?.HAND_REPLAYER_BENCHMARKS)(
-			`stays linear at ${n / 1024} KB`,
-			() => {
-				const slow: string[] = [];
-				const cases: [string, unknown][] = [
-					...texts(n).flatMap(([label, text]): [string, unknown][] => [
-						[`PokerStars, ${label}`, withRaw(starsHand, text)],
-						[`GGPoker, ${label}`, withRaw(ggHand, text)],
-					]),
-					...records(n),
-				];
-				for (const [label, record] of cases) {
-					expect(JSON.stringify(record).length).toBeGreaterThan(n * 0.9);
-					const ms = time(record);
-					if (ms > bound) slow.push(`${label}: ${ms.toFixed(0)} ms`);
-				}
-				expect(slow, `bound ${bound} ms`).toEqual([]);
-			},
-			120_000,
-		);
+	it("stays linear from 64 to 256 KB", () => {
+		const cases = (n: number): [string, unknown][] => [
+			...texts(n).flatMap(([label, text]): [string, unknown][] => [
+				[`PokerStars, ${label}`, withRaw(starsHand, text)],
+				[`GGPoker, ${label}`, withRaw(ggHand, text)],
+			]),
+			...records(n),
+		];
+		const sizes = [64 * 1024, 256 * 1024];
+		const [small, large] = sizes.map(cases);
+		const slow: string[] = [];
+		for (const [i, [label]] of small.entries()) {
+			const pair = [small[i][1], large[i][1]] as const;
+			for (const [k, record] of pair.entries())
+				expect(JSON.stringify(record).length).toBeGreaterThan(sizes[k] * 0.9);
+			const found = superlinear(label, pair, run);
+			if (found) slow.push(found);
+		}
+		expect(slow).toEqual([]);
+	}, 120_000);
 });
 
 // Compare two records measured in the same run, so machine speed and load
@@ -998,5 +986,7 @@ describe("synthetic hand ids", () => {
 		}
 		expect(ids.size).toBe(400);
 		expect(gaps.size).toBe(4);
-	});
+		// This checks ids, not speed, but its 400 exports took up to 2.4 s with
+		// 24 busy processes on 8 cores, half of vitest's default 5 s (#57).
+	}, 60_000);
 });

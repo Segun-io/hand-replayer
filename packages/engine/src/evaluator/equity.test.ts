@@ -13,7 +13,10 @@ function near(actual: number, expected: number) {
 	expect(Math.abs(pct(actual) - expected)).toBeLessThanOrEqual(0.1);
 }
 
-describe("equity against published exact figures", () => {
+// These check values, not speed. Each enumerates every board, which takes up
+// to 2.4 s on a loaded machine, so vitest's default 5 s is too close; the time
+// limit only stops a test that hangs (review of #68, R2).
+describe("equity against published exact figures", { timeout: 60_000 }, () => {
 	// DeucesCracked "Preflop poker equity matchups, exact data" (win/tie) and
 	// pailiku.com hand-equity (equity, ties split), both full enumeration.
 	it("AA vs KK preflop, suits shared", () => {

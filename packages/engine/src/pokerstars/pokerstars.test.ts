@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
-
-const env = (globalThis as { process?: { env: Record<string, string> } })
-	.process?.env;
-
 import gtowCash from "../../../../docs/research/gtow/pokerstars_cash_6max_3bet.txt?raw";
 import gtowMtt from "../../../../docs/research/gtow/pokerstars_mtt_8max_bbante_allin.txt?raw";
 import sampleCash from "../../../../docs/research/samples/pokerstars_cash.txt?raw";
 import sampleMtt from "../../../../docs/research/samples/pokerstars_mtt.txt?raw";
+import { superlinear } from "../../test/linear";
 import { evaluate } from "../evaluator";
 import { type Action, type Card, fingerprint, type HandRecord } from "../hand";
 
@@ -598,24 +595,29 @@ describe("smaller review findings", () => {
 		);
 	});
 
-	it.runIf(!!env?.HAND_REPLAYER_BENCHMARKS).each([
+	// Each line is read at 25 and at 100 KB in the same run (see
+	// `test/linear.ts`), so a slow runner slows both (#57).
+	const lines = (n: number) => [
 		[
 			"a cash header",
-			`PokerStars Hand #1:  Hold'em No Limit ($0.01/$0.02 USD) - ${" ".repeat(100000)}x`,
+			`PokerStars Hand #1:  Hold'em No Limit ($0.01/$0.02 USD) - ${" ".repeat(n)}x`,
 		],
 		[
 			"a tournament header",
-			`PokerStars Hand #1: Tournament #2, ${" ".repeat(100000)}x`,
+			`PokerStars Hand #1: Tournament #2, ${" ".repeat(n)}x`,
 		],
 		[
 			"a finished-the-tournament line",
-			sampleMtt.replace("5028th", `${"1".repeat(100000)}x`),
+			sampleMtt.replace("5028th", `${"1".repeat(n)}x`),
 		],
-	])("reads a 100 KB line in %s quickly (R6)", (_, text) => {
-		const start = performance.now();
-		parsePokerStars(text);
-		expect(performance.now() - start).toBeLessThan(500);
-	});
+	];
+	it.each(lines(100000).map(([label], i) => [label, i] as const))(
+		"reads a 100 KB line in %s in linear time (R6)",
+		(label, i) => {
+			const texts = [lines(25000)[i][1], lines(100000)[i][1]] as const;
+			expect(superlinear(label, texts, parsePokerStars)).toBe(undefined);
+		},
+	);
 
 	it("refuses a cash currency it can't write instead of writing chips (R7)", () => {
 		const hand = parseOne(sampleCash.replace("USD)", "CAD)"));
@@ -1035,7 +1037,9 @@ describe("follow-ups from real hands (#36)", () => {
 
 	it("reads lines without a quadratic search (R6)", () => {
 		// Each phrase repeated on a 400 KB line that ends in a lone carriage
-		// return took 2.8 to 7.5 s before (review of #30, R6).
+		// return took 2.8 to 7.5 s before (review of #30, R6). Each is read at
+		// 100 and at 400 KB in the same run (see `test/linear.ts`).
+		const slow: string[] = [];
 		for (const phrase of [
 			" cashed out the hand for x",
 			" re-buys and receives x",
@@ -1044,16 +1048,19 @@ describe("follow-ups from real hands (#36)", () => {
 			" wins x for eliminating x",
 			" wins the x bounty for eliminating x",
 		]) {
-			const line = `${phrase.repeat(Math.ceil(400_000 / phrase.length))}\ry`;
-			const text = edit(gtowCash, [
-				"HRspike_Eli: folds",
-				`HRspike_Eli:${line}\nHRspike_Eli: folds`,
-			]);
-			const start = performance.now();
-			parsePokerStars(text);
-			expect(performance.now() - start).toBeLessThan(500);
+			const text = (n: number) => {
+				const line = `${phrase.repeat(Math.ceil(n / phrase.length))}\ry`;
+				return edit(gtowCash, [
+					"HRspike_Eli: folds",
+					`HRspike_Eli:${line}\nHRspike_Eli: folds`,
+				]);
+			};
+			const texts = [text(100_000), text(400_000)] as const;
+			const found = superlinear(phrase, texts, parsePokerStars);
+			if (found) slow.push(found);
 		}
-	});
+		expect(slow).toEqual([]);
+	}, 60_000);
 
 	it("reads the 2007 time, a match round, a Zoom tournament and a 2005 table line (R11)", () => {
 		// The 2007 form is in 341 real hands, as in hand 12637565869.

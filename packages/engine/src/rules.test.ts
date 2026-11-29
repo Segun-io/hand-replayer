@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import pins from "./fingerprint.pins.json";
 import {
 	type Action,
 	awardPots,
@@ -58,10 +59,34 @@ describe("rules", () => {
 				i === 16 ? { ...action, amount: 5 } : action,
 			),
 		};
-		expect(validate(strayAmount)).toContainEqual({
-			path: "actions.16",
-			reason: "A fold cannot have an amount",
-		});
+		expect(validate(strayAmount)).toEqual([
+			{ path: "actions.16", reason: "A fold cannot have an amount" },
+		]);
+		// `main` accepted it for saving, so a stored hand may hold one: it still
+		// replays as the same hand without it (review of #68, R3).
+		expect(replay(strayAmount)).toEqual(replay(record));
+	});
+
+	it("still replays the pinned record with a stray amount on an all-in sitting-out fold", () => {
+		const pin = (pins as { label: string; record: HandRecord }[]).find(
+			(p) => p.label === "stray amount on an all-in sitting-out fold",
+		);
+		const record = pin?.record as HandRecord;
+		const fold = record.actions.findIndex(
+			(a) => a.type === "fold" && "amount" in a,
+		);
+		expect(fold).toBeGreaterThan(0);
+		expect(validate(record)).toEqual([
+			{ path: `actions.${fold}`, reason: "A fold cannot have an amount" },
+		]);
+		const without = {
+			...record,
+			actions: record.actions.map((a, i) =>
+				i === fold ? { type: a.type, street: a.street, seat: a.seat } : a,
+			),
+		} as HandRecord;
+		expect(validate(without)).toEqual([]);
+		expect(replay(record)).toEqual(replay(without));
 	});
 
 	it.each(["none", "each", "bb"] as const)(

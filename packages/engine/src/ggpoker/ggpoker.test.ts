@@ -1,8 +1,4 @@
 import { describe, expect, it } from "vitest";
-
-const env = (globalThis as { process?: { env: Record<string, string> } })
-	.process?.env;
-
 import gtowMtt from "../../../../docs/research/gtow/ggpoker_mtt_8max.txt?raw";
 import psGtowCash from "../../../../docs/research/gtow/pokerstars_cash_6max_3bet.txt?raw";
 import psGtowMtt from "../../../../docs/research/gtow/pokerstars_mtt_8max_bbante_allin.txt?raw";
@@ -10,6 +6,7 @@ import sampleCash from "../../../../docs/research/samples/ggpoker_cash.txt?raw";
 import sampleMtt from "../../../../docs/research/samples/ggpoker_mtt_synthetic.txt?raw";
 import psSampleCash from "../../../../docs/research/samples/pokerstars_cash.txt?raw";
 import psSampleMtt from "../../../../docs/research/samples/pokerstars_mtt.txt?raw";
+import { superlinear } from "../../test/linear";
 import { evaluate } from "../evaluator";
 import type { Card, HandRecord } from "../hand";
 import { exportPokerStars, parsePokerStars } from "../pokerstars";
@@ -790,46 +787,53 @@ describe("hostile input", () => {
 		);
 	});
 
-	const long = (s: string) => s.repeat(Math.ceil(100000 / s.length));
-	it.runIf(!!env?.HAND_REPLAYER_BENCHMARKS).each([
-		["a cash header", `Poker Hand #HD1: Hold'em No Limit ${long(" ")}x`],
-		[
-			"a tournament header",
-			`Poker Hand #TM1: Tournament #2, ${long(" Hold'em No Limit ")}- Level`,
-		],
-		["a table line", `${sampleCash.split("\n")[0]}\nTable '${long("' ")}`],
-		[
-			"a seat line",
-			sampleCash.replace("Seat 1: 719055e9", `Seat 1: ${long(" ($1")}`),
-		],
-		[
-			"a dealt line",
-			sampleCash.replace("Dealt to Hero", `Dealt to ${long(" [")}`),
-		],
-		[
-			"a collected line",
-			sampleCash.replace("719055e9 collected", long(" collected ")),
-		],
-		["a total pot line", sampleCash.replace("| Tax $0", long("| Tax $0 "))],
-		[
-			"a summary seat line",
-			sampleCash.replace(
-				"Seat 2: a5fa4008",
-				`Seat 2: ${long(" showed [ won (")}`,
-			),
-		],
-		[
-			"a street marker",
-			sampleCash.replace(
-				"*** FLOP *** [9s Ac Ad]",
-				`*** FLOP *** ${long("[")}`,
-			),
-		],
-	])("reads a 100 KB line in %s quickly", (_, text) => {
-		const start = performance.now();
-		parseGGPoker(text);
-		expect(performance.now() - start).toBeLessThan(500);
-	});
+	// Each line is read at 25 and at 100 KB in the same run (see
+	// `test/linear.ts`), so a slow runner slows both (#57).
+	const lines = (n: number) => {
+		const long = (s: string) => s.repeat(Math.ceil(n / s.length));
+		return [
+			["a cash header", `Poker Hand #HD1: Hold'em No Limit ${long(" ")}x`],
+			[
+				"a tournament header",
+				`Poker Hand #TM1: Tournament #2, ${long(" Hold'em No Limit ")}- Level`,
+			],
+			["a table line", `${sampleCash.split("\n")[0]}\nTable '${long("' ")}`],
+			[
+				"a seat line",
+				sampleCash.replace("Seat 1: 719055e9", `Seat 1: ${long(" ($1")}`),
+			],
+			[
+				"a dealt line",
+				sampleCash.replace("Dealt to Hero", `Dealt to ${long(" [")}`),
+			],
+			[
+				"a collected line",
+				sampleCash.replace("719055e9 collected", long(" collected ")),
+			],
+			["a total pot line", sampleCash.replace("| Tax $0", long("| Tax $0 "))],
+			[
+				"a summary seat line",
+				sampleCash.replace(
+					"Seat 2: a5fa4008",
+					`Seat 2: ${long(" showed [ won (")}`,
+				),
+			],
+			[
+				"a street marker",
+				sampleCash.replace(
+					"*** FLOP *** [9s Ac Ad]",
+					`*** FLOP *** ${long("[")}`,
+				),
+			],
+		];
+	};
+	it.each(lines(100000).map(([label], i) => [label, i] as const))(
+		"reads a 100 KB line in %s in linear time",
+		(label, i) => {
+			const texts = [lines(25000)[i][1], lines(100000)[i][1]] as const;
+			expect(superlinear(label, texts, parseGGPoker)).toBe(undefined);
+		},
+	);
 });
 
 describe("exportGGPoker", () => {

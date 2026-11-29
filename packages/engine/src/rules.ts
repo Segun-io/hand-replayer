@@ -332,8 +332,6 @@ function run(record: HandRecord): State[] {
 				path: `actions.${i}.seat`,
 				reason: "Unknown seat",
 			});
-		if (a.type === "fold" && "amount" in a)
-			fail(i, "A fold cannot have an amount");
 		if (a.type === "post") {
 			if (postsComplete || s.street !== "preflop") fail(i, "Unexpected post");
 			const key = `${a.seat}:${a.kind}`;
@@ -573,12 +571,30 @@ class RuleError extends Error {
 export function validate(record: unknown): HandError[] {
 	const errors = validateSchema(record);
 	if (errors.length) return errors;
+	// A fold puts no chips in, so an amount on one means nothing. `run` refused
+	// one on every fold but the all-in sitting-out fold from #40, and `main`
+	// accepted it there, so a saved hand may hold one. Only `validate` refuses
+	// it, which keeps new records clean, and `replay` (and so the saved-hand
+	// pages) still reads a stored one (review of #68, R3). The error goes at
+	// the first action that has a problem, as `run`'s do.
+	const actions = (record as HandRecord).actions;
+	const fold = actions.findIndex((a) => a.type === "fold" && "amount" in a);
+	const strayAmount: HandError = {
+		path: `actions.${fold}`,
+		reason: "A fold cannot have an amount",
+	};
 	try {
 		run(record as HandRecord);
-		return [];
+		return fold < 0 ? [] : [strayAmount];
 	} catch (e) {
-		if (e instanceof RuleError) return [e.detail];
-		throw e;
+		if (!(e instanceof RuleError)) throw e;
+		// `run` names `actions.N`, or `actions.N.seat` for an unknown seat,
+		// which it checked before a fold's amount.
+		const at = /^actions\.(\d+)(\.seat)?$/.exec(e.detail.path);
+		const index = at ? Number(at[1]) : -1;
+		return fold >= 0 && (fold < index || (fold === index && !at?.[2]))
+			? [strayAmount]
+			: [e.detail];
 	}
 }
 export function replay(record: HandRecord): State[] {

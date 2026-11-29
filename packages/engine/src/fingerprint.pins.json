@@ -7284,5 +7284,171 @@
 				"fingerprint": "522eb5d1a50d9393"
 			}
 		}
+	},
+	{
+		"label": "a tournament named like a buy-in with a two-letter code",
+		"fingerprint": "5d0d9f975edf16c6",
+		"record": {
+			"version": 2,
+			"schemaVersion": 2,
+			"game": "NLHE",
+			"tableSize": 8,
+			"sb": 600,
+			"bb": 1200,
+			"ante": 1200,
+			"anteType": "bb",
+			"currency": "chips",
+			"seats": [
+				{
+					"seat": 1,
+					"name": "HRspike_Fay",
+					"stack": 31250
+				},
+				{
+					"seat": 2,
+					"name": "HRspike_Gus",
+					"stack": 18700
+				},
+				{
+					"seat": 3,
+					"name": "HRspike_Hal",
+					"stack": 44100,
+					"cards": ["Qs", "Qd"]
+				},
+				{
+					"seat": 4,
+					"name": "Hero",
+					"stack": 21600,
+					"cards": ["Ah", "Kc"]
+				},
+				{
+					"seat": 5,
+					"name": "HRspike_Ida",
+					"stack": 27350
+				},
+				{
+					"seat": 6,
+					"name": "HRspike_Jon",
+					"stack": 15900
+				},
+				{
+					"seat": 7,
+					"name": "HRspike_Kit",
+					"stack": 36800
+				},
+				{
+					"seat": 8,
+					"name": "HRspike_Lou",
+					"stack": 52400
+				}
+			],
+			"buttonSeat": 5,
+			"heroSeat": 4,
+			"actions": [
+				{
+					"seat": 7,
+					"street": "preflop",
+					"type": "post",
+					"kind": "ante",
+					"amount": 1200
+				},
+				{
+					"seat": 6,
+					"street": "preflop",
+					"type": "post",
+					"kind": "sb",
+					"amount": 600
+				},
+				{
+					"seat": 7,
+					"street": "preflop",
+					"type": "post",
+					"kind": "bb",
+					"amount": 1200
+				},
+				{
+					"seat": 8,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 1,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 2,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 3,
+					"street": "preflop",
+					"type": "raise",
+					"amount": 2640
+				},
+				{
+					"seat": 4,
+					"street": "preflop",
+					"type": "raise",
+					"amount": 21600
+				},
+				{
+					"seat": 5,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 6,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 7,
+					"street": "preflop",
+					"type": "fold"
+				},
+				{
+					"seat": 3,
+					"street": "preflop",
+					"type": "call",
+					"amount": 18960
+				}
+			],
+			"board": {
+				"flop": ["Kd", "8h", "3s"],
+				"turn": "6c",
+				"river": "2d"
+			},
+			"showdown": [
+				{
+					"seat": 3,
+					"type": "show",
+					"cards": ["Qs", "Qd"]
+				},
+				{
+					"seat": 4,
+					"type": "show",
+					"cards": ["Ah", "Kc"]
+				}
+			],
+			"rake": 0,
+			"tableName": "9990000002 14",
+			"tournament": {
+				"id": "9990000002",
+				"name": "10+1 AB",
+				"buyIn": 1100,
+				"level": 12,
+				"playersLeft": 0,
+				"payouts": []
+			},
+			"source": {
+				"site": "PokerStars",
+				"originalHandId": "999000000002",
+				"playedAt": "2026-11-27T19:42:07.000Z",
+				"headerTime": "2026/11/27 19:42:07 UTC [2026/11/27 14:42:07 ET]",
+				"fingerprint": "522eb5d1a50d9393"
+			}
+		}
 	}
 ]
