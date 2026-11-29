@@ -203,6 +203,30 @@ test("a hand on the clipboard is two actions from its replay: the choice, then t
 	await expect(table(page)).toHaveAttribute("data-step", "0");
 });
 
+test("on a touch screen the paste box waits for a press: it takes no focus by itself", async ({
+	browser,
+	baseURL,
+}) => {
+	// A phone: its pointer is a coarse one. A focus nobody asked for can raise
+	// the on-screen keyboard there, and saves no action.
+	const context = await browser.newContext({
+		baseURL,
+		viewport: { width: 360, height: 740 },
+		hasTouch: true,
+		isMobile: true,
+	});
+	const page = await context.newPage();
+	expect(await page.evaluate(() => matchMedia("(pointer: fine)").matches)).toBe(
+		false,
+	);
+	const paste = await openPaste(page);
+	await expect(paste).not.toBeFocused();
+	// The box still works when pressed.
+	await paste.tap();
+	await expect(paste).toBeFocused();
+	await context.close();
+});
+
 test("the wordmark returns to the start screen from a replay, a saved hand and its not-found page, and from the editor when nothing was changed; the embed has none", async ({
 	page,
 	context,
@@ -274,7 +298,8 @@ test("from the editor with unsaved work the wordmark asks first, with the dialog
 	const hand = await saveDirectly();
 	await holdEditToken(context, hand);
 	const dialog = page.getByRole("dialog");
-	const name = page.getByLabel("Name of seat 2", { exact: true });
+	// The hero's row: both hands have one, and the editor names no seat.
+	const name = page.getByLabel("Name of the hero", { exact: true });
 
 	for (const address of ["/new", `/h/${hand.publicId}/edit`]) {
 		await page.goto(address);
