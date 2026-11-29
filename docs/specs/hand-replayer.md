@@ -88,7 +88,7 @@ No-Limit Hold'em players (MTT and cash) who want to show a hand to a coach, a st
   - Shows progress and can be cancelled. No server, no cap.
 
   Check: a Playwright test in Chromium exports a fixture hand. Mediabunny reads the output back to check its duration, size and frame count.
-- **Deployed.** Every push to `main` deploys the backend to Convex from GitHub Actions and the web app to Cloudflare Workers from Cloudflare's Git integration (Workers Builds), in parallel, at `https://hand-replayer-web.segun.workers.dev`. A build in Cloudflare fails unless it has the production Convex URL. Check: the Convex deploy job and Cloudflare's build pass on the merge commit, and a smoke test against the live URL imports a fixture and opens its share link.
+- **Deployed.** Every push to `main` deploys the backend to Convex from GitHub Actions and the web app to Cloudflare Workers from Cloudflare's Git integration (Workers Builds), in parallel, at `https://hand-replayer-web.segun.workers.dev`. Cloudflare's build of `main` takes the production Convex URL from the repo, and a build of any other branch fails. Check: the Convex deploy job and Cloudflare's build pass on the merge commit, and a smoke test against the live URL imports a fixture and opens its share link.
 
 ## Later
 
