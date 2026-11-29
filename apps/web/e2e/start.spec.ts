@@ -554,6 +554,9 @@ test("every control in the top bar shows its whole focus outline on every page a
 	page,
 	context,
 }) => {
+	// Every page at four widths, once in each theme: twice the walk it was in
+	// the dark theme alone, which ran past the 30 s default on CI (4e33382).
+	test.slow();
 	const hand = await saveDirectly();
 	await holdEditToken(context, hand);
 
