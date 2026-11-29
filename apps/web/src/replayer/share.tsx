@@ -15,7 +15,7 @@ import { useConvex, useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { PersonCheck } from "./person-check";
-import { forgetToken, rememberToken } from "./saved-hands";
+import { forgetHand, rememberHand } from "./saved-hands";
 import { SaveNotSent, SaveUnanswered, sendSave } from "./send-save";
 import { field, label } from "./ui";
 
@@ -82,7 +82,8 @@ export const NO_BACKEND =
 	"This copy of the app has no backend, so it can't save hands. Replaying and building hands still work.";
 
 /**
- * Saves a new hand and keeps its edit token in this browser. The one place
+ * Saves a new hand and keeps its edit token in this browser, with the words
+ * the start screen's list shows for it (`rememberHand`). The one place
  * a hand is created from, for the replay and for the editor. A save needs
  * the token of a passed person check (`ShareDialog`'s `onSave` gives it), and
  * the type says so: a caller without one doesn't compile, here or anywhere
@@ -109,7 +110,7 @@ export function useCreateHand():
 				fetch: (input, init) => fetch(input, { ...init, signal }),
 			}).action(api.hands.create, { record, turnstileToken }),
 		);
-		rememberToken(publicId, editToken);
+		rememberHand(publicId, editToken, record);
 		return publicId;
 	};
 }
@@ -402,68 +403,101 @@ function CopyField(props: {
  * gone its page turns into "not found" by itself, for everyone.
  */
 export function DeleteButton(props: { publicId: string; editToken: string }) {
-	const remove = useMutation(api.hands.remove);
 	const [open, setOpen] = useState(false);
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
 	return (
 		<>
-			<Button
-				variant="outline"
-				size="touch"
-				onClick={() => {
-					setError(null);
-					setOpen(true);
-				}}
-			>
+			<Button variant="outline" size="touch" onClick={() => setOpen(true)}>
 				Delete
 			</Button>
-			<Dialog open={open} onOpenChange={setOpen}>
-				<DialogContent>
-					<DialogHeader>
-						<DialogTitle>Delete this hand?</DialogTitle>
-						<DialogDescription>
-							The link stops working for everyone, and pages that embed it show
-							"not found". This can't be undone.
-						</DialogDescription>
-					</DialogHeader>
-					{error && (
-						<p
-							role="alert"
-							className="border-l-4 border-destructive bg-background px-3 py-3"
-						>
-							{error}
-						</p>
-					)}
-					<DialogFooter>
-						<DialogClose render={<Button variant="outline" size="touch" />}>
-							Cancel
-						</DialogClose>
-						<Button
-							size="touch"
-							disabled={busy}
-							className="bg-destructive text-white hover:bg-destructive/85"
-							onClick={async () => {
-								setBusy(true);
-								setError(null);
-								try {
-									await remove(props);
-									forgetToken(props.publicId);
-									setOpen(false);
-								} catch (e) {
-									setError(
+			<DeleteDialog {...props} open={open} onOpenChange={setOpen} />
+		</>
+	);
+}
+
+/**
+ * The confirmation every delete goes through, and the one call that deletes:
+ * on the saved hand's page and in the start screen's list. A hand the server
+ * no longer has (or a token that unlocks nothing) is forgotten like one just
+ * deleted: `not_found` is the server's own answer, and nothing is left to do
+ * with that token. Any other failure keeps the hand and says so.
+ */
+export function DeleteDialog(props: {
+	publicId: string;
+	editToken: string;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	/** Where the focus goes when the dialog closes, when not back to its opener. */
+	finalFocus?: () => HTMLElement | null;
+	/**
+	 * The hand has just been forgotten here: deleted by this call (`true`),
+	 * or answered `not_found` (`false`).
+	 */
+	onGone?: (deleted: boolean) => void;
+}) {
+	const { publicId, editToken, open, onOpenChange } = props;
+	const remove = useMutation(api.hands.remove);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	// A failure belongs to the attempt that was made while it was open.
+	useEffect(() => {
+		if (!open) setError(null);
+	}, [open]);
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent finalFocus={props.finalFocus}>
+				<DialogHeader>
+					<DialogTitle>Delete this hand?</DialogTitle>
+					<DialogDescription>
+						The link stops working for everyone, and pages that embed it show
+						"not found". This can't be undone.
+					</DialogDescription>
+				</DialogHeader>
+				{error && (
+					<p
+						role="alert"
+						className="border-l-4 border-destructive bg-background px-3 py-3"
+					>
+						{error}
+					</p>
+				)}
+				<DialogFooter>
+					<DialogClose render={<Button variant="outline" size="touch" />}>
+						Cancel
+					</DialogClose>
+					<Button
+						size="touch"
+						// While the delete is on its way the button can't be pressed
+						// but keeps the focus: a button disabled outright drops it on
+						// the page behind the dialog, and a failed delete would leave
+						// a keyboard there, away from the alert and "Delete hand".
+						disabled={busy}
+						focusableWhenDisabled
+						className="bg-destructive text-white hover:bg-destructive/85 data-disabled:pointer-events-none data-disabled:opacity-50"
+						onClick={async () => {
+							setBusy(true);
+							setError(null);
+							let deleted = true;
+							try {
+								await remove({ publicId, editToken });
+							} catch (e) {
+								if (failureCode(e) !== "not_found") {
+									setBusy(false);
+									return setError(
 										failureMessage(e, "Couldn't delete the hand. Try again."),
 									);
-								} finally {
-									setBusy(false);
 								}
-							}}
-						>
-							{busy ? "Deleting…" : "Delete hand"}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
-		</>
+								deleted = false;
+							}
+							forgetHand(publicId);
+							props.onGone?.(deleted);
+							setBusy(false);
+							onOpenChange(false);
+						}}
+					>
+						{busy ? "Deleting…" : "Delete hand"}
+					</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
 	);
 }

@@ -76,3 +76,50 @@ test("the start screen's build way works with no backend: a hand is built in the
 	await expect(page).toHaveURL(/\/new$/);
 	expect(errors).toEqual([]);
 });
+
+test("the start screen has no list of saved hands with no backend, also in a browser that holds some, and nothing throws", async ({
+	page,
+	context,
+}) => {
+	const errors = errorsOf(page);
+	// A browser that saved hands with another copy of the app at this address.
+	await context.addInitScript(() => {
+		localStorage.setItem(
+			"hand-replayer.editTokens",
+			JSON.stringify({ abcdefghij012345: "t".repeat(43) }),
+		);
+		localStorage.setItem(
+			"hand-replayer.savedHands",
+			JSON.stringify({
+				abcdefghij012345: {
+					title: "$0.50/$1.00 cash game",
+					cards: ["As", "Kd"],
+					detail: "6 players",
+					savedAt: Date.now(),
+					checkedAt: Date.now(),
+				},
+			}),
+		);
+	});
+	const requests: string[] = [];
+	page.on("request", (request) => requests.push(request.url()));
+	await openStart(page);
+	// The two choices, and nothing under them: no heading, no sentence, no row.
+	const main = page.getByRole("main");
+	await expect(main.getByRole("link")).toHaveText([
+		/^Replay a hand history/,
+		/^Build a hand/,
+	]);
+	await expect(main.locator("[data-saved]")).toHaveCount(0);
+	await expect(page.getByText("Saved hands")).toHaveCount(0);
+	await expect(page.getByText("$0.50/$1.00 cash game")).toHaveCount(0);
+	expect(await main.locator("h1, h2").allTextContents()).toEqual([
+		"Two ways to start",
+		"Replay a hand history",
+		"Build a hand",
+	]);
+	// Nothing was asked of any backend: every request is to this server.
+	const here = new URL(page.url()).origin;
+	expect(requests.filter((url) => new URL(url).origin !== here)).toEqual([]);
+	expect(errors).toEqual([]);
+});
