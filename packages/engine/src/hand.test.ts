@@ -20,9 +20,9 @@ import {
 	validateSchema,
 } from "./hand";
 import { exportPokerStars, parsePokerStars } from "./pokerstars";
+import psHeroFolds from "./pokerstars/fixtures/cash_9max_hero_folds_turn.txt?raw";
 import psDeadBlind from "./pokerstars/fixtures/dead_blind_sitting_out.txt?raw";
 import psEndsPreflop from "./pokerstars/fixtures/ends_preflop.txt?raw";
-import psHeroFolds from "./pokerstars/fixtures/real_2016_cash_9max.txt?raw";
 import psSidePots from "./pokerstars/fixtures/side_pots_3way_allin.txt?raw";
 import { validate } from "./rules";
 

@@ -1,0 +1,25 @@
+PokerStars Hand #999000000207:  Hold'em No Limit ($0.10/$0.25 USD) - 2016/02/11 6:03:48 ET
+Table 'Replayer IX' 9-max Seat #6 is the button
+Seat 2: HRfix_Yara ($24.60 in chips) 
+Seat 6: HRfix_Hero ($25 in chips) 
+HRfix_Hero: posts small blind $0.10
+HRfix_Yara: posts big blind $0.25
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [Kc Jc]
+HRfix_Hero: raises $0.50 to $0.75
+HRfix_Yara: calls $0.50
+*** FLOP *** [9c 4h 4d]
+HRfix_Yara: checks 
+HRfix_Hero: checks 
+*** TURN *** [9c 4h 4d] [Qs]
+HRfix_Yara: bets $0.80
+HRfix_Hero: raises $1.70 to $2.50
+HRfix_Yara: folds 
+Uncalled bet ($1.70) returned to HRfix_Hero
+HRfix_Hero collected $2.95 from pot
+HRfix_Hero: doesn't show hand 
+*** SUMMARY ***
+Total pot $3.10 | Rake $0.15 
+Board [9c 4h 4d Qs]
+Seat 2: HRfix_Yara (big blind) folded on the Turn
+Seat 6: HRfix_Hero (button) (small blind) collected ($2.95)

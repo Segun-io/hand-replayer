@@ -11,16 +11,16 @@ type Tournament = NonNullable<HandRecord["tournament"]>;
 
 import { replay, validate } from "../rules";
 import { potRakes } from "./export";
+import anteAllInFolds from "./fixtures/ante_allin_sitting_out_folds.txt?raw";
+import bbAllInAfterAnteFolds from "./fixtures/bb_allin_after_ante_folds.txt?raw";
+import cash9maxHeroFolds from "./fixtures/cash_9max_hero_folds_turn.txt?raw";
+import cashHeadsUp from "./fixtures/cash_heads_up_trailing_spaces.txt?raw";
 import deadBlind from "./fixtures/dead_blind_sitting_out.txt?raw";
 import endsPreflop from "./fixtures/ends_preflop.txt?raw";
+import gameHeaderSidePots from "./fixtures/game_header_three_allins_side_pots.txt?raw";
 import headsUp from "./fixtures/heads_up.txt?raw";
-import real2009 from "./fixtures/real_2009_mtt_three_allins.txt?raw";
-import realAllInAnteFolds from "./fixtures/real_2010_mtt_allin_ante_folds.txt?raw";
-import realAllInBbFolds from "./fixtures/real_2010_mtt_allin_bb_folds.txt?raw";
-import realAllInSbFoldsHoldem from "./fixtures/real_2010_stt_allin_sb_folds_holdem.txt?raw";
-import realAllInBbFolds2012 from "./fixtures/real_2012_stt_allin_bb_folds.txt?raw";
-import realCash9max from "./fixtures/real_2016_cash_9max.txt?raw";
-import realHeadsUp from "./fixtures/real_2016_cash_heads_up.txt?raw";
+import sbAllInAllFold from "./fixtures/sb_allin_sitting_out_all_fold.txt?raw";
+import shortBbRaiseOverCall from "./fixtures/short_bb_allin_raise_over_call.txt?raw";
 import sidePots from "./fixtures/side_pots_3way_allin.txt?raw";
 import splitPot from "./fixtures/split_pot.txt?raw";
 import uncalledBet from "./fixtures/uncalled_bet.txt?raw";
@@ -44,9 +44,9 @@ const fixtures = {
 	"heads_up.txt": headsUp,
 	"ends_preflop.txt": endsPreflop,
 	"dead_blind_sitting_out.txt": deadBlind,
-	"real_2009_mtt_three_allins.txt": real2009,
-	"real_2016_cash_heads_up.txt": realHeadsUp,
-	"real_2016_cash_9max.txt": realCash9max,
+	"game_header_three_allins_side_pots.txt": gameHeaderSidePots,
+	"cash_heads_up_trailing_spaces.txt": cashHeadsUp,
+	"cash_9max_hero_folds_turn.txt": cash9maxHeroFolds,
 };
 
 const parseOne = (text: string) => {
@@ -201,7 +201,7 @@ describe("exportPokerStars", () => {
 		["split_pot.txt", splitPot],
 		["heads_up.txt", headsUp],
 		["ends_preflop.txt", endsPreflop],
-		["the real heads-up cash hand", realHeadsUp],
+		["cash_heads_up_trailing_spaces.txt", cashHeadsUp],
 	])("reproduces %s byte for byte", (_, text) => {
 		expect(exportPokerStars(withoutRaw(parseOne(text)))).toBe(text);
 	});
@@ -406,19 +406,19 @@ const lineOf = (text: string, needle: string) =>
 	text.split("\n").findIndex((l) => l.startsWith(needle)) + 1;
 
 describe("tournament seats marked sitting out (R1)", () => {
-	it("keeps the seat in the real 2009 hand, where that player antes and folds", () => {
+	it("keeps the seat in the 2009 hand, where that player antes and folds", () => {
 		const hand = parseOne(
-			real2009.replace("PokerStars Game #", "PokerStars Hand #"),
+			gameHeaderSidePots.replace("PokerStars Game #", "PokerStars Hand #"),
 		);
 		expect(validate(hand)).toEqual([]);
-		expect(hand.seats.find((s) => s.seat === 2)).toEqual({
-			seat: 2,
-			name: "618shooter",
-			stack: 25711,
+		expect(hand.seats.find((s) => s.seat === 6)).toEqual({
+			seat: 6,
+			name: "HRfix_Ora",
+			stack: 18450,
 		});
-		expect(hand.actions.filter((a) => a.seat === 2)).toEqual([
-			{ seat: 2, street: "preflop", type: "post", kind: "ante", amount: 60 },
-			{ seat: 2, street: "preflop", type: "fold" },
+		expect(hand.actions.filter((a) => a.seat === 6)).toEqual([
+			{ seat: 6, street: "preflop", type: "post", kind: "ante", amount: 50 },
+			{ seat: 6, street: "preflop", type: "fold" },
 		]);
 	});
 
@@ -441,25 +441,28 @@ describe("tournament seats marked sitting out (R1)", () => {
 
 describe("side-pot showdown order (R2)", () => {
 	it("writes each pot's collected lines after its players show, top side pot first", () => {
-		const text = exportPokerStars(parseOne(real2009));
+		const text = exportPokerStars(parseOne(gameHeaderSidePots));
 		const lines = text.split("\n");
 		const from = lines.indexOf("*** SHOW DOWN ***");
 		const to = lines.indexOf("*** SUMMARY ***");
-		// The real hand's block, without the "has returned" line and the stray
+		// The fixture's block, without the "has returned" line and the stray
 		// trailing space after "side pot-2" and "side pot-1".
 		expect(lines.slice(from + 1, to)).toEqual([
-			"Phontaz: shows [9s 9h] (two pair, Nines and Deuces)",
-			"ElT007: shows [Qd Qc] (two pair, Queens and Deuces)",
-			"ElT007 collected 11018 from side pot-2",
-			"Orlando I: shows [5d 5h] (two pair, Fives and Deuces)",
-			"ElT007 collected 29073 from side pot-1",
-			"kovilen007: shows [Kh As] (a pair of Deuces)",
-			"ElT007 collected 34212 from main pot",
+			"HRfix_Max: shows [Ks Qd] (two pair, Kings and Sevens)",
+			"HRfix_Hero: shows [Ad Ac] (two pair, Aces and Sevens)",
+			"HRfix_Hero collected 14130 from side pot-2",
+			"HRfix_Pip: shows [Th Tc] (two pair, Tens and Sevens)",
+			"HRfix_Hero collected 27480 from side pot-1",
+			"HRfix_Jon: shows [7s 4d] (a full house, Sevens full of Fours)",
+			"HRfix_Jon collected 25110 from main pot",
 		]);
-		// Everything after the showdown matches the real hand line for line.
-		const real = real2009.split("\n").map((l) => l.trimEnd());
+		// Everything after the showdown matches the fixture line for line. The
+		// fixture was written for this repo in the layout of a 2009 hand, so this
+		// shows only that the importer and exporter agree on that layout; the
+		// comparison with real text is the one described in PRs #69 and #76.
+		const written = gameHeaderSidePots.split("\n").map((l) => l.trimEnd());
 		expect(lines.slice(to)).toEqual(
-			real.slice(real.indexOf("*** SUMMARY ***")),
+			written.slice(written.indexOf("*** SUMMARY ***")),
 		);
 	});
 });
@@ -671,18 +674,18 @@ describe("what the text states is checked against the replay (R4)", () => {
 	});
 
 	it("checks each pot's collected amount when there is no rake", () => {
-		const text = real2009
+		const text = gameHeaderSidePots
 			.replace(
-				"collected 11018 from side pot-2",
-				"collected 11000 from side pot-2",
+				"collected 14130 from side pot-2",
+				"collected 14100 from side pot-2",
 			)
 			.replace(
-				"collected 29073 from side pot-1",
-				"collected 29091 from side pot-1",
+				"collected 27480 from side pot-1",
+				"collected 27510 from side pot-1",
 			);
 		expect(rejected(text)).toContainEqual({
-			line: lineOf(text, "ElT007 collected 11000"),
-			message: "Collected 11000 from side pot-2, but that pot is 11018",
+			line: lineOf(text, "HRfix_Hero collected 14100"),
+			message: "Collected 14100 from side pot-2, but that pot is 14130",
 		});
 	});
 });
@@ -799,10 +802,10 @@ describe("smaller review findings", () => {
 	});
 
 	it("keeps a buy-in with no currency code (R10)", () => {
-		const hand = parseOne(real2009);
+		const hand = parseOne(gameHeaderSidePots);
 		expect(hand.tournament?.name).toBe("$0.25+$0.00");
 		expect(exportPokerStars(hand).split("\n")[0]).toBe(
-			"PokerStars Hand #27738502010: Tournament #160417133, $0.25+$0.00 Hold'em No Limit - Level XV (250/500) - 2009/05/02 13:32:38 ET",
+			"PokerStars Hand #999000000201: Tournament #999000201, $0.25+$0.00 Hold'em No Limit - Level XIII (200/400) - 2009/09/14 21:07:52 ET",
 		);
 		const plain = {
 			...hand,
@@ -816,8 +819,10 @@ describe("smaller review findings", () => {
 	});
 
 	it("reads older and variant headers, or gives one error (R11)", () => {
-		// The real 2009 hand starts with "PokerStars Game #".
-		expect(parseOne(real2009).source?.originalHandId).toBe("27738502010");
+		// The 2009 fixture starts with "PokerStars Game #", as 2009 hands do.
+		expect(parseOne(gameHeaderSidePots).source?.originalHandId).toBe(
+			"999000000201",
+		);
 		expect(
 			rejected(sampleCash.replace("($0.01/$0.02 USD)", "($0.01/$0.02)")),
 		).toEqual([
@@ -893,43 +898,43 @@ describe("smaller review findings", () => {
 });
 
 describe("a sitting-out tournament player all in on a forced post who folds (#37)", () => {
-	// Real hands from FPDB's PokerStars regression files; see fixtures/README.md.
+	// Hands written for this repo in the layout of real ones; see
+	// fixtures/README.md.
 	it.each([
 		{
-			name: "47656382023, all in on the ante",
-			text: realAllInAnteFolds,
-			folder: 3,
+			name: "ante_allin_sitting_out_folds.txt, all in on the ante",
+			text: anteAllInFolds,
+			folder: 5,
 			pots: [
-				{ amount: 90, eligible: [4, 9] },
-				{ amount: 905, eligible: [4, 9] },
+				{ amount: 135, eligible: [1, 6] },
+				{ amount: 2580, eligible: [1, 6] },
 			],
 		},
 		{
-			name: "16652117062, all in on the big blind after the ante",
-			text: realAllInBbFolds,
-			folder: 3,
-			pots: [
-				{ amount: 1040, eligible: [2, 4, 5, 6] },
-				{ amount: 920, eligible: [2, 4, 5, 6] },
-				{ amount: 510, eligible: [4, 5, 6] },
-			],
-		},
-		{
-			name: "75726253875, all in on the big blind",
-			text: realAllInBbFolds2012,
+			name: "bb_allin_after_ante_folds.txt, all in on the big blind after the ante",
+			text: bbAllInAfterAnteFolds,
 			folder: 6,
 			pots: [
-				{ amount: 100, eligible: [3, 7] },
-				{ amount: 2590, eligible: [3, 7] },
+				{ amount: 1325, eligible: [1, 2, 3, 5] },
+				{ amount: 1200, eligible: [1, 2, 3, 5] },
+				{ amount: 870, eligible: [1, 2, 3] },
 			],
 		},
 		{
-			// A real Badugi hand rewritten as Hold'em; see fixtures/README.md.
-			// Everyone folds, so PokerStars writes one pot, not a main and side pot.
-			name: "52589452703, all in on the small blind, everyone folds",
-			text: realAllInSbFoldsHoldem,
-			folder: 2,
-			pots: [{ amount: 125, eligible: [1] }],
+			name: "short_bb_allin_raise_over_call.txt, all in on the big blind",
+			text: shortBbRaiseOverCall,
+			folder: 1,
+			pots: [
+				{ amount: 175, eligible: [4, 7] },
+				{ amount: 4710, eligible: [4, 7] },
+			],
+		},
+		{
+			// Everyone folds, so the text has one pot, not a main and side pot.
+			name: "sb_allin_sitting_out_all_fold.txt, all in on the small blind, everyone folds",
+			text: sbAllInAllFold,
+			folder: 7,
+			pots: [{ amount: 75, eligible: [5] }],
 		},
 	])(
 		"imports $name and replays to the stated pots",
@@ -1187,12 +1192,13 @@ describe("follow-ups from real hands (#36)", () => {
 	);
 
 	it("counts a raise after a short big blind from a call of the full blind (R18)", () => {
-		// Hand 75726253875: level 15/30, "posts big blind 20 and is all-in",
-		// two calls of 30, then "raises 90 to 120".
-		const hand = parseOne(realAllInBbFolds2012);
+		// short_bb_allin_raise_over_call.txt: level 25/50, "posts big blind 35
+		// and is all-in", two calls of 50, then "raises 100 to 150" (counted
+		// from the short post it would be "raises 115 to 150").
+		const hand = parseOne(shortBbRaiseOverCall);
 		const text = exportPokerStars(hand);
-		expect(text).toContain("Player1: raises 90 to 120\n");
-		expect(realAllInBbFolds2012).toContain("Player1: raises 90 to 120\n");
+		expect(text).toContain("HRfix_Hero: raises 100 to 150\n");
+		expect(shortBbRaiseOverCall).toContain("HRfix_Hero: raises 100 to 150\n");
 	});
 
 	it("reads lines without a quadratic search (R6)", () => {

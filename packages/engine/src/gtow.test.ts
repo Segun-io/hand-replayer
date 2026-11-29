@@ -11,7 +11,7 @@ import sidePotRake from "./ggpoker/fixtures/side_pot_rake.txt?raw";
 import { exportCaveats, gtowTested, gtowWarnings } from "./gtow";
 import type { HandRecord } from "./hand";
 import { exportPokerStars, parsePokerStars } from "./pokerstars";
-import fppMtt from "./pokerstars/fixtures/real_2010_mtt_allin_bb_folds.txt?raw";
+import fppMtt from "./pokerstars/fixtures/bb_allin_after_ante_folds.txt?raw";
 
 const one = (text: string, parse: typeof parsePokerStars): HandRecord => {
 	const { hands, errors } = parse(text);

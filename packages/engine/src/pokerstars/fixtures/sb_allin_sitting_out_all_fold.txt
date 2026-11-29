@@ -1,0 +1,31 @@
+PokerStars Game #999000000204: Tournament #999000204, $2.00+$0.20 USD Hold'em No Limit - Level II (15/30) - 2010/11/23 01:48:26 CET [2010/11/22 19:48:26 ET]
+Table '999000204 1' 8-max Seat #5 is the button
+Seat 1: HRfix_Hero (2340 in chips)
+Seat 2: HRfix_Gus (1675 in chips)
+Seat 4: HRfix_Hal (3010 in chips)
+Seat 5: HRfix_Ian (1895 in chips)
+Seat 7: HRfix_Joy (15 in chips) is sitting out
+Seat 8: HRfix_Kit (1565 in chips)
+HRfix_Joy: posts small blind 15 and is all-in
+HRfix_Kit: posts big blind 30
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [Qc 5d]
+HRfix_Hero: folds
+HRfix_Gus: folds
+HRfix_Hal: folds
+HRfix_Ian: raises 45 to 75
+HRfix_Joy: folds
+HRfix_Kit: folds
+Uncalled bet (45) returned to HRfix_Ian
+HRfix_Hal said, "gl all"
+HRfix_Ian collected 75 from pot
+HRfix_Joy finished the tournament in 6th place
+HRfix_Ian: doesn't show hand
+*** SUMMARY ***
+Total pot 75 | Rake 0
+Seat 1: HRfix_Hero folded before Flop (didn't bet)
+Seat 2: HRfix_Gus folded before Flop (didn't bet)
+Seat 4: HRfix_Hal folded before Flop (didn't bet)
+Seat 5: HRfix_Ian (button) collected (75)
+Seat 7: HRfix_Joy (small blind) folded before Flop
+Seat 8: HRfix_Kit (big blind) folded before Flop

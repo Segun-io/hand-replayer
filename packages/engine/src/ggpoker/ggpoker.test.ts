@@ -12,7 +12,7 @@ import type { Card, HandRecord } from "../hand";
 import { inferAnte } from "../parse-shared";
 import { exportPokerStars, parsePokerStars } from "../pokerstars";
 import psDeadBlind from "../pokerstars/fixtures/dead_blind_sitting_out.txt?raw";
-import psReal2009 from "../pokerstars/fixtures/real_2009_mtt_three_allins.txt?raw";
+import psGameHeaderSidePots from "../pokerstars/fixtures/game_header_three_allins_side_pots.txt?raw";
 import psSidePots from "../pokerstars/fixtures/side_pots_3way_allin.txt?raw";
 import psSplitPot from "../pokerstars/fixtures/split_pot.txt?raw";
 import { awardPots, replay, validate } from "../rules";
@@ -1338,7 +1338,7 @@ describe("between GGPoker and PokerStars", () => {
 		["the PokerStars tournament sample", psSampleMtt],
 		["the PokerStars GTO Wizard cash file", psGtowCash],
 		["the PokerStars GTO Wizard tournament file", psGtowMtt],
-		["the real 2009 PokerStars hand", psReal2009],
+		["game_header_three_allins_side_pots.txt", psGameHeaderSidePots],
 		["side_pots_3way_allin.txt", psSidePots],
 		["split_pot.txt", psSplitPot],
 		["dead_blind_sitting_out.txt", psDeadBlind],
