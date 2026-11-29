@@ -19,6 +19,13 @@ export interface ParseResult {
 /** The most errors reported for one text; past it the list says it stopped. */
 export const MAX_ERRORS = 100;
 
+/**
+ * The most seat lines a hand may have: as many as its table has seats, and
+ * never more than a record allows. Every later line is tried against every
+ * name, so without a bound a long list of seats takes seconds (#43, R6).
+ */
+export const seatLimit = (tableSize: number) => Math.min(tableSize, 9);
+
 /** What reading one hand gives: the hand, or the errors that refused it. */
 export interface HandResult {
 	hand?: HandRecord;

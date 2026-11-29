@@ -810,6 +810,33 @@ describe("hostile input", () => {
 		]);
 	});
 
+	it("stops at more seat lines than the table has (#43, R6)", () => {
+		// 20,000 seat lines and 20,000 action lines took seconds: every action
+		// line was tried against every name.
+		const [header, table] = sampleCash.split("\n");
+		const seats = Array.from(
+			{ length: 20000 },
+			(_, k) => `Seat ${k + 1}: p${k} ($1 in chips)`,
+		);
+		const folds = Array.from({ length: 20000 }, (_, k) => `p${k}: folds`);
+		const text = [header, table, ...seats, "*** HOLE CARDS ***", ...folds];
+		expect(parseGGPoker(text.join("\n"))).toEqual({
+			hands: [],
+			errors: [
+				{ line: 9, message: "More seat lines than the table's 6 seats" },
+			],
+		});
+		// A table of more than 9 is held to the 9 seats a record allows.
+		const ten = [
+			header,
+			table.replace("6-max", "10-max"),
+			...seats.slice(0, 10),
+		];
+		expect(parseGGPoker(ten.join("\n")).errors).toEqual([
+			{ line: 12, message: "More seat lines than the table's 9 seats" },
+		]);
+	});
+
 	it("caps the errors from one hand instead of throwing", () => {
 		const lines = sampleCash.trimEnd().split("\n");
 		const junk = Array.from({ length: 130000 }, () => "Hero: dances");

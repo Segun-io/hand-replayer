@@ -15,6 +15,7 @@ import {
 	inferAnte,
 	type ParseResult,
 	parseHands,
+	seatLimit,
 } from "../parse-shared";
 import { replay } from "../rules";
 import { formatAmount, parseAmount, parseTime } from "./format";
@@ -119,6 +120,10 @@ function parseHand(rawLines: string[], firstLine: number): HandResult {
 	const seats: Seat[] = [];
 	let i = 2;
 	for (; i < lines.length && lines[i].startsWith("Seat "); i++) {
+		if (i - 2 >= seatLimit(tableSize)) {
+			fail(i, `More seat lines than the table's ${seatLimit(tableSize)} seats`);
+			return done();
+		}
 		const m = SEAT.exec(lines[i]);
 		const stack = m ? amount(m[3]) : null;
 		if (!m || stack === null) fail(i, "Unrecognised seat line");
