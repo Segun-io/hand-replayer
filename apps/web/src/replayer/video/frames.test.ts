@@ -1,5 +1,6 @@
 import {
 	buildTimeline,
+	equityDecimals,
 	playLength,
 	readingTime,
 	sceneAt,
@@ -207,37 +208,76 @@ describe("the caption band", () => {
 	});
 });
 
-describe("a note of several pages in a video", () => {
-	/** The text a frame draws, read off a context that only records. */
-	const textsOf = (plan: ReturnType<typeof videoPlan>, i: number) => {
-		const texts: string[] = [];
-		let font = "";
-		const ctx = new Proxy(
-			{},
-			{
-				get(_, name: string) {
-					if (name === "letterSpacing") return "0px";
-					if (name === "measureText")
-						return (text: string) => {
-							const size = Number(/(\d+(\.\d+)?)px/.exec(font)?.[1] ?? 10);
-							return { width: text.length * size * 0.45 };
-						};
-					if (name === "fillText")
-						return (text: string) => {
-							texts.push(text);
-						};
-					return () => {};
-				},
-				set(_, name: string, value: unknown) {
-					if (name === "font") font = String(value);
-					return true;
-				},
-				has: () => true,
+/** The text a frame draws, read off a context that only records. */
+const textsOf = (plan: ReturnType<typeof videoPlan>, i: number) => {
+	const texts: string[] = [];
+	let font = "";
+	const ctx = new Proxy(
+		{},
+		{
+			get(_, name: string) {
+				if (name === "letterSpacing") return "0px";
+				if (name === "measureText")
+					return (text: string) => {
+						const size = Number(/(\d+(\.\d+)?)px/.exec(font)?.[1] ?? 10);
+						return { width: text.length * size * 0.45 };
+					};
+				if (name === "fillText")
+					return (text: string) => {
+						texts.push(text);
+					};
+				return () => {};
 			},
+			set(_, name: string, value: unknown) {
+				if (name === "font") font = String(value);
+				return true;
+			},
+			has: () => true,
+		},
+	);
+	drawFrame(ctx as Parameters<typeof drawFrame>[0], plan, i);
+	return texts;
+};
+describe("equity on a video's plates", () => {
+	// Heads-up at $1/$2: in dollars every stack of the hand has room for the
+	// decimal, in big blinds `146.25 BB` doesn't.
+	const timeline = buildTimeline(headsUpCash, { showCards: "known" });
+	const equity = timeline.frames.map(() => ({ 1: 0.7912, 2: 0.2088 }));
+	const forms = { decimal: ["79.1%", "20.9%"], whole: ["79%", "21%"] };
+	const planIn = (units: "chips" | "bb") =>
+		videoPlan(
+			timeline,
+			{ ...options(4), units },
+			namesOf(timeline, true),
+			equity,
 		);
-		drawFrame(ctx as Parameters<typeof drawFrame>[0], plan, i);
-		return texts;
-	};
+
+	it("is in the form the table gives the hand, as on the page", () => {
+		expect(equityDecimals(timeline, "chips")).toBe(true);
+		expect(equityDecimals(timeline, "bb")).toBe(false);
+		expect(planIn("chips").equityDecimals).toBe(true);
+		expect(planIn("bb").equityDecimals).toBe(false);
+	});
+
+	it("is in that one form on every frame", () => {
+		for (const [units, form, other] of [
+			["chips", forms.decimal, forms.whole],
+			["bb", forms.whole, forms.decimal],
+		] as const) {
+			const plan = planIn(units);
+			let seen = 0;
+			for (let i = 0; i < plan.frameCount; i++) {
+				const texts = textsOf(plan, i);
+				for (const text of other) expect(texts).not.toContain(text);
+				if (form.some((text) => texts.includes(text))) seen++;
+			}
+			// Most of the video has equity on its plates.
+			expect(seen).toBeGreaterThan(plan.frameCount / 2);
+		}
+	});
+});
+
+describe("a note of several pages in a video", () => {
 	const bet = headsUpCash.actions.findIndex((a) => a.type === "bet");
 	const planFor = (note: string) => {
 		const record = { ...headsUpCash, notes: { [bet]: note } };

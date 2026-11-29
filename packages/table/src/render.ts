@@ -1,4 +1,4 @@
-import { formatAmount } from "@hand-replayer/engine";
+import { formatAmount, formatRatio } from "@hand-replayer/engine";
 import {
 	type Ctx,
 	drawCard,
@@ -21,9 +21,12 @@ import {
 	layoutTable,
 	type Point,
 	type Rect,
+	ROOM,
 	SIZE,
 	type TableLayout,
+	TYPE,
 } from "./layout";
+import { boldWidth } from "./metrics";
 import { type TableTheme, type ThemeName, themes } from "./theme";
 import {
 	type Anchor,
@@ -33,6 +36,7 @@ import {
 	type SceneBoardCard,
 	type SceneSeat,
 	type Tag,
+	type Timeline,
 } from "./timeline";
 
 /** Amounts are drawn in chips (or the hand's currency) or in big blinds. */
@@ -47,6 +51,14 @@ export interface Overlay {
 	stats?: readonly { label: string; value: string }[];
 	/** Equity by seat number, from 0 to 1. Shown on the seat's stack line. */
 	equity?: Readonly<Record<number, number | null | undefined>>;
+	/**
+	 * Whether the plates write equity to one decimal (`56.4%`) or, left out
+	 * or false, to a whole percent (`56%`). It is one answer for a whole hand,
+	 * so pass what `equityDecimals` gives for the hand's timeline and units on
+	 * every scene of it: then no step of a replay writes one form beside
+	 * another's.
+	 */
+	equityDecimals?: boolean;
 	/**
 	 * Text for the note bubble. Leave it out to show the note the record has
 	 * on the current action; pass null to show none.
@@ -109,6 +121,13 @@ const widest = (texts: string[], tracking = 0) =>
  * an amount wider than that adds the width it is wider by. The amounts are
  * the whole hand's, in the units they are drawn in, so every step of a hand
  * gets the same layout.
+ *
+ * The widths are worked out at the room's own sizes (`ROOM.chipR` and its
+ * three type levels), not at the sizes the parts are drawn at (`SIZE`,
+ * `TYPE`), which are smaller: a wide amount keeps the room it had before
+ * the parts were made smaller (issue #107), so the unit and every seat and
+ * bet of such a hand stand where they stood. `render.test.ts` pins layouts
+ * of wide-amount hands to the numbers they had then.
  */
 function roomFor(scene: Scene, units: Units) {
 	const amount = (n: number) => formatAmount(n, scene, units);
@@ -117,21 +136,77 @@ function roomFor(scene: Scene, units: Units) {
 		pots.map((list) => amount(list.reduce((a, b) => a + b, 0))),
 	);
 	const potLine =
-		2 * SIZE.chipR + 0.8 + 1.9 * widthOf("POT", 0.06) + 0.9 + 3 * total;
+		2 * ROOM.chipR +
+		0.8 +
+		ROOM.labelType * widthOf("POT", 0.06) +
+		0.9 +
+		ROOM.amountType * total;
 	const underLine =
-		1.9 *
+		ROOM.labelType *
 		widest(
 			pots.map((list) => sidePotsText(list, amount)),
 			0.06,
 		);
 	return {
-		betW: SIZE.betW + 2.5 * Math.max(0, widest(bets.map(amount)) - BET_ROOM),
-		potW: SIZE.potW + Math.max(0, Math.max(potLine, underLine) - POT_ROOM),
+		betW:
+			ROOM.betW +
+			ROOM.betType * Math.max(0, widest(bets.map(amount)) - BET_ROOM),
+		potW: ROOM.potW + Math.max(0, Math.max(potLine, underLine) - POT_ROOM),
 	};
 }
-/** What `SIZE.betW` and `SIZE.potW` have room for. */
+/** What `ROOM.betW` and `ROOM.potW` have room for. */
 const BET_ROOM = widthOf("00,000");
-const POT_ROOM = 1.9 * widthOf("MAIN 00,000  ·  SIDE 00,000", 0.06);
+const POT_ROOM = ROOM.labelType * widthOf("MAIN 00,000  ·  SIDE 00,000", 0.06);
+
+/**
+ * The least an equity written to one decimal keeps from the stack on its
+ * plate, in `u`, and the widest such equity there is: the room a hand's
+ * stacks are asked for (`equityDecimals`).
+ */
+const EQUITY_GAP = 0.4;
+const WIDEST_EQUITY = "44.4%";
+
+/**
+ * Whether the plates of a hand write equity to one decimal, as the page's
+ * table of players does, or to a whole percent. It is decided once for the
+ * hand, as its room for amounts is (`roomFor`), so a replay keeps one form
+ * from its first step to its last, in motion and standing still, and the
+ * page and a video of the same hand agree.
+ *
+ * One decimal needs every stack the hand shows on a settled step, written
+ * in `units`, to leave `EQUITY_GAP` beside the widest percentage on the
+ * shortest stack line there is: the plate of a player to act, whose text
+ * starts after the bar. Whose stack it is, whether that seat is to act or
+ * has folded, and what the equity is don't count, so the answer depends on
+ * the record and the units alone: not on the step, not on which hands are
+ * face up (`showCards`), not on the equity the caller has worked out so
+ * far, and not on the canvas. It may differ between chips and big blinds,
+ * since the same stack is another text in each.
+ *
+ * The widths are the font's advances (`metrics.ts`), which a canvas draws
+ * at or a little under, so the room is never less than worked out here.
+ */
+export function equityDecimals(
+	hand: {
+		record: Pick<Timeline["record"], "currency" | "bb">;
+		stills: readonly { seats: Readonly<Record<number, { stack: number }>> }[];
+	},
+	units: Units = "chips",
+): boolean {
+	const line = SIZE.plateW - 2 * SIZE.platePad - SIZE.bar;
+	const room = line - EQUITY_GAP - TYPE.bet * boldWidth(WIDEST_EQUITY);
+	const stacks = new Set(
+		hand.stills.flatMap((still) =>
+			Object.values(still.seats).map((seat) => seat.stack),
+		),
+	);
+	return [...stacks].every(
+		(stack) =>
+			TYPE.amount * boldWidth(formatAmount(stack, hand.record, units)) <= room,
+	);
+}
+/** Where the middle of a plate's two lines is, in `u` below its top edge. */
+const PLATE_LINES = { name: 2.1, stack: 4.55 };
 
 /** The layout `render` uses for a scene, for callers that need its geometry. */
 export function layoutFor(scene: Scene, options: RenderOptions): TableLayout {
@@ -204,7 +279,7 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 	const radius = 0.5 * u;
 	const hairline = Math.max(1, 0.12 * u);
 	const label = (color: string): TextStyle => ({
-		size: 1.9 * u,
+		size: TYPE.label * u,
 		weight: 600,
 		color,
 		tracking: 0.06,
@@ -255,7 +330,7 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 	};
 	/** The tag level, which the run marks are set in too. */
 	const tagStyle = (color: string): TextStyle => ({
-		size: 2 * u,
+		size: TYPE.tag * u,
 		weight: 700,
 		color,
 		tracking: 0.04,
@@ -303,7 +378,11 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 	};
 	if (scene.potTotal > 0) {
 		const total = amount(scene.potTotal);
-		const big: TextStyle = { size: 3 * u, weight: 700, color: theme.text };
+		const big: TextStyle = {
+			size: TYPE.amount * u,
+			weight: 700,
+			color: theme.text,
+		};
 		const sides = sidePotsText(
 			scene.pots.map((p) => p.amount),
 			amount,
@@ -391,6 +470,29 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 		};
 	};
 
+	const stackStyle = (color: string): TextStyle => ({
+		size: TYPE.amount * u,
+		weight: 700,
+		color,
+	});
+	const equityStyle: TextStyle = {
+		size: TYPE.bet * u,
+		weight: 700,
+		color: theme.accent,
+		align: "right",
+	};
+	/** The equity a plate shows: a folded seat's is left out. */
+	const equityOf = (seat: SceneSeat) => {
+		const equity = options.overlay?.equity?.[seat.seat];
+		return typeof equity === "number" && !seat.folded ? equity : null;
+	};
+	// Equity is written in the one form the caller passes for the whole hand
+	// (`equityDecimals`): to one decimal, as the page's table of players has
+	// it, or to a whole percent. Nothing of this scene decides it.
+	const equityText = options.overlay?.equityDecimals
+		? (equity: number) => formatRatio(equity * 100, "percent")
+		: (equity: number) => `${Math.round(equity * 100)}%`;
+
 	const drawSeat = (seat: SceneSeat, i: number) => {
 		const slot = slotOf(i);
 		const { plate } = slot;
@@ -405,43 +507,67 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 			lit ? 0.4 * u : hairline,
 		);
 		// The player to act also gets a bar, so the cue is not colour alone.
-		const bar = seat.toAct ? 0.9 * u : 0;
+		const bar = seat.toAct ? SIZE.bar * u : 0;
 		if (bar) fillLeftBar(ctx, plate, radius, bar, theme.accent);
-		const left = plate.x + bar + 1.5 * u;
-		const right = plate.x + plate.w - 1.5 * u;
+		const left = plate.x + bar + SIZE.platePad * u;
+		const right = plate.x + plate.w - SIZE.platePad * u;
 		const ink = seat.folded ? theme.muted : theme.text;
 		const position = label(theme.muted);
 		const positionW = textWidth(ctx, seat.position, position);
-		const nameStyle: TextStyle = { size: 2.5 * u, weight: 500, color: ink };
+		const nameStyle: TextStyle = {
+			size: TYPE.name * u,
+			weight: 500,
+			color: ink,
+		};
+		const nameY = plate.y + PLATE_LINES.name * u;
+		const stackY = plate.y + PLATE_LINES.stack * u;
 		const name = options.anonymize
 			? seat.hero
 				? "Hero"
 				: `Player ${seat.seat}`
 			: seat.name;
-		drawText(ctx, seat.position, right, plate.y + 2.3 * u, {
+		drawText(ctx, seat.position, right, nameY, {
 			...position,
 			align: "right",
 		});
 		drawText(
 			ctx,
-			fitText(ctx, name, nameStyle, right - left - positionW - u),
+			fitText(
+				ctx,
+				name,
+				nameStyle,
+				right - left - positionW - SIZE.nameGap * u,
+			),
 			left,
-			plate.y + 2.3 * u,
+			nameY,
 			nameStyle,
 		);
-		drawText(ctx, amount(seat.stack), left, plate.y + 5 * u, {
-			size: 3 * u,
-			weight: 700,
-			color: ink,
-		});
-		const equity = options.overlay?.equity?.[seat.seat];
-		if (typeof equity === "number" && !seat.folded)
-			drawText(ctx, `${Math.round(equity * 100)}%`, right, plate.y + 5 * u, {
-				size: 2.5 * u,
+		drawText(ctx, amount(seat.stack), left, stackY, stackStyle(ink));
+		const equity = equityOf(seat);
+		if (equity !== null)
+			drawText(ctx, equityText(equity), right, stackY, equityStyle);
+
+		// The dealer button goes under the tag: where a tag is too wide to clear
+		// it, the amount on the tag stays whole.
+		if (seat.seat === scene.buttonSeat) {
+			const r = SIZE.buttonR * u;
+			ctx.beginPath();
+			ctx.arc(slot.button.x, slot.button.y, r, 0, 2 * Math.PI);
+			ctx.fillStyle = theme.chip;
+			ctx.fill();
+			// The border lies inside the disc, as a chip's does.
+			ctx.beginPath();
+			ctx.arc(slot.button.x, slot.button.y, r - hairline / 2, 0, 2 * Math.PI);
+			ctx.strokeStyle = theme.cardBorder;
+			ctx.lineWidth = hairline;
+			ctx.stroke();
+			drawText(ctx, "D", slot.button.x, slot.button.y, {
+				size: TYPE.tag * u,
 				weight: 700,
-				color: theme.accent,
-				align: "right",
+				color: theme.cardBorder,
+				align: "center",
 			});
+		}
 
 		if (seat.tag) {
 			const { fill, color, text, outline } = tagBox(seat.tag);
@@ -454,7 +580,29 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 			const markW = runs
 				? Math.max(SIZE.mark * u, textWidth(ctx, runs, mark) + 1.2 * u)
 				: 0;
-			const centre = slot.tag.x + markW / 2;
+			// Under a plate that has the dealer button on this edge, the tag
+			// moves aside as far as it must to clear the button, when it then
+			// still lies in the seat's room. A tag too wide for the room beside
+			// the button stays centred under its plate, over the button.
+			let aside = 0;
+			if (seat.seat === scene.buttonSeat && slot.button.y > plate.y) {
+				const reach = (SIZE.buttonR + 0.3) * u;
+				const [from, to] = [
+					slot.tag.x - (w + markW) / 2,
+					slot.tag.x + (w + markW) / 2,
+				];
+				const clear =
+					slot.button.x > slot.tag.x
+						? Math.min(0, slot.button.x - reach - to)
+						: Math.max(0, slot.button.x + reach - from);
+				const slack = 0.001 * u;
+				if (
+					from + clear >= slot.room.x - slack &&
+					to + clear <= slot.room.x + slot.room.w + slack
+				)
+					aside = clear;
+			}
+			const centre = slot.tag.x + aside + markW / 2;
 			const box = {
 				x: centre - w / 2,
 				y: slot.tag.y - (SIZE.tagH * u) / 2,
@@ -473,23 +621,6 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 			else strokeRect(ctx, box, radius, theme.plate, hairline);
 			drawText(ctx, text, centre, slot.tag.y, style);
 		}
-
-		if (seat.seat === scene.buttonSeat) {
-			const r = SIZE.buttonR * u;
-			ctx.beginPath();
-			ctx.arc(slot.button.x, slot.button.y, r, 0, 2 * Math.PI);
-			ctx.fillStyle = theme.chip;
-			ctx.fill();
-			ctx.strokeStyle = theme.cardBorder;
-			ctx.lineWidth = hairline;
-			ctx.stroke();
-			drawText(ctx, "D", slot.button.x, slot.button.y, {
-				size: 2 * u,
-				weight: 700,
-				color: theme.cardBorder,
-				align: "center",
-			});
-		}
 	};
 	scene.seats.forEach(drawSeat);
 
@@ -497,16 +628,20 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 	for (const [i, seat] of scene.seats.entries()) {
 		if (seat.bet <= 0) continue;
 		const slot = slotOf(i);
-		const style: TextStyle = { size: 2.5 * u, weight: 700, color: theme.text };
+		const style: TextStyle = {
+			size: TYPE.bet * u,
+			weight: 700,
+			color: theme.text,
+		};
 		const text = amount(seat.bet);
 		const tagW = textWidth(ctx, text, style) + 1.8 * u;
 		const w = 2 * chipR + 0.6 * u + tagW;
 		const x = slot.bet.x - w / 2;
 		const box = {
 			x: x + 2 * chipR + 0.6 * u,
-			y: slot.bet.y - 1.6 * u,
+			y: slot.bet.y - (SIZE.betH * u) / 2,
 			w: tagW,
-			h: 3.2 * u,
+			h: SIZE.betH * u,
 		};
 		fillRect(ctx, box, radius, theme.tag);
 		drawText(ctx, text, box.x + 0.9 * u, slot.bet.y, style);
@@ -533,7 +668,7 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 	const stats = options.overlay?.stats;
 	if (layout.stats && stats?.length) {
 		const perRow = statsPerRow(width, height);
-		const rowH = SIZE.statsRow * u;
+		const rowH = ROOM.statsRow * u;
 		for (let row = 0; row * perRow < stats.length; row++) {
 			const cells = stats.slice(row * perRow, (row + 1) * perRow);
 			const cellW = Math.min(22 * u, (width - 3 * u) / perRow);
@@ -549,8 +684,13 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 					ctx,
 					stat.value,
 					cx,
-					top + 4.6 * u,
-					{ size: 3 * u, weight: 700, color: theme.text, align: "center" },
+					top + 4.5 * u,
+					{
+						size: TYPE.amount * u,
+						weight: 700,
+						color: theme.text,
+						align: "center",
+					},
 					cellW - u,
 				);
 			}
@@ -560,7 +700,7 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 	const note =
 		options.overlay?.note === undefined ? scene.note : options.overlay.note;
 	const noteStyle: TextStyle = {
-		size: 2.5 * u,
+		size: TYPE.name * u,
 		weight: 500,
 		color: theme.text,
 	};
@@ -578,7 +718,7 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 	// A note of only white space has nothing to show.
 	if (layout.note && pages.length) {
 		const style = noteStyle;
-		const lineH = 3.3 * u;
+		const lineH = SIZE.noteLine * u;
 		// Each page is shown for its share of the note's reading time, and for
 		// at least `READING.page` of it, so a short last page can be read too.
 		const least = READING.page / readingTime(note);

@@ -946,6 +946,7 @@ function Preview(props: {
 					theme={theme}
 					units={units}
 					equity={NO_EQUITY}
+					equityDecimals={false}
 					step={step}
 					description={description}
 					size="h-[min(133vw,calc(100dvh-14rem))] min-h-80 sm:h-[min(72vw,calc(100dvh-14rem))] lg:h-auto lg:min-h-0 lg:flex-1"

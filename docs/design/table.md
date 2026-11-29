@@ -26,14 +26,14 @@ These are the designer's picks, not the owner's:
 
 ## Layout
 
-Everything is sized in one unit, `u`. It starts at `min(width / 66, height / (60 + bands))`, the largest size at which the table's height or two facing seats with their bets fill the canvas, and shrinks 3% at a time until no part touches another. The same rules lay out every shape, so the live player can be any size.
+Everything is sized in one unit, `u`. The layout keeps a **room** for each part (`ROOM` in `layout.ts`) and draws the part smaller than its room, in its middle (`SIZE`), so every part has air around it. The unit starts at `min(width / 66, height / (60 + bands))`, the largest size at which the table's height, or the rooms of two facing seats with their bets, fill the canvas, and shrinks 3% at a time until no room touches another. The same rules lay out every shape, so the live player can be any size. "Sizes" below lists what is drawn and the room it has.
 
 - **Seats** sit on a stadium-shaped ring. The hero is at the bottom centre and the other occupied seats follow clockwise by seat number, spaced evenly along the ring. Empty chairs are not drawn. A seat that would sit beside the board slides along the ring until its bet has room.
-- **A seat** is a plate of 20 × 7.5u. Two hole cards (6 × 8.4u) stand behind its top edge with their rank and suit in the part that shows, the action tag hangs on its bottom edge, and the dealer button sits on the plate corner nearest the felt.
-- **Bet marker** (chip and amount tag): just inside the seat, towards the middle of the table.
-- **Centre block**: the pot tag, then the board row of five slots (cards 7.2 × 10u). Empty slots show as outlines. With side pots, a second line in the pot tag lists them.
-- **A hand run twice** (see "Run twice" below) keeps room in the centre block for two rows of board cards, on every step of the hand: 10.8u more than one row, half of it above the usual row and half below. When the runs share no card it also keeps 3.6u on each side of the rows, for the run marks. The unit starts at `height / (70.8 + bands)` where that is the smaller, and the seats keep clear of the taller block, so nothing is laid out again when the second board appears.
-- **Room for amounts**: the layout keeps 12u for a bet marker and 26u for the pot tag, which fit a bet of six characters (`49,600`) and two pots of six characters. When a hand has a wider bet or pot line at any step, in the units being drawn, the room grows by the extra width and the unit shrinks if it must. The widths come from the font's figures (no digit is wider than 0.55em), so the layout needs no canvas. The whole hand is measured once, so the table does not move when a large bet appears.
+- **A seat** is a plate of 18.5 × 6.8u. Two hole cards (5.4 × 7.6u) stand behind its top edge with their rank and suit in the part that shows (4.9u), the action tag hangs on its bottom edge, and the dealer button sits on the plate corner nearest the felt. Its room is 20 × 14.8u.
+- **Bet marker** (chip and amount tag): inside the seat, towards the middle of the table, in a room of 12 × 3.4u that starts 1u from the seat's.
+- **Centre block**: the pot tag, 1.1u, then the board row of five slots (cards 6.4 × 9u, 0.8u apart), stacked around the centre of the table. Empty slots show as outlines. With side pots, a second line in the pot tag lists them.
+- **A hand run twice** (see "Run twice" below) keeps room in the centre block for two rows of board cards, on every step of the hand: 10.8u more than the room of one row, half of it above the usual row and half below. When the runs share no card it also keeps 3.6u on each side of the rows, for the run marks. The unit starts at `height / (70.8 + bands)` where that is the smaller, and the seats keep clear of the taller block, so nothing is laid out again when the second board appears.
+- **Room for amounts**: the layout keeps 12u for a bet marker and 26u for the pot tag, which fit a bet of six characters (`49,600`, drawn 11.6u wide) and two pots of six characters (25.9u). When a hand has a wider bet or pot line at any step, in the units being drawn, the room grows by the extra width and the unit shrinks if it must. The widths come from the font's figures (no digit is wider than 0.55em), so the layout needs no canvas. The whole hand is measured once, so the table does not move when a large bet appears.
 - **Bands**: a stats strip above the table (6.4u a row) and a note band below it (14u). Each is reserved for the whole hand when the caller passes stats or the hand has notes, so the table never jumps between steps.
 
 | Shape | Size | `u` with 6 seats, no bands | `u` with 9 seats, no bands | Table |
@@ -41,7 +41,7 @@ Everything is sized in one unit, `u`. It starts at `min(width / 66, height / (60
 | 16:9 | 1920 × 1080 | 17.5px | 17px | Landscape racetrack, seats along top and bottom |
 | 9:16 | 1080 × 1920 | 15.4px | 12.9px | Upright racetrack, at most 1.85 times as tall as wide, centred |
 | 1:1 | 1080 × 1080 | 13.7px | 10.4px | Near circle |
-| Phone live player | 390 wide | 5.6px | 4.6px | Same as 9:16; with 9 seats names are 11.6px and stacks 13.9px |
+| Phone live player | 390 wide | 5.6px | 4.6px | Same as 9:16; with 9 seats names are 11.1px and stacks 12px |
 
 A hand run twice is drawn smaller where its taller centre block needs the room. The first figure is for runs that share the flop or the flop and turn; the second, where it differs, for a whole board run twice, whose run marks stand beside the rows:
 
@@ -88,8 +88,8 @@ When every player left is all in before the river, they can agree to deal the re
 
 What the picture has to make obvious: **there are two boards, which cards belong to both, and who won which**.
 
-- **One board until the all-in.** Up to the last bet the hand looks like any other: one row of five slots in the usual place. Only the pot tag differs: it sits 5.4u higher, above the room of the upper row, and stays there for the whole hand, so no card, chip or number ever changes place.
-- **The fork.** On the step that turns the hands over, the empty slots after the cards both runs share part into two rows: the first run's 5.4u up, the second run's 5.4u down. Each row starts with a **run mark**, a square tag of 2.8u with `1` or `2`, 0.8u before the run's first own slot and 1.8u in from the row's outer edge, where it clears the shared cards at mid-height.
+- **One board until the all-in.** Up to the last bet the hand looks like any other: one row of five slots in the usual place. Only the pot tag differs: it sits 4.9u higher, above the upper row, and stays there for the whole hand, so no card, chip or number ever changes place.
+- **The fork.** On the step that turns the hands over, the empty slots after the cards both runs share part into two rows: the first run's 4.9u up, the second run's 4.9u down. Each row starts with a **run mark**, a square tag of 2.6u with `1` or `2`, 0.8u before the run's first own slot and 1.6u in from the row's outer edge, where it clears the shared cards at mid-height.
 - **Shared cards are drawn once.** The cards dealt before the hand was run twice (the flop, or the flop and the turn) stay where they were dealt, at mid-height between the two rows, so the board reads left to right as a fork: the shared cards, then one run above and the other below. A flop that both runs share is never drawn a second time. When the whole board was run twice (all in before the flop) there are no shared cards, and the two rows are two full boards.
 - **Order of play.** The first run is dealt as any board is, and its share of the pot is pushed to its winners at once. Then the second run is dealt into the lower row, one street a step, and its share is pushed. An award always follows the board it was won on.
 - **Who won which.** A winner's tag carries the mark of the run it was won on, before the words: `1` `WINS $198.88`. A player who wins or shares on both runs has both in one mark, `1+2`, and the amount is what they won in all. The marks on the tags are the marks of the rows.
@@ -98,22 +98,74 @@ What the picture has to make obvious: **there are two boards, which cards belong
 - **Winner not recorded**: both boards are dealt, no pot moves, and the pot tag says so on the last step, as for any hand.
 - A record whose betting goes on after the cards the boards share (which no site writes) has no step that turns the hands over before those cards, so its rows are parted from the first step.
 
+## Sizes
+
+The parts were made a step smaller against the felt in issue #107 (the owner: "reduce a little font size and table components size in relation with table"). The unit did not change, nor the felt, nor where a seat or a bet stands: every table is laid out exactly as before, from the rooms the parts had, and each part is drawn smaller inside its room. That holds for a hand whose bet or pot is wider than the usual room too: the room it adds is worked out at the sizes the parts had (`ROOM.chipR` and the three type levels beside it in `layout.ts`), not at the sizes they are drawn at, and `render.test.ts` pins the unit and every seat and bet of four such hands to the numbers they had. So the tables of units above still hold, and a size in units says how much smaller a part is on every canvas. What a part's room is, and that nothing drawn leaves its room, is in `layout.test.ts` and `drawn.test.ts`: the second draws every step of a crowded hand for 2 to 9 seats in each shape and checks the box of every shape and line of text.
+
+| Part | Before | Now | Change |
+| --- | --- | --- | --- |
+| Seat plate | 20 × 7.5u | 18.5 × 6.8u | −7.5%, −9% |
+| Plate padding, left and right | 1.5u | 1.1u | −27% |
+| To-act bar, which the plate's text starts after | 0.9u | 0.8u | −11% |
+| Between a name and the position beside it | at least 1u | at least 0.7u | a name has the room it had, in its own size (4.4em beside `UTG+1`, 4em on the plate of the player to act), so no name is cut sooner |
+| Hole card | 6 × 8.4u, 5.4u showing | 5.4 × 7.6u, 4.9u showing | −10% |
+| Board card | 7.2 × 10u | 6.4 × 9u | −11%, −10% |
+| Rows of a hand run twice | 5.4u above and below the one row | 4.9u | −9% |
+| Run mark | 2.8u square | 2.6u square | −7% |
+| Action tag | 2.8u tall | 2.6u tall | −7% |
+| Chip (bet marker, pot tag, in flight) | radius 1.6u | radius 1.4u | −12.5% |
+| Bet marker's amount tag | 3.2u tall | 2.9u tall | −9% |
+| Pot tag | 3.5u, and 2.4u for the side pots | 3.1u, and 2.3u | −11%, −4% |
+| Dealer button | radius 1.5u, its middle 0.4u inside the plate's side | radius 1.35u, 0.75u inside | −10% |
+| Note bubble | lines 3.3u apart | lines 3.1u apart | −6% |
+
+Type, with the size in CSS pixels on the smallest ordinary table (below):
+
+| Level | Before | Now | Change | Smallest, before → now |
+| --- | --- | --- | --- | --- |
+| Card rank, board | 4.32u | 3.84u | −11% | 18.4 → 16.4px |
+| Card rank, hole card | 3.24u | 2.94u | −9% | 13.8 → 12.6px |
+| Amount (stack, pot, stats values) | 3u | 2.6u | −13% | 12.8 → 11.1px |
+| Bet (bet marker, equity) | 2.5u | 2.3u | −8% | 10.7 → 9.8px |
+| Name (names, notes) | 2.5u | 2.4u | −4%, held by the floor | 10.7 → 10.2px |
+| Tag (action tags, run marks, the button's `D`) | 2u | 1.9u | −5%, held by the floor | 8.5 → 8.1px |
+| Label (position, `POT`, side pots, stats labels) | 1.9u | 1.9u | none: it is the floor | 8.1px |
+
+**The floor.** Text sizes are multiples of the unit, so the smallest table sets how small any text may be. The smallest ordinary table is nine seats on a phone: the page at 360px wide draws the table 360 × 479px, with a unit of 4.27px, and a 9:16 video of nine seats (1080 × 1920, unit 12.82px) shown a third of its size on a phone has the same 4.27px. On that table:
+
+- **Words in mixed case** (names, notes) are at least **10px**. Their lowercase letters are then 5px tall, which is about as small as a letter can be and still be read without effort on a phone screen. Names were 10.7px, so the Name level goes to 2.4u (10.2px) and no further; 2.3u would be 9.8px.
+- **Capitals and figures** (labels, tags, amounts) are at least **8px**. They are 0.7em tall, so 5.6px, and they are short words in bold or semi-bold with wide tracking (`BTN`, `POT`, `FOLD`). The Label level was already there (1.9u, 8.1px), so it keeps its size, and the Tag level stops at the same 1.9u. **No text is set smaller than 1.9u.**
+
+So the figures took the full step, and names, tags and labels the little the floor leaves. A table that is drawn smaller than the ordinary one keeps the same sizes in units, as before, and its text is smaller with it: with a note band, eight seats at 360px have a unit of 4.15px (labels 7.9px, names 10px); a whole board run twice has 3.9px with five or nine seats (labels 7.4px, names 9.4px); and the smallest table the page can draw at 360px, eight seats with a note band and a whole board run twice, has 3.56px (labels 6.8px, as they were, and names 8.5px where they were 8.9px). `layout.test.ts` holds the two floors on the ordinary table.
+
+**The stack line.** The plate's second line has the stack on the left and the equity on the right. It is 16.3u wide (18.5u less the padding), and 15.5u on the plate of the player to act, beside its bar. `100.4 BB` is 8.9u at the Amount level and `79.1%` 5.3u at the Bet level, which leaves 2.1u between them; the widest percentage, `99.9%`, leaves 1.7u. On the plate of the player to act they leave 1.3u and 0.9u. So a plate can write equity to one decimal, as the page's table of players does. A longer stack leaves less: `121.25 BB` (9.5u) beside `99.9%` leaves 1.1u, and `$1,234.56` (9.9u) leaves 0.65u.
+
+**One form of equity for a hand.** Whether the plates write one decimal or a whole percent is decided once for a hand (`equityDecimals` in `render.ts`), as the room for its amounts is, and not for a step. So a replay never goes from `65%` on one step to `78.6%` on the next, nor between a step's motion and its settled picture, and the page and a video of the same hand write the same. One decimal needs every stack the hand shows on a settled step, in the units it is drawn in, to leave 0.4u beside the widest percentage one decimal can write (`44.4%`, 6.15u; `99.9%` is 5.7u) on the shortest stack line there is, the 15.5u of a player to act: so a stack of up to 8.95u. `100.4 BB` (8.9u) and `$999.99` (8.2u) have that room; `121.25 BB`, `$1,000.00` (10.1u) and `1,000,000` (10u) don't. The line is a width and not a number of digits, and the digits are not all one width: `$444.44` (9.04u) and `44.44 BB` have no room where `$999.99` has. The room is 0.4u and not the 0.8u a stack keeps from a whole percent, because at 0.8u `100.4 BB` would lose the decimal, and with it most cash hands shown in big blinds (13 of the 18 the review sampled). A hand with one such stack on any step, be it only the winner's on the last, writes whole percents on every plate from its first step, as all plates did before. At one decimal an equity is then never closer than 0.4u to its stack (`100.4 BB` beside `44.4%` on the plate of the player to act keeps 0.45u, beside `99.9%` 0.9u).
+
+The answer rests on the record and the units alone. It doesn't change with the step, with who is to act or has folded, with which hands are face up ("Show all cards" turns cards over and leaves every stack as it was), with the equity the caller has worked out, or with the canvas's size. It can change when the viewer switches between chips and big blinds, because the same stack is another text in each: at $1/$2 a stack of `$2,400.00` has no room for the decimal and the same `1,200 BB` has. The stacks asked are those of settled steps; while a pot lands in two parts a stack can show a sum in between, which isn't asked. The widths are the font's own advances, kept as numbers in `metrics.ts` and checked there against the font file, so the answer needs no canvas (`drawn.test.ts` measures what is drawn from the same file).
+
+**Where the stack line stops.** In whole percents nothing more gives way. The widest, `100%`, is 4.9u, so a stack keeps clear of it up to 11.4u, and up to 10.6u on the plate of the player to act. Stacks of up to nine characters do (`$1,234.56` beside `100%` keeps 1.5u, and 0.7u on that plate). Stacks of about ten characters or more still meet the equity: `12,345,678` (11u) keeps 0.36u beside `100%` and runs 0.44u into it on the plate of the player to act, `21,925,000` (the last stack of the final-table fixture) keeps about 0.3u, and `$1,234,518.40` runs 1.6u into `14%`. They met it by more before the parts were made smaller (1.1u and 3.4u for the first and the last of these), so this is better and not solved, and tournament stacks of eight figures are real. What gives way then (the equity cut or set smaller, or the stack set at the Bet level) is left to a follow-up issue.
+
 ## Type
 
 **Barlow Semi Condensed** (OFL, bundled, no system fonts), weights 500, 600 and 700. Condensed so nine names fit at phone width.
 
 | Level | Size | Weight | Used for |
 | --- | --- | --- | --- |
-| Card rank | 0.6 × card width | 700 | Cards |
-| Amount | 3u | 700 | Stack, pot, stats values |
-| Bet | 2.5u | 700 | Bet marker amount, equity |
-| Name | 2.5u | 500 | Player name, note text (line height 1.3) |
-| Tag | 2u | 700, uppercase, tracking 0.04em | Action tags, run marks |
+| Card rank | 0.6 × card width, or 0.6 × the part of a hole card that shows | 700 | Cards |
+| Amount | 2.6u | 700 | Stack, pot, stats values |
+| Bet | 2.3u | 700 | Bet marker amount, equity |
+| Name | 2.4u | 500 | Player name, note text (line height 1.3) |
+| Tag | 1.9u | 700, uppercase, tracking 0.04em | Action tags, run marks, the dealer button's `D` |
 | Label | 1.9u | 600, uppercase, tracking 0.06em | Position, "POT", side pots, stats labels |
+
+The sizes are `TYPE` in `layout.ts`. "Sizes" above says what each was and why none is smaller than 1.9u.
 
 ## Spacing
 
-One scale, in `u`: **0.5** (gap between hole cards, drop of the tag below the plate), **1** (inside padding of tags, gap between plate and bet marker), **1.5** (plate padding, note padding top and bottom, margin to the canvas edge), **2.5** (note padding left and right).
+One scale, in `u`: **0.5** (gap between hole cards, drop of the tag below the plate), **0.7** (between a name and its position), **1** (inside padding of tags, gap between the rooms of a seat and of its bet marker), **1.1** (plate padding left and right), **1.5** (note padding top and bottom, margin from a seat's room to the canvas edge), **2.5** (note padding left and right).
+
+Between parts there is more than the scale's steps, because each is drawn in the middle of a larger room: a plate is 0.75u inside its seat's room on each side, and a seat's footprint 0.65u inside it above and below, so two neighbouring plates are at least 1.9u apart where they were 0.4u, and a plate is 2.25u from the canvas edge.
 
 ## Colour
 
@@ -184,14 +236,14 @@ A canvas has no hover or focus, so the states are game states.
 
 - **Seat plate**: default; to act (accent border 0.4u and an accent bar down the left edge); folded (all text muted, no cards, except the shown cards of a player who folded and showed, which are drawn muted over a plate that keeps a quiet `FOLD` tag: see Hole cards); winner (accent border).
 - **Action tag**: one tag has a solid colour, the action of the current step: accent fill, or danger fill with white text when the action is an all-in. Earlier in the street a tag has the tag fill (muted text for a fold; a folded seat whose shown cards are on the table keeps that fold tag on every later step where it has no other, see Hole cards). An earlier all-in has the tag fill with a danger outline of 0.3u and is kept on later streets, so a player who shoved two actions ago never looks like the one who just did. Wins with the amount is accent fill. Tags clear when the next street is dealt. In a hand run twice a Wins tag has its run mark joined to its left edge, and the tags stay while the second run is dealt: the first run's winner is still marked when the second run's is.
-- **Run mark** (a hand run twice): a square of 2.8u in the tag fill with `1` or `2` in the text colour, tag level. One starts each row of the board once the rows have parted; the same mark, `1`, `2` or `1+2` (as wide as its text and 0.6u of padding each side), starts a Wins tag. It is never a solid colour: it names a run, not an action.
+- **Run mark** (a hand run twice): a square of 2.6u in the tag fill with `1` or `2` in the text colour, tag level. One starts each row of the board once the rows have parted; the same mark, `1`, `2` or `1+2` (as wide as its text and 0.6u of padding each side), starts a Wins tag. It is never a solid colour: it names a run, not an action.
 - **Card**: face up (rank over suit, in the suit's colour); face up and muted (the shown card of a player who has folded: rank over suit in the muted ink on the tag surface, with the card's border and shadow; see Hole cards); face down (blue back with an inner frame); empty board slot (outline). In a hand run twice the slots of both rows are outlined until their cards land.
 - **Chip**: one flat disc with six edge marks. Used in the bet marker, in the pot tag and in flight.
 - **Bet marker**: chip and amount on a tag.
 - **Pot tag**: "POT" label and the total, including bets on the table. A second line lists main and side pots when there are several; they always add up to the total, also while chips are moving. On the last step of a hand whose winner is not recorded, the second line says so instead.
-- **Dealer button**: light disc with a "D".
+- **Dealer button**: light disc with a "D", on the plate corner nearest the felt, 0.75u in from the plate's side so that it stays inside the seat's room. Along the top of the table that corner is on the edge the action tag hangs from. There the tag, which is otherwise centred under its plate, moves aside as far as it must to keep 0.3u clear of the button, when it then still lies in the seat's room: a tag of up to 16.85u. A wider one can't clear the button (a win on both runs in big blinds, `1+2 WINS 200.8 BB`, is 18u): it stays centred under its plate, where every other tag hangs, and is drawn over the button, so the amount stays whole. A tag wider than the seat's whole room of 20u (a seven-figure win on both runs, `1+2 WINS $5,343,841.60`, is 22.3u) is centred too and reaches past the room by the same on each side, 1.15u here, as it did before the parts were made smaller; moving it aside for the button would only push it further out on the other side. Before, a tag wider than 16.2u reached the button, which was drawn over the tag's end.
 - **Stats strip** (overlay): label over value in a row above the table, six to a row when wide and four otherwise.
-- **Equity** (overlay): a percentage in the accent colour on the right of the stack line. The caller gives it for the hands that are face up; a plate whose hand is face down has none.
+- **Equity** (overlay): a percentage in the accent colour on the right of the stack line, to one decimal, or to a whole percent on every step of a hand in which some stack leaves no room for the decimal (see "Sizes", one form of equity for a hand). The caller passes that form with the equity (`overlay.equityDecimals`, from `equityDecimals` for the hand's timeline and units); left out, the plates write whole percents. The caller gives the equity for the hands that are face up; a plate whose hand is face down has none.
 - **Note bubble** (overlay): plate surface with an accent bar on its left, in the band under the table. One page of up to three lines; a longer note turns its pages, with an ellipsis where a page is cut and where the next one carries on.
 
 ## Dev route
