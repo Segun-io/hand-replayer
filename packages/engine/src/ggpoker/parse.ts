@@ -9,11 +9,14 @@ import {
 	type Seat,
 } from "../hand";
 import {
-	MAX_ERRORS,
-	type ParseError,
+	failValidation,
+	type HandResult,
+	handErrors,
+	inferAnte,
 	type ParseResult,
-} from "../pokerstars/parse";
-import { replay, validate } from "../rules";
+	parseHands,
+} from "../parse-shared";
+import { replay } from "../rules";
 import { formatAmount, parseAmount, parseTime } from "./format";
 
 // Lines are trimmed at the end before matching, and no pattern has two
@@ -47,48 +50,7 @@ const CASHOUT = [
  * against replaying its actions.
  */
 export function parseGGPoker(text: string): ParseResult {
-	const lines = text.replace(/^﻿/, "").split(/\r?\n/);
-	const hands: HandRecord[] = [];
-	const errors: ParseError[] = [];
-	let dropped = false;
-	const report = (e: ParseError) => {
-		if (errors.length < MAX_ERRORS) errors.push(e);
-		else dropped = true;
-	};
-	let start = -1;
-	let inSummary = false;
-	let inJunk = false;
-	const flush = (end: number) => {
-		if (start < 0) return;
-		let last = end;
-		while (last > start && lines[last - 1].trim() === "") last--;
-		const result = parseHand(lines.slice(start, last), start + 1);
-		if (result.hand) hands.push(result.hand);
-		for (const e of result.errors) report(e);
-		start = -1;
-	};
-	for (const [i, line] of lines.entries()) {
-		if (HAND_START.test(line)) {
-			flush(i);
-			start = i;
-			inSummary = false;
-			inJunk = false;
-		} else if (start >= 0) {
-			// A hand ends at the first blank line after its summary starts.
-			if (line.trim() === "*** SUMMARY ***") inSummary = true;
-			else if (inSummary && line.trim() === "") flush(i);
-		} else if (line.trim() !== "" && !inJunk) {
-			inJunk = true;
-			report({ line: i + 1, message: "Expected a GGPoker hand header" });
-		}
-	}
-	flush(lines.length);
-	if (dropped)
-		errors.push({
-			line: errors[errors.length - 1].line,
-			message: `Too many errors: only the first ${MAX_ERRORS} are listed`,
-		});
-	return { hands, errors };
+	return parseHands(text, { start: HAND_START, name: "GGPoker" }, parseHand);
 }
 
 interface Collected {
@@ -97,19 +59,9 @@ interface Collected {
 	amount: number;
 }
 
-function parseHand(
-	rawLines: string[],
-	firstLine: number,
-): { hand?: HandRecord; errors: ParseError[] } {
+function parseHand(rawLines: string[], firstLine: number): HandResult {
 	const lines = rawLines.map((l) => l.trimEnd());
-	const errors: ParseError[] = [];
-	const fail = (i: number, message: string) => {
-		if (errors.length <= MAX_ERRORS)
-			errors.push({
-				line: firstLine + Math.min(i, lines.length - 1),
-				message,
-			});
-	};
+	const { errors, fail } = handErrors(lines.length, firstLine);
 	const done = () => ({ errors });
 
 	const cash = CASH_HEADER.exec(lines[0]);
@@ -497,19 +449,6 @@ function parseHand(
 					),
 				);
 
-	const antes = actions.filter((a) => a.type === "post" && a.kind === "ante");
-	const bbSeat = actions.find(
-		(a) => a.type === "post" && a.kind === "bb",
-	)?.seat;
-	const bbAnte = antes.length === 1 && antes[0].seat === bbSeat;
-	const anteAmounts = antes.map((a) => ("amount" in a ? a.amount : 0));
-	// A short big blind who is all-in on the posts paid less than the nominal
-	// ante, which is taken to equal the big blind.
-	const bbAllIn =
-		actions
-			.filter((a) => a.type === "post" && a.seat === bbSeat)
-			.reduce((sum, a) => sum + ("amount" in a ? a.amount : 0), 0) ===
-		seats.find((s) => s.seat === bbSeat)?.stack;
 	const hand: HandRecord = {
 		version: 2,
 		schemaVersion: 2,
@@ -517,13 +456,7 @@ function parseHand(
 		tableSize,
 		sb,
 		bb,
-		ante:
-			antes.length === 0
-				? 0
-				: bbAnte && bbAllIn
-					? bb
-					: Math.max(...anteAmounts),
-		anteType: antes.length === 0 ? "none" : bbAnte ? "bb" : "each",
+		...inferAnte(actions, seats, bb),
 		...(straddle === undefined ? {} : { straddle }),
 		currency: money ? "USD" : "chips",
 		seats: seats.map((s) => {
@@ -549,11 +482,7 @@ function parseHand(
 			rawText: rawLines.join("\n"),
 		},
 	};
-	for (const e of validate(hand)) {
-		const index = /^actions\.(\d+)/.exec(e.path);
-		const at = index ? (actionLines[Number(index[1])] ?? summaryLine) : 0;
-		fail(at, `${e.reason} (${e.path})`);
-	}
+	failValidation(hand, actionLines, summaryLine, fail);
 	if (errors.length) return done();
 	checkAgainstReplay(hand, {
 		fail,
