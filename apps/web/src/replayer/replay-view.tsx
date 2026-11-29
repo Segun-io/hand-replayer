@@ -605,6 +605,7 @@ export function Stage(props: {
 		if (element.width !== pixelW) element.width = pixelW;
 		if (element.height !== pixelH) element.height = pixelH;
 		ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+		const overlay = { equity: bySeat, equityDecimals: decimals };
 		render(
 			ctx,
 			// The names are put in here, so the table and the page hide them alike.
@@ -612,14 +613,12 @@ export function Stage(props: {
 				...scene,
 				seats: scene.seats.map((s) => ({ ...s, name: names.short[s.seat] })),
 			},
-			{
-				width,
-				height,
-				theme,
-				units,
-				overlay: { equity: bySeat, equityDecimals: decimals },
-			},
+			{ width, height, theme, units, overlay },
 		);
+		// The form the plates write equity in, for tests: one for the hand. It
+		// is read off what the renderer was given, so a picture drawn without
+		// it says so.
+		element.dataset.equityForm = overlay.equityDecimals ? "decimal" : "whole";
 		element.dataset.ready = "true";
 	}, [scene, names, size, theme, units, bySeat, decimals, fonts]);
 
@@ -641,8 +640,6 @@ export function Stage(props: {
 					)
 					.map((s) => s.seat)
 					.join(" ")}
-				// The form the plates write equity in, for tests: one for the hand.
-				data-equity-form={decimals ? "decimal" : "whole"}
 				className="absolute inset-0 block size-full"
 			/>
 			{fonts !== "ready" && (

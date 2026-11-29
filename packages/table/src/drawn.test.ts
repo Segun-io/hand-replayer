@@ -535,8 +535,11 @@ describe("the plate's stack line", () => {
 	it("draws the line between one decimal and whole percents by the width of the stack", () => {
 		const form = (stack: number, units: "chips" | "bb") =>
 			lineOf([stack, stack], [0.5, 0.5], units).decimals;
-		// At $1/$2. Dollars up to three figures have the room; four don't.
+		// At $1/$2. The line is a width, not a number of digits: `$999.99`
+		// (8.2u) has the room, `$444.44` doesn't (a 4 is wider than a 9; 9.04u
+		// against 8.95u), and no stack of four figures does.
 		expect(form(99999, "chips")).toBe(true);
+		expect(form(44444, "chips")).toBe(false);
 		expect(form(100000, "chips")).toBe(false);
 		// In big blinds: 100.4 and 99.75 have it, 121.25 doesn't.
 		expect(form(20080, "bb")).toBe(true);
