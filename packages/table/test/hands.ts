@@ -177,7 +177,7 @@ export function crowdedHand(
  * cutoff raises, the button and the small blind fold and the big blind
  * calls; the big blind check-calls a bet on the flop, the turn and the
  * river, and both hands are shown. Four folds and eleven other actions, in
- * 21 steps. The hero is the cutoff.
+ * 22 steps. The hero is the cutoff.
  */
 export const typicalHand: HandRecord = {
 	version: 2,

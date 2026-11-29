@@ -267,7 +267,7 @@ export const INSTANT = 100;
 
 /**
  * Tween and hold time of each kind of step, in ms at normal speed: the motion
- * table of the brief, which `timeline.test.ts` reads and compares. The moves
+ * table of the brief, which `motion.test.ts` reads and compares. The moves
  * are short, so the hold sets the pace: how long a step stands to be read.
  */
 export const DURATIONS: Record<Timing, { tween: number; hold: number }> = {
