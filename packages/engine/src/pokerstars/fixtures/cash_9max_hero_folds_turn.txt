@@ -1,0 +1,43 @@
+PokerStars Hand #999000000206:  Hold'em No Limit ($0.02/$0.05 USD) - 2016/03/02 8:15:07 AT [2016/03/02 7:15:07 ET]
+Table 'Replayer VIII' 9-max Seat #2 is the button
+Seat 1: HRfix_Rae ($5 in chips)
+Seat 2: HRfix_Sol ($4.37 in chips)
+Seat 3: HRfix_Ted ($6.12 in chips)
+Seat 4: HRfix_Una ($5.85 in chips)
+Seat 5: HRfix_Val ($2.40 in chips)
+Seat 7: HRfix_Hero ($5.05 in chips)
+Seat 8: HRfix_Wil ($7.90 in chips)
+Seat 9: HRfix_Xu ($5 in chips)
+HRfix_Ted: posts small blind $0.02
+HRfix_Una: posts big blind $0.05
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [Ah Qd]
+HRfix_Val: folds
+HRfix_Hero: raises $0.10 to $0.15
+HRfix_Wil: folds
+HRfix_Xu: folds
+HRfix_Rae: folds
+HRfix_Sol: folds
+HRfix_Ted: folds
+HRfix_Una: calls $0.10
+*** FLOP *** [Kd 6s 2c]
+HRfix_Una: checks
+HRfix_Hero: bets $0.20
+HRfix_Una: raises $0.40 to $0.60
+HRfix_Hero: calls $0.40
+*** TURN *** [Kd 6s 2c] [Th]
+HRfix_Una: bets $0.95
+HRfix_Hero: folds
+Uncalled bet ($0.95) returned to HRfix_Una
+HRfix_Una collected $1.45 from pot
+*** SUMMARY ***
+Total pot $1.52 | Rake $0.07
+Board [Kd 6s 2c Th]
+Seat 1: HRfix_Rae folded before Flop (didn't bet)
+Seat 2: HRfix_Sol (button) folded before Flop (didn't bet)
+Seat 3: HRfix_Ted (small blind) folded before Flop
+Seat 4: HRfix_Una (big blind) collected ($1.45)
+Seat 5: HRfix_Val folded before Flop (didn't bet)
+Seat 7: HRfix_Hero folded on the Turn
+Seat 8: HRfix_Wil folded before Flop (didn't bet)
+Seat 9: HRfix_Xu folded before Flop (didn't bet)

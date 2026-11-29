@@ -10,7 +10,7 @@ import {
 	validate,
 } from "./index";
 import { parsePokerStars } from "./pokerstars";
-import allInSittingOut from "./pokerstars/fixtures/real_2010_mtt_allin_ante_folds.txt?raw";
+import allInSittingOut from "./pokerstars/fixtures/ante_allin_sitting_out_folds.txt?raw";
 
 const post = (
 	seat: number,

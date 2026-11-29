@@ -1,0 +1,63 @@
+PokerStars Game #999000000202: Tournament #999000202, $2.00+$0.50+$0.30 USD Hold'em No Limit - Level X (100/200) - 2010/04/19 23:52:14 ET
+Table '999000202 5' 9-max Seat #6 is the button
+Seat 1: HRfix_Sam (6240 in chips)
+Seat 2: HRfix_Hero (8815 in chips)
+Seat 3: HRfix_Tia (4390 in chips)
+Seat 4: HRfix_Uma (11205 in chips)
+Seat 5: HRfix_Vic (15 in chips) is sitting out
+Seat 6: HRfix_Wyn (7660 in chips)
+Seat 7: HRfix_Xia (5025 in chips)
+Seat 8: HRfix_Yan (3480 in chips) is sitting out
+Seat 9: HRfix_Zed (9930 in chips)
+HRfix_Sam: posts the ante 25
+HRfix_Hero: posts the ante 25
+HRfix_Tia: posts the ante 25
+HRfix_Uma: posts the ante 25
+HRfix_Vic: posts the ante 15 and is all-in
+HRfix_Wyn: posts the ante 25
+HRfix_Xia: posts the ante 25
+HRfix_Yan: posts the ante 25
+HRfix_Zed: posts the ante 25
+HRfix_Xia: posts small blind 100
+HRfix_Yan: posts big blind 200
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [Kd 9c]
+HRfix_Zed: folds
+HRfix_Sam: calls 200
+HRfix_Hero: folds
+HRfix_Tia: folds
+HRfix_Uma: folds
+HRfix_Vic: folds
+HRfix_Wyn: raises 300 to 500
+HRfix_Xia: folds
+HRfix_Yan: folds
+HRfix_Sam: calls 300
+*** FLOP *** [Qh 8s 3d]
+HRfix_Sam: checks
+HRfix_Wyn: bets 600
+HRfix_Sam: calls 600
+*** TURN *** [Qh 8s 3d] [5c]
+HRfix_Sam: checks
+HRfix_Wyn: checks
+*** RIVER *** [Qh 8s 3d 5c] [Jh]
+HRfix_Sam: checks
+HRfix_Wyn: checks
+*** SHOW DOWN ***
+HRfix_Sam: shows [Qs Td] (a pair of Queens)
+HRfix_Wyn: shows [Ac Kh] (high card Ace)
+HRfix_Sam collected 2580 from side pot
+HRfix_Sam collected 135 from main pot
+HRfix_Sam wins the $0.50 bounty for eliminating HRfix_Vic
+HRfix_Vic finished the tournament in 31st place
+*** SUMMARY ***
+Total pot 2715 Main pot 135. Side pot 2580. | Rake 0
+Board [Qh 8s 3d 5c Jh]
+Seat 1: HRfix_Sam showed [Qs Td] and won (2715) with a pair of Queens
+Seat 2: HRfix_Hero folded before Flop (didn't bet)
+Seat 3: HRfix_Tia folded before Flop (didn't bet)
+Seat 4: HRfix_Uma folded before Flop (didn't bet)
+Seat 5: HRfix_Vic folded before Flop (didn't bet)
+Seat 6: HRfix_Wyn (button) showed [Ac Kh] and lost with high card Ace
+Seat 7: HRfix_Xia (small blind) folded before Flop
+Seat 8: HRfix_Yan (big blind) folded before Flop
+Seat 9: HRfix_Zed folded before Flop (didn't bet)

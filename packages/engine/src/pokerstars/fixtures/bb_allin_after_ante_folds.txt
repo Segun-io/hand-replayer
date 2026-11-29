@@ -1,0 +1,47 @@
+PokerStars Game #999000000203: Tournament #999000203, 1FPP Hold'em No Limit - Level IV (150/300) - 2010/03/21 22:41:09 WET [2010/03/21 18:41:09 ET]
+Table '999000203 7' 6-max Seat #4 is the button
+Seat 1: HRfix_Ada (850 in chips)
+Seat 2: HRfix_Hero (9120 in chips)
+Seat 3: HRfix_Bex (850 in chips)
+Seat 4: HRfix_Cyd (2300 in chips)
+Seat 5: HRfix_Dee (560 in chips)
+Seat 6: HRfix_Eli (260 in chips) is sitting out
+HRfix_Ada: posts the ante 25
+HRfix_Hero: posts the ante 25
+HRfix_Bex: posts the ante 25
+HRfix_Cyd: posts the ante 25
+HRfix_Dee: posts the ante 25
+HRfix_Eli: posts the ante 25
+HRfix_Dee: posts small blind 150
+HRfix_Eli: posts big blind 235 and is all-in
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [Jc 7c]
+HRfix_Ada: raises 590 to 825 and is all-in
+HRfix_Hero: raises 8270 to 9095 and is all-in
+HRfix_Bex: calls 825 and is all-in
+HRfix_Cyd: folds
+HRfix_Dee: calls 385 and is all-in
+HRfix_Eli: folds
+Uncalled bet (8270) returned to HRfix_Hero
+*** FLOP *** [8d Kh 4c]
+*** TURN *** [8d Kh 4c] [Ts]
+*** RIVER *** [8d Kh 4c Ts] [2s]
+*** SHOW DOWN ***
+HRfix_Ada: shows [Kd Qc] (a pair of Kings)
+HRfix_Hero: shows [Jc 7c] (high card King)
+HRfix_Bex: shows [Ks Qh] (a pair of Kings)
+HRfix_Ada collected 435 from side pot-2
+HRfix_Bex collected 435 from side pot-2
+HRfix_Dee: shows [4h 4d] (three of a kind, Fours)
+HRfix_Dee collected 1200 from side pot-1
+HRfix_Dee collected 1325 from main pot
+HRfix_Eli finished the tournament in 188th place
+*** SUMMARY ***
+Total pot 3395 Main pot 1325. Side pot-1 1200. Side pot-2 870. | Rake 0
+Board [8d Kh 4c Ts 2s]
+Seat 1: HRfix_Ada showed [Kd Qc] and won (435) with a pair of Kings
+Seat 2: HRfix_Hero showed [Jc 7c] and lost with high card King
+Seat 3: HRfix_Bex showed [Ks Qh] and won (435) with a pair of Kings
+Seat 4: HRfix_Cyd (button) folded before Flop (didn't bet)
+Seat 5: HRfix_Dee (small blind) showed [4h 4d] and won (2525) with three of a kind, Fours
+Seat 6: HRfix_Eli (big blind) folded before Flop
