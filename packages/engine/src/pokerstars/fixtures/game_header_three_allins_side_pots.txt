@@ -1,0 +1,60 @@
+PokerStars Game #999000000201: Tournament #999000201, $0.25+$0.00 Hold'em No Limit - Level XIII (200/400) - 2009/09/14 21:07:52 ET
+Table '999000201 4' 9-max Seat #3 is the button
+Seat 1: HRfix_Ivy (14820 in chips) 
+Seat 2: HRfix_Jon (6115 in chips) 
+Seat 3: HRfix_Lea (9870 in chips) 
+Seat 4: HRfix_Max (22340 in chips) 
+Seat 5: HRfix_Ned (7300 in chips) 
+Seat 6: HRfix_Ora (18450 in chips) is sitting out
+Seat 7: HRfix_Hero (48600 in chips) 
+Seat 8: HRfix_Pip (15275 in chips) 
+Seat 9: HRfix_Rex (5980 in chips) 
+HRfix_Ivy: posts the ante 50
+HRfix_Jon: posts the ante 50
+HRfix_Lea: posts the ante 50
+HRfix_Max: posts the ante 50
+HRfix_Ned: posts the ante 50
+HRfix_Ora: posts the ante 50
+HRfix_Hero: posts the ante 50
+HRfix_Pip: posts the ante 50
+HRfix_Rex: posts the ante 50
+HRfix_Max: posts small blind 200
+HRfix_Ned: posts big blind 400
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [Ad Ac]
+HRfix_Ora: folds 
+HRfix_Hero: raises 600 to 1000
+HRfix_Pip: raises 14225 to 15225 and is all-in
+HRfix_Rex: folds 
+HRfix_Ivy: folds 
+HRfix_Jon: calls 6065 and is all-in
+HRfix_Lea: folds 
+HRfix_Max: calls 15025
+HRfix_Ned: folds 
+HRfix_Hero: raises 15225 to 30450
+HRfix_Max: calls 7065 and is all-in
+Uncalled bet (8160) returned to HRfix_Hero
+*** FLOP *** [Kh 7d 7c]
+*** TURN *** [Kh 7d 7c] [4s]
+*** RIVER *** [Kh 7d 7c 4s] [2h]
+*** SHOW DOWN ***
+HRfix_Max: shows [Ks Qd] (two pair, Kings and Sevens)
+HRfix_Hero: shows [Ad Ac] (two pair, Aces and Sevens)
+HRfix_Ora has returned
+HRfix_Hero collected 14130 from side pot-2 
+HRfix_Pip: shows [Th Tc] (two pair, Tens and Sevens)
+HRfix_Hero collected 27480 from side pot-1 
+HRfix_Jon: shows [7s 4d] (a full house, Sevens full of Fours)
+HRfix_Jon collected 25110 from main pot
+*** SUMMARY ***
+Total pot 66720 Main pot 25110. Side pot-1 27480. Side pot-2 14130. | Rake 0 
+Board [Kh 7d 7c 4s 2h]
+Seat 1: HRfix_Ivy folded before Flop (didn't bet)
+Seat 2: HRfix_Jon showed [7s 4d] and won (25110) with a full house, Sevens full of Fours
+Seat 3: HRfix_Lea (button) folded before Flop (didn't bet)
+Seat 4: HRfix_Max (small blind) showed [Ks Qd] and lost with two pair, Kings and Sevens
+Seat 5: HRfix_Ned (big blind) folded before Flop
+Seat 6: HRfix_Ora folded before Flop (didn't bet)
+Seat 7: HRfix_Hero showed [Ad Ac] and won (41610) with two pair, Aces and Sevens
+Seat 8: HRfix_Pip showed [Th Tc] and lost with two pair, Tens and Sevens
+Seat 9: HRfix_Rex folded before Flop (didn't bet)

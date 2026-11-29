@@ -1,0 +1,48 @@
+PokerStars Hand #999000000205: Tournament #999000205, 500+50 Hold'em No Limit - Level III (25/50) - 2012/05/08 17:36:41 ET
+Table '999000205 1' 9-max Seat #7 is the button
+Seat 1: HRfix_Quin (35 in chips) is sitting out
+Seat 2: HRfix_Lin (2650 in chips)
+Seat 3: HRfix_Mo (1480 in chips)
+Seat 4: HRfix_Nia (3125 in chips)
+Seat 6: HRfix_Oz (1910 in chips)
+Seat 7: HRfix_Hero (2275 in chips)
+Seat 9: HRfix_Pia (1730 in chips)
+HRfix_Pia: posts small blind 25
+HRfix_Quin: posts big blind 35 and is all-in
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [Ac Qh]
+HRfix_Lin: calls 50
+HRfix_Mo: folds
+HRfix_Nia: calls 50
+HRfix_Oz: folds
+HRfix_Hero: raises 100 to 150
+HRfix_Pia: calls 125
+HRfix_Quin: folds
+HRfix_Lin: calls 100
+HRfix_Nia: calls 100
+*** FLOP *** [Ah 9d 4s]
+HRfix_Pia: checks
+HRfix_Lin: checks
+HRfix_Nia: bets 150
+HRfix_Hero: raises 1975 to 2125 and is all-in
+HRfix_Pia: folds
+HRfix_Lin: folds
+HRfix_Nia: calls 1975
+*** TURN *** [Ah 9d 4s] [9c]
+*** RIVER *** [Ah 9d 4s 9c] [2h]
+*** SHOW DOWN ***
+HRfix_Nia: shows [As Jd] (two pair, Aces and Nines)
+HRfix_Hero: shows [Ac Qh] (two pair, Aces and Nines - Queen kicker)
+HRfix_Hero collected 4710 from side pot
+HRfix_Hero collected 175 from main pot
+HRfix_Quin finished the tournament in 7th place
+*** SUMMARY ***
+Total pot 4885 Main pot 175. Side pot 4710. | Rake 0
+Board [Ah 9d 4s 9c 2h]
+Seat 1: HRfix_Quin (big blind) folded before Flop
+Seat 2: HRfix_Lin folded on the Flop
+Seat 3: HRfix_Mo folded before Flop (didn't bet)
+Seat 4: HRfix_Nia showed [As Jd] and lost with two pair, Aces and Nines
+Seat 6: HRfix_Oz folded before Flop (didn't bet)
+Seat 7: HRfix_Hero (button) showed [Ac Qh] and won (4885) with two pair, Aces and Nines
+Seat 9: HRfix_Pia (small blind) folded on the Flop

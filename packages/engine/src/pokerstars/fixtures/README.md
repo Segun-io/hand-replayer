@@ -1,24 +1,24 @@
-# Where the real fixtures come from
+# PokerStars fixtures
 
-These hands were copied unchanged, one hand each, from FPDB's public
-PokerStars regression files
-(https://github.com/jejellyroll-fr/fpdb-3/tree/development/regression-test-files,
-commit `f533e295f79e50f5479f10fb313a694e0b8eb0a9`). Each has a tournament
-player who is sitting out, is put all in by a forced post, and is then
-written as folding (issue #37, finding R16 on PR #30).
+Every hand here was written for this repo. None is a real hand: the players
+(`HRfix_…`), hand, tournament and table numbers, table names, dates, cards,
+stacks and amounts are invented. Each follows the layout PokerStars used for
+its year and game, as far as the hands they replace and FPDB's regression
+files show, so the importer and exporter are tested against that layout. Seven earlier fixtures copied from other projects were replaced under
+issue #70.
 
-| Fixture | Hand | FPDB file |
-| --- | --- | --- |
-| `real_2010_mtt_allin_ante_folds.txt` | `47656382023` | `tour/Stars/Flop/NLHE-USD-MTT-1-KO.201008.txt` |
-| `real_2010_mtt_allin_bb_folds.txt` | `16652117062` | `tour/Stars/Flop/NLHE-FPP-MTT-1r-201005.AllinLotsRebuy.txt` |
-| `real_2012_stt_allin_bb_folds.txt` | `75726253875` | `tour/Stars/Flop/NLHE-play-STT-2000.201202.allin.blind.txt` |
-
-`real_2010_stt_allin_sb_folds_holdem.txt` is hand `52589452703` from
-`tour/Stars/Draw/LBad-USD-SNG8-201011.txt` at the same commit. It is a real
-Badugi hand rewritten as No Limit Hold'em: only the game name, the blind level
-(Badugi's 50/100 limits are 25/50 blinds), the `*** DEALING HANDS ***` marker,
-the dealt cards (two of the four) and "before the Draw" were changed. Every
-post, action, `collected` line and total is as PokerStars wrote it. The
-sitting-out small blind is all in for 25, folds to a raise, and everyone
-folds, so PokerStars writes one pot of 125 with no side pot (review of #40,
-finding R1).
+| Fixture | What it exercises |
+| --- | --- |
+| `side_pots_3way_allin.txt` | A tournament hand with antes and three players all in before the flop: a main pot and one side pot, won by different players. |
+| `uncalled_bet.txt` | A cash hand where a raise on the flop is not called and comes back. |
+| `split_pot.txt` | A cash pot split between two players. |
+| `heads_up.txt` | A cash hand at a 2-max table that reaches a showdown where one player shows and the other mucks. |
+| `ends_preflop.txt` | A tournament hand with a big blind ante where everyone folds to a raise before the flop. |
+| `dead_blind_sitting_out.txt` | A cash seat that is sitting out, and a player who posts the small and big blinds together. |
+| `game_header_three_allins_side_pots.txt` | A 2009 tournament hand at a 9-max table, headed `PokerStars Game #`, with a buy-in written with no currency code (`$0.25+$0.00`). Every seat antes, including a player sitting out, who then folds. Three players are all in for different amounts before the flop, so there are a main pot and two side pots: one player wins both side pots and another wins the main pot. The showdown settles the top side pot first. The text has a `has returned` line, and trailing spaces on seat, `folds`, side-pot and rake lines, which the hand this one replaces had and FPDB's 2009 hands do not; they are kept so the importer's trimming is tested. |
+| `ante_allin_sitting_out_folds.txt` | A 2010 knockout tournament (`$2.00+$0.50+$0.30 USD`, a bounty line and a finishing place). A player sitting out is all in on the ante for less than the ante, and is then written as folding; another player sitting out posts the big blind and folds. The rest goes to a showdown, with a main pot of the short ante from every seat and one side pot. |
+| `bb_allin_after_ante_folds.txt` | A 2010 `1FPP` tournament hand at a 6-max table, timed in WET with ET in brackets. A player sitting out antes, is then all in on the big blind for less than the blind, and folds. Three players go all in over it and the small blind calls all in, so there are a main pot and two side pots: the small blind wins the main pot and the first side pot, and two players split the second. |
+| `sb_allin_sitting_out_all_fold.txt` | A 2010 sit-and-go at an 8-max table with six players, timed in CET with ET in brackets. A player sitting out is all in on the small blind, a raise is not called, and everyone folds, so the text has one pot and no side pot. Includes a chat line and a `doesn't show hand` line. |
+| `short_bb_allin_raise_over_call.txt` | A 2012 play-money sit-and-go (`500+50`), headed `PokerStars Hand #`. A player sitting out posts the big blind all in for less than the blind and folds; after two calls of the full blind, a raise is counted from the call (`raises 100 to 150`), not from the short post (#36, R18). A flop all-in and a call give a main pot of the short blind from each player and one side pot, and the winner's showdown line names a kicker. |
+| `cash_9max_hero_folds_turn.txt` | A 2016 cash hand at a 9-max table with eight players, timed in AT with ET in brackets and single-digit hours. The hero raises, is raised on the flop, and folds on the turn with cards dealt; the bet comes back, and the pot is raked. |
+| `cash_heads_up_trailing_spaces.txt` | A 2016 cash hand between two players at a 9-max table, with trailing spaces on seat, `checks`, `folds`, `doesn't show hand` and rake lines, the lines the exporter ends with a space in a cash hand; the hand this one replaces had them, and FPDB's 2016 hands do not. The exporter writes it back byte for byte. |
