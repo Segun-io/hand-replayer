@@ -64,7 +64,7 @@ test("a token Cloudflare refuses: the dialog says so and the hand is not saved",
 test("a refused save in the editor keeps the draft", async ({ page }) => {
 	await page.goto("/new");
 	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
-	await page.getByLabel("Name of seat 2", { exact: true }).fill("Somebody");
+	await page.getByLabel("Name of the SB", { exact: true }).fill("Somebody");
 	await page.getByRole("tab", { name: "Actions" }).click();
 	const composer = page.getByRole("region", { name: "Next" });
 	for (const _ of [4, 5, 6, 1, 2])
@@ -90,7 +90,7 @@ test("a refused save in the editor keeps the draft", async ({ page }) => {
 	).toBeNull();
 	expect(await rows.allInnerTexts()).toEqual(before);
 	await page.getByRole("tab", { name: "Setup" }).click();
-	await expect(page.getByLabel("Name of seat 2", { exact: true })).toHaveValue(
+	await expect(page.getByLabel("Name of the SB", { exact: true })).toHaveValue(
 		"Somebody",
 	);
 	await page.getByRole("button", { name: "Save & share" }).click();

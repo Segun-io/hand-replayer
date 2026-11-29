@@ -32,6 +32,13 @@ const cell = (page: Page, seat: number, column: string) =>
 	page.locator(`tr[data-seat="${seat}"] [data-col="${column}"]`);
 const field = (page: Page, name: string) =>
 	page.getByLabel(name, { exact: true });
+/**
+ * The name field of the player in `seat` of the record. The form shows no
+ * seat number: a row is named by its position ("Name of the SB"), and carries
+ * the record's seat for tests like these, which follow one player.
+ */
+const seatName = (page: Page, seat: number) =>
+	page.locator(`li[data-seat="${seat}"] input[aria-label^="Name of"]`);
 /** The composer: what the hand needs next. */
 const composer = (page: Page) => page.getByRole("region", { name: "Next" });
 const next = (page: Page) => composer(page).locator("[data-next]");
@@ -95,7 +102,9 @@ async function setUpTournament(page: Page) {
 	const stacks: Record<number, string> = { 3: "15000", 4: "3000", 6: "20000" };
 	for (let seat = 1; seat <= 8; seat++)
 		await field(page, `Stack of Player ${seat}`).fill(stacks[seat] ?? "10000");
-	await field(page, "Hero").selectOption({ label: "Seat 6 · Player 6" });
+	// The hero is the sixth player: the lojack, five from the button.
+	await field(page, "Hero").selectOption({ label: "Player 6" });
+	await expect(field(page, "Hero's position")).toHaveValue("LJ");
 	await page.getByRole("button", { name: /^Cards of Player 6/ }).click();
 	await pick(page, ["Ah", "Ad"], "Done");
 }
@@ -526,12 +535,12 @@ test("leaving with unsaved changes asks first", async ({ page }) => {
 	await page.getByRole("link", { name: "Build a hand" }).click();
 	await expect(tab(page, "Setup")).toBeVisible();
 
-	await field(page, "Name of seat 2").fill("Somebody");
+	await seatName(page, 2).fill("Somebody");
 	await page.getByRole("link", { name: "Hand Replayer" }).click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText("Leave without saving?");
 	await dialog.getByRole("button", { name: "Stay" }).click();
-	await expect(field(page, "Name of seat 2")).toHaveValue("Somebody");
+	await expect(seatName(page, 2)).toHaveValue("Somebody");
 	await page.getByRole("link", { name: "Hand Replayer" }).click();
 	await dialog.getByRole("button", { name: "Leave" }).click();
 	await expect(page.getByLabel("Hand history")).toBeVisible();
@@ -745,9 +754,11 @@ test("an imported hand keeps its own blinds through an edit, and gets them back 
 	await expect(next(page)).toHaveText("Showdown");
 	await expect(composer(page).locator("[data-result] li")).toHaveCount(1);
 
-	// Moving the button posts the blinds the usual way, and the page says so.
+	// Another position for the hero moves the button, which posts the blinds
+	// the usual way, and the page says so.
 	await tab(page, "Setup").click();
-	await field(page, "Button").selectOption({ label: "Seat 1 · 1f2e3d4c" });
+	await expect(field(page, "Hero's position")).toHaveValue("HJ");
+	await field(page, "Hero's position").selectOption("CO");
 	const notice = setup.getByRole("status");
 	await expect(notice).toContainText(
 		"Blinds and antes are now posted the usual way, because the button changed.",
@@ -758,7 +769,7 @@ test("an imported hand keeps its own blinds through an edit, and gets them back 
 	await setup
 		.getByRole("button", { name: "Put them back as they were" })
 		.click();
-	await expect(field(page, "Button")).toHaveValue("4");
+	await expect(field(page, "Hero's position")).toHaveValue("HJ");
 	await expect(setup).toContainText("Blinds and antes are kept");
 	await expect(problemCounts(page)).toHaveCount(0);
 	await expect(stack).toHaveValue("6.50");
@@ -1639,19 +1650,19 @@ test("an open editor keeps its work when the hand is saved again or deleted some
 	for (const _ of [4, 5, 6, 1, 2]) await act(page, "Fold");
 	const path = await saveNewHand(page);
 	await openSaved(page, path);
-	await field(page, "Name of seat 2").fill("Somebody");
+	await seatName(page, 2).fill("Somebody");
 
 	// Another tab saves the hand again.
 	const second = await context.newPage();
 	await openSaved(second, path);
-	await field(second, "Name of seat 3").fill("Other");
+	await seatName(second, 3).fill("Other");
 	await second.getByRole("button", { name: "Save changes" }).click();
 	await second.waitForURL(new RegExp(`${path}$`));
 	const notice = page.getByRole("alert");
 	await expect(notice).toContainText(
 		"This hand was saved again somewhere else while you were editing it. Your work is still here.",
 	);
-	await expect(field(page, "Name of seat 2")).toHaveValue("Somebody");
+	await expect(seatName(page, 2)).toHaveValue("Somebody");
 
 	// Then deletes it: the editor stays, with the work in it.
 	await second.getByRole("button", { name: "Delete" }).click();
@@ -1665,7 +1676,7 @@ test("an open editor keeps its work when the hand is saved again or deleted some
 	await expect(notice).toContainText(
 		"This hand was deleted while you were editing it. Your work is still here.",
 	);
-	await expect(field(page, "Name of seat 2")).toHaveValue("Somebody");
+	await expect(seatName(page, 2)).toHaveValue("Somebody");
 	await expect(tab(page, "Setup")).toBeVisible();
 
 	// The work is saved as a new hand, under a new link.
@@ -1681,7 +1692,7 @@ test("an open editor keeps its work when the hand is saved again or deleted some
 		page.url(),
 	);
 	await openSaved(page, new URL(page.url()).pathname);
-	await expect(field(page, "Name of seat 2")).toHaveValue("Somebody");
+	await expect(seatName(page, 2)).toHaveValue("Somebody");
 });
 
 test("a save over a version saved somewhere else since is refused, and the work can still be saved over it or as a new hand", async ({
@@ -1715,8 +1726,8 @@ test("a save over a version saved somewhere else since is refused, and the work 
 		const race = async (first: string, mine: string) => {
 			await openSaved(page, path);
 			await openSaved(second, path);
-			await field(second, "Name of seat 3").fill(mine);
-			await field(page, "Name of seat 2").fill(first);
+			await seatName(second, 3).fill(mine);
+			await seatName(page, 2).fill(first);
 			await page.getByRole("button", { name: "Save changes" }).click();
 			await page.waitForURL(new RegExp(`${path}$`));
 			await second.getByRole("button", { name: "Save changes" }).click();
@@ -1724,8 +1735,8 @@ test("a save over a version saved somewhere else since is refused, and the work 
 			// Nothing left the page, and the work is as it was.
 			expect(new URL(second.url()).pathname).toBe(`${path}/edit`);
 			await expect(second.getByRole("dialog")).toHaveCount(0);
-			await expect(field(second, "Name of seat 3")).toHaveValue(mine);
-			await expect(field(second, "Name of seat 2")).not.toHaveValue(first);
+			await expect(seatName(second, 3)).toHaveValue(mine);
+			await expect(seatName(second, 2)).not.toHaveValue(first);
 		};
 		const names = (at: string) => storedNames(page, at);
 
@@ -1983,7 +1994,7 @@ test("“Save changes” offline says nothing was saved, and with no answer give
 	await page.goto(`${path}/edit`);
 	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
 	await tab(page, "Setup").click();
-	await field(page, "Name of seat 2").fill("Changed");
+	await seatName(page, 2).fill("Changed");
 	await tab(page, "Actions").click();
 	const rows = await actionRows(page).allInnerTexts();
 	const dialog = page.getByRole("dialog");
@@ -2019,7 +2030,7 @@ test("“Save changes” offline says nothing was saved, and with no answer give
 	await expect(dialog).toHaveCount(0);
 	// The work is still here, unsaved, and nothing was saved.
 	await expect(page).toHaveURL(new RegExp(`${path}/edit$`));
-	await expect(field(page, "Name of seat 2")).toHaveValue("Changed");
+	await expect(seatName(page, 2)).toHaveValue("Changed");
 	expect(await actionRows(page).allInnerTexts()).toEqual(rows);
 	expect(await asksBeforeUnload(page)).toBe(true);
 	expect(await storedAt(page, publicId)).toBe(at);
@@ -2034,11 +2045,11 @@ test("a refused save that comes before the page has heard of the other save show
 		const second = await other.newPage();
 		const socket = await throughSocket(second);
 		await openSaved(second, path);
-		await field(second, "Name of seat 3").fill("Second");
+		await seatName(second, 3).fill("Second");
 		// The second page hears nothing more from the server until released.
 		socket.hold();
 		await openSaved(page, path);
-		await field(page, "Name of seat 2").fill("First");
+		await seatName(page, 2).fill("First");
 		await page.getByRole("button", { name: "Save changes" }).click();
 		await page.waitForURL(new RegExp(`${path}$`));
 
@@ -2048,7 +2059,7 @@ test("a refused save that comes before the page has heard of the other save show
 		await expect(notice).toContainText(REFUSED);
 		expect(new URL(second.url()).pathname).toBe(`${path}/edit`);
 		await expect(second.getByRole("dialog")).toHaveCount(0);
-		await expect(field(second, "Name of seat 3")).toHaveValue("Second");
+		await expect(seatName(second, 3)).toHaveValue("Second");
 
 		// The refusal named the version stored now: "Save anyway" saves over it.
 		await notice.getByRole("button", { name: "Save anyway" }).click();
@@ -2075,7 +2086,7 @@ test("a save whose answer is lost on the way back counts as saved once the page 
 	// Saved, but the answer never comes. Nothing is touched since: once the
 	// page sees its own record stored, it goes on as a save does.
 	await openSaved(page, path);
-	await field(page, "Name of seat 2").fill("Mine");
+	await seatName(page, 2).fill("Mine");
 	socket.cutAnswer();
 	await page.getByRole("button", { name: "Save changes" }).click();
 	await page.waitForURL(new RegExp(`${path}$`));
@@ -2085,7 +2096,7 @@ test("a save whose answer is lost on the way back counts as saved once the page 
 	// stays with the work, says the save went through, and the next save goes
 	// over the version this page saved.
 	await openSaved(page, path);
-	await field(page, "Name of seat 2").fill("Again");
+	await seatName(page, 2).fill("Again");
 	socket.hold();
 	socket.cutAnswer();
 	await page.getByRole("button", { name: "Save changes" }).click();
@@ -2093,19 +2104,19 @@ test("a save whose answer is lost on the way back counts as saved once the page 
 	await expect(dialog).toContainText(NO_ANSWER);
 	await dialog.getByRole("button", { name: "Close" }).first().click();
 	await expect(dialog).toHaveCount(0);
-	await field(page, "Name of seat 3").fill("More");
+	await seatName(page, 3).fill("More");
 	await expect.poll(() => storedNames(page, publicId)).toContain("Again");
 	socket.release();
 	await expect(savedEarlier(page)).toHaveText(SAVED_EARLIER_CHANGED_SINCE);
 	expect(new URL(page.url()).pathname).toBe(`${path}/edit`);
-	await expect(field(page, "Name of seat 3")).toHaveValue("More");
+	await expect(seatName(page, 3)).toHaveValue("More");
 	// What changed after the save is unsaved, and only that: leaving asks.
 	expect(await asksBeforeUnload(page)).toBe(true);
 	await page.getByRole("link", { name: "Cancel" }).click();
 	const leave = page.getByRole("dialog");
 	await expect(leave).toContainText("Leave without saving?");
 	await leave.getByRole("button", { name: "Stay" }).click();
-	await expect(field(page, "Name of seat 3")).toHaveValue("More");
+	await expect(seatName(page, 3)).toHaveValue("More");
 	await page.getByRole("button", { name: "Save changes" }).click();
 	await page.waitForURL(new RegExp(`${path}$`));
 	const names = await storedNames(page, publicId);
@@ -2130,7 +2141,7 @@ test("a second “Save changes” after a save whose answer was lost, before the
 	const socket = await throughSocket(page);
 
 	await openSaved(page, path);
-	await field(page, "Name of seat 2").fill("Mine");
+	await seatName(page, 2).fill("Mine");
 	// The save lands, its answer is lost, and the page hears nothing of the
 	// version stored until released.
 	socket.hold();
@@ -2165,7 +2176,7 @@ test("a page in use stays where it is when it hears that its lost save went thro
 	const socket = await throughSocket(page);
 
 	await openSaved(page, path);
-	await field(page, "Name of seat 2").fill("Mine");
+	await seatName(page, 2).fill("Mine");
 	socket.hold();
 	socket.cutAnswer();
 	await page.getByRole("button", { name: "Save changes" }).click();
@@ -2195,7 +2206,7 @@ test("a page in use stays where it is when it hears that its lost save went thro
 
 	// The same, reloaded: the browser asks nothing either.
 	await openSaved(page, path);
-	await field(page, "Name of seat 2").fill("Twice");
+	await seatName(page, 2).fill("Twice");
 	await loseSave(page, socket, publicId, "Twice");
 	socket.release();
 	await expect(savedEarlier(page)).toHaveText(SAVED_EARLIER);
@@ -2210,7 +2221,7 @@ test("a page in use stays where it is when it hears that its lost save went thro
 	expect(await storedAt(page, publicId)).toBeGreaterThan(at);
 	// Typing after it opened again changes the hand: now it asks.
 	await tab(page, "Setup").click();
-	await field(page, "Name of seat 3").fill("Unsaved");
+	await seatName(page, 3).fill("Unsaved");
 	expect(await asksBeforeUnload(page)).toBe(true);
 });
 
@@ -2222,7 +2233,7 @@ test("after a save that was lost before it arrived, a save from somewhere else i
 	try {
 		const socket = await throughSocket(page);
 		await openSaved(page, path);
-		await field(page, "Name of seat 2").fill("Lost");
+		await seatName(page, 2).fill("Lost");
 		socket.cutSave();
 		await page.getByRole("button", { name: "Save changes" }).click();
 		const dialog = page.getByRole("dialog");
@@ -2231,14 +2242,14 @@ test("after a save that was lost before it arrived, a save from somewhere else i
 
 		const second = await other.newPage();
 		await openSaved(second, path);
-		await field(second, "Name of seat 3").fill("Theirs");
+		await seatName(second, 3).fill("Theirs");
 		await second.getByRole("button", { name: "Save changes" }).click();
 		await second.waitForURL(new RegExp(`${path}$`));
 
 		await expect(page.getByRole("alert")).toContainText(SAVED_ELSEWHERE);
 		await page.getByRole("button", { name: "Save changes" }).click();
 		await expect(page.getByRole("alert")).toContainText(REFUSED);
-		await expect(field(page, "Name of seat 2")).toHaveValue("Lost");
+		await expect(seatName(page, 2)).toHaveValue("Lost");
 		expect(await storedNames(page, publicId)).toContain("Theirs");
 		expect(await storedNames(page, publicId)).not.toContain("Lost");
 	} finally {
@@ -2254,20 +2265,20 @@ test("after the notice that a lost save went through, a save from somewhere else
 	try {
 		const socket = await throughSocket(page);
 		await openSaved(page, path);
-		await field(page, "Name of seat 2").fill("Mine");
+		await seatName(page, 2).fill("Mine");
 		await loseSave(page, socket, publicId, "Mine");
 		socket.release();
 		await expect(savedEarlier(page)).toHaveText(SAVED_EARLIER);
 
 		const second = await other.newPage();
 		await openSaved(second, path);
-		await field(second, "Name of seat 3").fill("Theirs");
+		await seatName(second, 3).fill("Theirs");
 		await second.getByRole("button", { name: "Save changes" }).click();
 		await second.waitForURL(new RegExp(`${path}$`));
 
 		await expect(page.getByRole("alert")).toContainText(SAVED_ELSEWHERE);
 		await expect(savedEarlier(page)).toHaveText("");
-		await expect(field(page, "Name of seat 2")).toHaveValue("Mine");
+		await expect(seatName(page, 2)).toHaveValue("Mine");
 	} finally {
 		await other.close();
 	}
@@ -2285,9 +2296,9 @@ test("a save on its way when the page hears that its lost save went through ends
 	const socket = await throughSocket(page);
 
 	await openSaved(page, path);
-	await field(page, "Name of seat 2").fill("Mine");
+	await seatName(page, 2).fill("Mine");
 	await loseSave(page, socket, publicId, "Mine");
-	await field(page, "Name of seat 3").fill("More");
+	await seatName(page, 3).fill("More");
 
 	// The second save is kept back on its way; meanwhile the page hears of
 	// the first. Sent over the version the page opened, it is refused, goes
@@ -2310,7 +2321,7 @@ test("a save on its way when the page hears that its lost save went through ends
 	await dialog.getByRole("button", { name: "Close" }).first().click();
 	socket.release();
 	await expect(savedEarlier(page)).toHaveText(SAVED_EARLIER);
-	await expect(field(page, "Name of seat 3")).toHaveValue("More");
+	await expect(seatName(page, 3)).toHaveValue("More");
 	await page.getByRole("link", { name: "Cancel" }).click();
 	await page.waitForURL(new RegExp(`${path}$`));
 	await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -2330,11 +2341,11 @@ test("when the page hears that a lost save went through, the failure of a later 
 	const socket = await throughSocket(page);
 
 	await openSaved(page, path);
-	await field(page, "Name of seat 2").fill("Mine");
+	await seatName(page, 2).fill("Mine");
 	await loseSave(page, socket, publicId, "Mine");
 	// The next save never reaches the backend: nobody knows whether it was
 	// saved, and its dialog says so.
-	await field(page, "Name of seat 3").fill("More");
+	await seatName(page, 3).fill("More");
 	socket.cutSave();
 	await page.getByRole("button", { name: "Save changes" }).click();
 	const dialog = page.getByRole("dialog");
@@ -2363,7 +2374,7 @@ test("a save that goes over this page's own lost save, and loses its answer too,
 	const socket = await throughSocket(page);
 
 	await openSaved(page, path);
-	await field(page, "Name of seat 2").fill("Mine");
+	await seatName(page, 2).fill("Mine");
 	await loseSave(page, socket, publicId, "Mine");
 	const first = await storedAt(page, publicId);
 	// Pressed again before the page heard: refused, found to be this page's
@@ -2396,9 +2407,9 @@ test("a read of the stored hand that never answers gives up: the refusal shows, 
 	const socket = await throughSocket(page);
 
 	await openSaved(page, path);
-	await field(page, "Name of seat 2").fill("Mine");
+	await seatName(page, 2).fill("Mine");
 	await loseSave(page, socket, publicId, "Mine");
-	await field(page, "Name of seat 3").fill("More");
+	await seatName(page, 3).fill("More");
 	let read = () => {};
 	const reading = new Promise<void>((done) => {
 		read = done;
@@ -2413,7 +2424,7 @@ test("a read of the stored hand that never answers gives up: the refusal shows, 
 		timeout: 15_000,
 	});
 	await expect(save).toBeEnabled();
-	await expect(field(page, "Name of seat 3")).toHaveValue("More");
+	await expect(seatName(page, 3)).toHaveValue("More");
 
 	// The page hears the version is its own: the refusal goes, and what
 	// changed after the first save is the one thing unsaved.
@@ -2440,7 +2451,7 @@ test("a read of the stored hand that fails after the page has heard of its own s
 	const socket = await throughSocket(page);
 
 	await openSaved(page, path);
-	await field(page, "Name of seat 2").fill("Mine");
+	await seatName(page, 2).fill("Mine");
 	await loseSave(page, socket, publicId, "Mine");
 	let fail = () => {};
 	const failing = new Promise<void>((done) => {
@@ -2479,7 +2490,7 @@ test("a press with no pointer or key before it, and a turn of the wheel, each pu
 		const second = await other.newPage();
 		const saveElsewhere = async (name: string) => {
 			await openSaved(second, path);
-			await field(second, "Name of seat 3").fill(name);
+			await seatName(second, 3).fill(name);
 			await second.getByRole("button", { name: "Save changes" }).click();
 			await second.waitForURL(new RegExp(`${path}$`));
 		};
@@ -2494,7 +2505,7 @@ test("a press with no pointer or key before it, and a turn of the wheel, each pu
 		await page.evaluate(() => (document.activeElement as HTMLElement).blur());
 		await saveElsewhere("Clicked");
 		await expect(page.getByRole("alert")).toContainText(SAVED_ELSEWHERE);
-		await expect(field(page, "Name of seat 3")).not.toHaveValue("Clicked");
+		await expect(seatName(page, 3)).not.toHaveValue("Clicked");
 
 		// Scrolled with the wheel: nothing focused, nothing changed.
 		await openUntouched(page, path);
@@ -2503,7 +2514,7 @@ test("a press with no pointer or key before it, and a turn of the wheel, each pu
 		await saveElsewhere("Wheeled");
 		await expect(page.getByRole("alert")).toContainText(SAVED_ELSEWHERE);
 		await tab(page, "Setup").click();
-		await expect(field(page, "Name of seat 3")).not.toHaveValue("Wheeled");
+		await expect(seatName(page, 3)).not.toHaveValue("Wheeled");
 	} finally {
 		await other.close();
 	}
@@ -2526,7 +2537,7 @@ test("coming back with the Back button to an editor where nothing was changed op
 
 		const second = await other.newPage();
 		await openSaved(second, path);
-		await field(second, "Name of seat 3").fill("Elsewhere");
+		await seatName(second, 3).fill("Elsewhere");
 		await second.getByRole("button", { name: "Save changes" }).click();
 		await second.waitForURL(new RegExp(`${path}$`));
 
@@ -2535,9 +2546,9 @@ test("coming back with the Back button to an editor where nothing was changed op
 		await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
 		// It opens on the version in the cache, the one it has heard of. (The
 		// Setup tab isn't open: nothing on the page is touched.)
-		await expect(field(page, "Name of seat 3")).not.toHaveValue("Elsewhere");
+		await expect(seatName(page, 3)).not.toHaveValue("Elsewhere");
 		socket.release();
-		await expect(field(page, "Name of seat 3")).toHaveValue("Elsewhere");
+		await expect(seatName(page, 3)).toHaveValue("Elsewhere");
 		await expect(page.getByRole("alert")).toHaveCount(0);
 		expect(
 			(await alerts()).filter((text) => text.includes("somewhere else")),
@@ -2545,7 +2556,7 @@ test("coming back with the Back button to an editor where nothing was changed op
 		await tab(page, "Setup").click();
 
 		// It is that version that a save goes over.
-		await field(page, "Name of seat 2").fill("Back");
+		await seatName(page, 2).fill("Back");
 		await page.getByRole("button", { name: "Save changes" }).click();
 		await page.waitForURL(new RegExp(`${path}$`));
 		const names = await storedNames(page, publicId);
@@ -2567,20 +2578,20 @@ test("an editor nobody has touched opens a version saved somewhere else in place
 		const rows = await actionRows(page).count();
 		const second = await other.newPage();
 		await openSaved(second, path);
-		await field(second, "Name of seat 3").fill("Elsewhere");
+		await seatName(second, 3).fill("Elsewhere");
 		await second.getByRole("button", { name: "Save changes" }).click();
 		await second.waitForURL(new RegExp(`${path}$`));
 
-		await expect(field(page, "Name of seat 3")).toHaveValue("Elsewhere");
+		await expect(seatName(page, 3)).toHaveValue("Elsewhere");
 		await expect(page.getByRole("alert")).toHaveCount(0);
 		expect(await page.evaluate(() => document.activeElement?.tagName)).toBe(
 			"BODY",
 		);
 		// Typing goes where it is typed: into a name, with no shortcut.
 		await tab(page, "Setup").click();
-		await field(page, "Name of seat 2").click();
+		await seatName(page, 2).click();
 		await page.keyboard.type("Stu");
-		await expect(field(page, "Name of seat 2")).toHaveValue(/Stu$/);
+		await expect(seatName(page, 2)).toHaveValue(/Stu$/);
 		await tab(page, "Actions").click();
 		await expect(actionRows(page)).toHaveCount(rows);
 		expect(
@@ -2606,7 +2617,7 @@ test("an editor in use is never replaced by a version saved somewhere else: focu
 
 		const second = await other.newPage();
 		await openSaved(second, path);
-		await field(second, "Name of seat 3").fill("Elsewhere");
+		await seatName(second, 3).fill("Elsewhere");
 		await second.getByRole("button", { name: "Save changes" }).click();
 		await second.waitForURL(new RegExp(`${path}$`));
 
@@ -2618,7 +2629,7 @@ test("an editor in use is never replaced by a version saved somewhere else: focu
 		await expect(amount).toHaveValue(/^77/);
 		await expect(actionRows(page)).toHaveCount(rows);
 		await tab(page, "Setup").click();
-		await expect(field(page, "Name of seat 3")).not.toHaveValue("Elsewhere");
+		await expect(seatName(page, 3)).not.toHaveValue("Elsewhere");
 	} finally {
 		await other.close();
 	}
@@ -2650,7 +2661,7 @@ test("the editor makes no request to Cloudflare until its save dialog opens", as
 	});
 	// A saved hand edited and saved over: `update` needs only the edit token.
 	await openSaved(page, `/h/${value.publicId}`);
-	await field(page, "Name of seat 2").fill("Somebody");
+	await seatName(page, 2).fill("Somebody");
 	await page.getByRole("button", { name: "Save changes" }).click();
 	await page.waitForURL(new RegExp(`/h/${value.publicId}$`));
 	// A new hand built and previewed, up to its save.
