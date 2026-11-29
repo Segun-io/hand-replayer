@@ -27,11 +27,13 @@ import {
 	fitInsert,
 	fitNote,
 	historyFits,
+	largest,
 	NOTE_LENGTH,
 	NOTE_UNITS,
 	newDraft,
 	noteFits,
 	noteLength,
+	noteSize,
 	type PlayAction,
 	parseAmount,
 	parseBb,
@@ -1677,25 +1679,60 @@ describe("the smaller findings of the review", () => {
 		// A backspace, then its undo: the note is whole again.
 		const shorter = setNote(d, index, long.slice(0, -1));
 		expect(shorter.notes[index]).toHaveLength(4999);
-		expect(setNote(shorter, index, long, 5000, long).notes[index]).toBe(long);
+		expect(
+			setNote(shorter, index, long, 5000, noteSize(long)).notes[index],
+		).toBe(long);
 		// The same text as a key is still refused.
 		expect(setNote(shorter, index, long, 5000)).toBe(shorter);
-		// Nothing longer than the note the editor opened with is taken back.
-		expect(historyFits(long, long)).toBe(true);
-		expect(historyFits(`${long}x`, long)).toBe(false);
-		expect(setNote(shorter, index, `${long}x`, 5001, long)).toBe(shorter);
+		// Nothing longer than the note has been is taken back.
+		expect(historyFits(long, noteSize(long))).toBe(true);
+		expect(historyFits(`${long}x`, noteSize(long))).toBe(false);
+		expect(setNote(shorter, index, `${long}x`, 5001, noteSize(long))).toBe(
+			shorter,
+		);
 		// Nor more code units in fewer characters: 4,990 letters and a family
 		// of 19 units are 4,991 characters but 5,009 units.
 		const tones = "👨🏻‍👩🏻‍👧🏻‍👦🏻";
-		expect(historyFits(`${"n".repeat(4981)}${tones}`, long)).toBe(true);
-		expect(historyFits(`${"n".repeat(4990)}${tones}`, long)).toBe(false);
-		// Nor more characters in as many code units.
-		expect(historyFits("n".repeat(5001), `${"n".repeat(4982)}${tones}`)).toBe(
+		expect(historyFits(`${"n".repeat(4981)}${tones}`, noteSize(long))).toBe(
+			true,
+		);
+		expect(historyFits(`${"n".repeat(4990)}${tones}`, noteSize(long))).toBe(
 			false,
 		);
+		// Nor more characters in as many code units.
+		expect(
+			historyFits("n".repeat(5001), noteSize(`${"n".repeat(4982)}${tones}`)),
+		).toBe(false);
 		// In a note within the limits, an undo is taken as any change is.
-		expect(historyFits("short", "")).toBe(true);
-		expect(historyFits("x".repeat(NOTE_LENGTH + 1), "")).toBe(false);
+		expect(historyFits("short", noteSize(""))).toBe(true);
+		expect(historyFits("x".repeat(NOTE_LENGTH + 1), noteSize(""))).toBe(false);
+	});
+
+	test("a deletion can be undone after a change that gave a long note more characters and fewer code units (review of #100, N8)", () => {
+		// 263 families of four with skin tones and "end": 5,000 code units,
+		// 266 characters, over the code-unit cap.
+		const tones = "👨🏻‍👩🏻‍👧🏻‍👦🏻";
+		const opened = `${tones.repeat(263)}end`;
+		expect(noteSize(opened)).toEqual({ chars: 266, units: 5000 });
+		const mtt = hand("pokerstars_mtt");
+		const d = draftFromRecord({ ...mtt, notes: { 12: opened } });
+		const index = Number(Object.keys(d.notes)[0]);
+		// One family replaced by 18 letters: fewer code units, more characters.
+		const replaced = `${"r".repeat(18)}${opened.slice(tones.length)}`;
+		const one = setNote(d, index, replaced, 18);
+		expect(one.notes[index]).toBe(replaced);
+		const most = largest(noteSize(opened), noteSize(replaced));
+		expect(most).toEqual({ chars: 283, units: 5000 });
+		// A backspace, then its undo: the note is back as it was.
+		const deleted = setNote(one, index, replaced.slice(0, -1));
+		expect(deleted.notes[index]).toBe(replaced.slice(0, -1));
+		expect(
+			setNote(deleted, index, replaced, replaced.length, most).notes[index],
+		).toBe(replaced);
+		// Compared with the note as it opened, the undo would be refused.
+		expect(historyFits(replaced, noteSize(opened))).toBe(false);
+		// Still nothing past the most in either count.
+		expect(historyFits(`${replaced}x`, most)).toBe(false);
 	});
 
 	test("a seeded random check: no input removes the note's own text, and every note stays within both limits", {

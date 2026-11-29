@@ -554,6 +554,43 @@ test("a saved hand can be edited only in the browser that saved it", async ({
 });
 
 /** Types into a field key by key, as a person does, after emptying it. */
+/**
+ * Records every input the browser makes in a text field from now on: each
+ * `beforeinput`, and whether it was refused, and each `input`, with the
+ * field's length after it. `take` gives what was recorded since it was last
+ * called. It tells an input refused before it went in from one taken out
+ * after: the second has an `input` past the limit, and a `historyUndo`.
+ * What fits of a refused input is put in from inside the field's own
+ * `beforeinput` listener, so its `input` is recorded before the
+ * `beforeinput`, which the window hears last.
+ */
+async function recordInputs(page: Page) {
+	await page.evaluate(() => {
+		const w = window as { inputs?: string[] };
+		w.inputs = [];
+		// On the window, so these run after the field's own listeners.
+		addEventListener("beforeinput", (event) => {
+			if (event.target instanceof HTMLTextAreaElement)
+				w.inputs?.push(
+					`before ${event.inputType}${event.defaultPrevented ? " refused" : ""}`,
+				);
+		});
+		addEventListener("input", (event) => {
+			if (event.target instanceof HTMLTextAreaElement)
+				w.inputs?.push(
+					`input ${(event as InputEvent).inputType} ${event.target.value.length}`,
+				);
+		});
+	});
+	return () =>
+		page.evaluate(() => {
+			const w = window as { inputs?: string[] };
+			const taken = w.inputs ?? [];
+			w.inputs = [];
+			return taken;
+		});
+}
+
 async function type(input: Locator, text: string) {
 	await input.fill("");
 	await input.pressSequentially(text);
@@ -880,6 +917,10 @@ test("a refused key, a cut paste and a cut drop leave the note's undo whole (rev
 	};
 	const undo = () => page.keyboard.press("ControlOrMeta+Z");
 	const redo = () => page.keyboard.press("ControlOrMeta+Shift+Z");
+	// Each of these is refused before it goes in, and what fits of it is put
+	// in by one command: none is let in and taken out after (review of #100,
+	// N2), which in Firefox and WebKit loses the undo history.
+	const inputs = await recordInputs(page);
 
 	// Typed to the limit, the last part key by key: a refused key changes
 	// nothing, and undo still takes back what was typed before it.
@@ -889,11 +930,14 @@ test("a refused key, a cut paste and a cut drop leave the note's undo whole (rev
 	await page.keyboard.type("cccccc");
 	const typed = `${"a".repeat(264)}${"b".repeat(10)}${"c".repeat(6)}`;
 	await expect(note).toHaveValue(typed);
+	await inputs();
 	await page.keyboard.press("x");
 	await expect(full).toHaveAttribute("data-note-full", "length");
 	await expect(note).toHaveValue(typed);
+	expect(await inputs()).toEqual(["before insertText refused"]);
 	await page.keyboard.press("Enter");
 	await expect(note).toHaveValue(typed);
+	expect(await inputs()).toEqual(["before insertLineBreak refused"]);
 	expect(await caret()).toEqual([280, 280]);
 	await undo();
 	const undone = await note.inputValue();
@@ -910,10 +954,15 @@ test("a refused key, a cut paste and a cut drop leave the note's undo whole (rev
 	const note250 = `${"a".repeat(125)}${"b".repeat(125)}`;
 	await page.keyboard.insertText(note250);
 	await caretAt(125);
+	await inputs();
 	await paste("P".repeat(100));
 	const pasted = `${"a".repeat(125)}${"P".repeat(30)}${"b".repeat(125)}`;
 	await expect(note).toHaveValue(pasted);
 	expect(await caret()).toEqual([155, 155]);
+	expect(await inputs()).toEqual([
+		"input insertText 280",
+		"before insertFromPaste refused",
+	]);
 	await expect(full).toHaveAttribute("data-note-full", "length");
 	await expect(editor).toContainText("280 / 280");
 	await undo();
@@ -930,8 +979,13 @@ test("a refused key, a cut paste and a cut drop leave the note's undo whole (rev
 	await page.keyboard.insertText(own);
 	await page.keyboard.press("ControlOrMeta+A");
 	const over = `PASTED OVER ${"p".repeat(300)}`;
+	await inputs();
 	await paste(over);
 	await expect(note).toHaveValue(over.slice(0, 280));
+	expect(await inputs()).toEqual([
+		"input insertText 280",
+		"before insertFromPaste refused",
+	]);
 	expect(await caret()).toEqual([280, 280]);
 	await undo();
 	await expect(note).toHaveValue(own);
@@ -948,6 +1002,7 @@ test("a refused key, a cut paste and a cut drop leave the note's undo whole (rev
 	const at = await note.boundingBox();
 	if (!at) throw new Error("The note has no box.");
 	const cdp = await context.newCDPSession(page);
+	await inputs();
 	for (const type of ["dragEnter", "dragOver", "drop"] as const) {
 		await cdp.send("Input.dispatchDragEvent", {
 			type,
@@ -961,6 +1016,10 @@ test("a refused key, a cut paste and a cut drop leave the note's undo whole (rev
 	}
 	await expect(note).toHaveValue(`DROP${note276}`);
 	expect(await caret()).toEqual([4, 4]);
+	expect(await inputs()).toEqual([
+		"input insertText 280",
+		"before insertFromDrop refused",
+	]);
 	await expect(editor).toContainText("280 / 280");
 	await undo();
 	await expect(note).toHaveValue(note276);
@@ -1078,7 +1137,9 @@ test("an input method's composition, a yank and a browser without execCommand ke
 	await expect(editor).toContainText("264 / 280");
 
 	// At the limit it is refused, and the undo history is whole: the next
-	// undo takes back what went in before it.
+	// undo takes back what went in before it. A redo can't bring the refused
+	// composition back, and leaves the history whole too (review of #100,
+	// N4).
 	await fresh(e(275), 275);
 	await page.keyboard.insertText("12345");
 	await note.evaluate((box: HTMLTextAreaElement) =>
@@ -1086,9 +1147,79 @@ test("an input method's composition, a yank and a browser without execCommand ke
 	);
 	await compose(["k", "か"], "か");
 	await expect(note).toHaveValue(`${e(275)}12345`);
+	expect(await caret()).toEqual([50, 50]);
 	await expect(full).toHaveAttribute("data-note-full", "length");
+	await redo();
+	await expect(note).toHaveValue(`${e(275)}12345`);
+	expect(await caret()).toEqual([50, 50]);
+	await expect(editor).toContainText("280 / 280");
 	await undo();
 	await expect(note).toHaveValue(e(275));
+
+	// Refused in the middle of a full note, nothing is left selected: the
+	// next key or composition is refused too, and the note's own characters
+	// after the caret stay (review of #100, N1).
+	const middle = `${"a".repeat(140)}0123456789${"b".repeat(130)}`;
+	const whole = async (why: string) => {
+		await expect(note, why).toHaveValue(middle);
+		expect(await caret(), why).toEqual([140, 140]);
+		await expect(editor, why).toContainText("280 / 280");
+	};
+	await fresh(middle, 140);
+	await compose(["か", "かん", "かんじ"], "漢字");
+	await whole("a refused composition");
+	await page.keyboard.press("x");
+	await whole("a key after it");
+	await compose(["に", "にほ", "日本"], "日本");
+	await whole("a second composition");
+	await compose(["´"], "é");
+	await whole("a dead key");
+	await page.keyboard.press("x");
+	await whole("a key after the dead key");
+	for (const [steps, syllable] of [
+		[["ㅎ", "하", "한"], "한"],
+		[["ㄱ", "그", "글"], "글"],
+		[["ㅎ", "하", "한"], "한"],
+	] as const) {
+		await compose([...steps], syllable);
+		await whole(`the syllable ${syllable}`);
+	}
+	await page.keyboard.press("Backspace");
+	await expect(note).toHaveValue(`${middle.slice(0, 139)}${middle.slice(140)}`);
+	await undo();
+	await expect(note).toHaveValue(middle);
+
+	// Over a selection, what fits takes its place, and one undo brings back
+	// the note with its selection.
+	await fresh(middle, 140);
+	await note.evaluate((box: HTMLTextAreaElement) =>
+		box.setSelectionRange(140, 145),
+	);
+	await compose(["a", letters], letters);
+	const over5 = `${"a".repeat(140)}${letters.slice(0, 5)}56789${"b".repeat(130)}`;
+	await expect(note).toHaveValue(over5);
+	expect(await caret()).toEqual([145, 145]);
+	await undo();
+	await expect(note).toHaveValue(middle);
+	expect(await caret()).toEqual([140, 145]);
+
+	// While a composition past the limit is under way, the counter shows it
+	// and the status line says already that it won't all go in, so nothing
+	// moves when a click ends it: one click on "Done" closes the editor
+	// (review of #100, N6). Nothing of it went into the note.
+	await fresh(e(275), 275);
+	await expect(full).toHaveCount(0);
+	await cdp.send("Input.imeSetComposition", {
+		text: letters.slice(0, 10),
+		selectionStart: 10,
+		selectionEnd: 10,
+	});
+	await expect(editor).toContainText("285 / 280");
+	await expect(full).toHaveAttribute("data-note-full", "length");
+	await editor.getByRole("button", { name: "Done", exact: true }).click();
+	await expect(note).toHaveCount(0);
+	await log(page).getByRole("button", { name: "Player 4 folds" }).click();
+	await expect(note).toHaveValue(`${e(275)}${letters.slice(0, 5)}`);
 
 	// Below the limit it arrives whole and once, and the counter follows it.
 	await fresh(e(100), 50);
@@ -1113,8 +1244,13 @@ test("an input method's composition, a yank and a browser without execCommand ke
 		await page.keyboard.press("Control+K");
 		await expect(note).toHaveValue("");
 		await page.keyboard.insertText(e(270));
+		const inputs = await recordInputs(page);
 		await page.keyboard.press("Control+Y");
 		await expect(note).toHaveValue(`${e(270)}${"k".repeat(10)}`);
+		expect(await inputs()).toEqual([
+			"input insertText 280",
+			"before insertFromYank refused",
+		]);
 		await expect(full).toHaveAttribute("data-note-full", "length");
 		await undo();
 		await expect(note).toHaveValue(e(270));
@@ -1176,6 +1312,41 @@ test("an input method's composition, a yank and a browser without execCommand ke
 			value: (window as { ownExec?: unknown }).ownExec,
 		});
 	});
+});
+
+test("an input a script makes in the note is cut without touching another field (review of #100, N3)", async ({
+	page,
+}) => {
+	await openEditor(page);
+	await tab(page, "Actions").click();
+	await page.keyboard.press("f");
+	await log(page).getByRole("button", { name: "Player 4 folds" }).click();
+	const note = field(page, "Note");
+	const editor = log(page).locator("li", { has: note });
+	await note.focus();
+	await page.keyboard.insertText("e".repeat(270));
+	// The last edit the browser can undo is in another field.
+	const raise = field(page, "Raise to");
+	await raise.click();
+	await raise.press("ControlOrMeta+A");
+	await page.keyboard.type("7.25");
+	await expect(raise).toHaveValue("7.25");
+	// As a text expander or a password manager writes a field: the value set
+	// by script and an input event sent, with no beforeinput.
+	await note.focus();
+	await note.evaluate((box: HTMLTextAreaElement) => {
+		const set = Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)?.set;
+		set?.call(box, `${box.value}${"s".repeat(20)}`);
+		box.setSelectionRange(box.value.length, box.value.length);
+		box.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await expect(note).toHaveValue(`${"e".repeat(270)}${"s".repeat(10)}`);
+	await expect(editor).toContainText("280 / 280");
+	await expect(raise).toHaveValue("7.25");
+	await expect(note).toBeFocused();
 });
 
 test("a stack waiting for the big blind can't be typed over, and comes back as it was", async ({

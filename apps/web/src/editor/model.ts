@@ -1602,35 +1602,59 @@ export function fitNote(old: string, text: string, end?: number): FittedNote {
 }
 
 /**
+/** How long a note is in each of its two limits. */
+export interface NoteSize {
+	/** Characters as a reader sees them (`noteLength`). */
+	chars: number;
+	/** UTF-16 code units. */
+	units: number;
+}
+
+/** The size of `text` in both limits. */
+export function noteSize(text: string): NoteSize {
+	return { chars: noteLength(text), units: text.length };
+}
+
+/** The larger of two sizes in each count: the most a note has been. */
+export function largest(a: NoteSize, b: NoteSize): NoteSize {
+	return {
+		chars: Math.max(a.chars, b.chars),
+		units: Math.max(a.units, b.units),
+	};
+}
+
+/**
  * Whether a step back or forward through the field's own history (undo or
- * redo) may put `text` in a note the editor opened as `opened`: when it is
- * within both limits, or no longer than `opened` in characters and in code
- * units. Every text the history holds is one the note had in this editor, so
- * in a note longer than the limits, which only another program writes, a
- * deletion can be undone (review of #88, N15).
+ * redo) may put `text` in a note that has been at most `most` in this
+ * editor: when it is within both limits, or no longer than `most` in
+ * characters and in code units. Every text the history holds as a step is
+ * one the note had in this editor, so in a note longer than the limits,
+ * which only another program writes, a deletion can be undone (review of
+ * #88, N15), also after a change that gave the note more characters and
+ * fewer code units (review of #100, N8).
  */
-export function historyFits(text: string, opened: string): boolean {
+export function historyFits(text: string, most: NoteSize): boolean {
 	return (
 		noteFits(text) ||
-		(text.length <= opened.length && noteLength(text) <= noteLength(opened))
+		(text.length <= most.units && noteLength(text) <= most.chars)
 	);
 }
 
 /**
- * An action's note, as `fitNote` keeps it. With `opened`, the note the editor
- * opened with, the text is an undo or a redo, and is taken whole when
- * `historyFits` says it may be.
+ * An action's note, as `fitNote` keeps it. With `most`, the most the note
+ * has been in this editor (`historyFits`), the text is an undo or a redo,
+ * and is taken whole when `historyFits` says it may be.
  */
 export function setNote(
 	draft: Draft,
 	index: number,
 	text: string,
 	end?: number,
-	opened?: string,
+	most?: NoteSize,
 ): Draft {
 	const { [index]: old = "", ...rest } = draft.notes;
 	const { note } =
-		opened !== undefined && historyFits(text, opened)
+		most !== undefined && historyFits(text, most)
 			? { note: text }
 			: fitNote(old, text, end);
 	if (note === old) return draft;

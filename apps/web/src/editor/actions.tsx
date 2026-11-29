@@ -38,6 +38,7 @@ import {
 	fitNote,
 	historyFits,
 	isMoney,
+	largest,
 	legalAt,
 	type Next,
 	NOTE_LENGTH,
@@ -45,6 +46,7 @@ import {
 	type NoteLimit,
 	noteFits,
 	noteLength,
+	noteSize,
 	type PlayAction,
 	parseAmount,
 	percentOfPot,
@@ -340,9 +342,12 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 		sized ? amountText(action.amount, money) : "",
 	);
 	const note = draft.notes[index] ?? "";
-	// The note the editor opened with: an undo or a redo may put back as
-	// much (`historyFits`).
-	const [opened] = useState(note);
+	// The most the note has been in this editor, in each count: an undo or a
+	// redo may put back as much (`historyFits`).
+	const most = useRef(noteSize(note));
+	useEffect(() => {
+		most.current = largest(most.current, noteSize(note));
+	}, [note]);
 	// Only another program writes a note longer than the editor's own.
 	const tooLong = !noteFits(note);
 	// The limit that stopped the last key or paste, said until the next one
@@ -357,6 +362,15 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 	// The field's text when an input was last measured, so that the end of a
 	// composition already measured isn't measured again.
 	const settled = useRef(note);
+	// The input the browser said, just before, that it was making in this
+	// field, and the selection it was made at: only such an input is known to
+	// be the last step of the browser's undo history, which is shared by
+	// every field of the page (review of #100, N3). It is kept for the rest of
+	// the task that makes the input, or for a composition from its start until
+	// the task after its end, and an input with none (one a script makes, as
+	// an extension or a password manager does) is written into the field.
+	const known = useRef<Known | null>(null);
+	const composition = useRef<Known | null>(null);
 	// Both limits are kept here, not by `maxLength`, which counts code units
 	// and would cut inside a character: what doesn't fit of an input is left
 	// out, and the note's own text stays. An input that says before it goes
@@ -371,13 +385,21 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 		if (!box) return;
 		const onBeforeInput = (event: InputEvent) => {
 			if (busy.current) return;
-			const data = insertedText(event);
-			if (data === null || !event.cancelable) return;
 			const start = box.selectionStart;
 			const end = box.selectionEnd;
+			if (event.isTrusted && !event.isComposing) {
+				const input = { type: event.inputType, start, end };
+				known.current = input;
+				setTimeout(() => {
+					if (known.current === input) known.current = null;
+				});
+			}
+			const data = insertedText(event);
+			if (data === null || !event.cancelable) return;
 			const kept = fitInsert(box.value, start, end, data);
 			if (kept.kept === data) return;
 			event.preventDefault();
+			known.current = null;
 			if (kept.kept !== "" && !command("insertText", kept.kept)) {
 				// A browser that can't insert text by script: the field is
 				// written, and its undo history is lost.
@@ -393,21 +415,35 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 	/**
 	 * Measures an input that went in before it could be: what doesn't fit of
 	 * it comes out again. It is taken out through the browser's own history
-	 * where it can be, so that the field's undo stays whole: the input is
+	 * where that is safe, so that the field's undo stays whole: the input is
 	 * undone, and what fits of it is put in its place by the browser, so one
-	 * undo brings back the note as it was before the input. Where that can't
-	 * be done, or doesn't give the note it should, the field is written, and
-	 * its undo history is lost.
+	 * undo brings back the note as it was before the input. That relies on
+	 * the browser keeping the input as its own step, which Chromium does here
+	 * because React writes the field's `defaultValue` after every input; a
+	 * browser that joins it to the typing before it (Firefox and WebKit do
+	 * for typed keys) undoes more, which the check below sees. Where it can't
+	 * be done, isn't safe (the input isn't known to be this field's last
+	 * step), or doesn't give the note it should, the field is written, and
+	 * its undo history is lost; the note's text never is, and no other field
+	 * is touched.
 	 */
 	const settle = (box: HTMLTextAreaElement, type: string) => {
 		setComposing(null);
 		const text = box.value;
 		const end = box.selectionEnd;
+		const at = /Composition/.test(type)
+			? composition.current
+			: known.current?.type === type
+				? known.current
+				: null;
+		known.current = null;
+		// Driven only for an input known to be this field's last undo step.
+		const safe = document.activeElement === box ? at : null;
 		const history = type === "historyUndo" || type === "historyRedo";
-		if (history && historyFits(text, opened)) {
+		if (history && historyFits(text, most.current)) {
 			settled.current = text;
 			setFull(null);
-			change((d) => setNote(d, index, text, end, opened));
+			change((d) => setNote(d, index, text, end, most.current));
 			return;
 		}
 		const kept = fitNote(note, text, end);
@@ -418,10 +454,21 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 			let undone = false;
 			busy.current = true;
 			try {
-				// An undo or a redo isn't stepped through again.
-				if (!history && command("undo") && box.value === note) {
-					if (kept.kept === "") undone = true;
-					else {
+				// An undo isn't stepped through again. A redo is: one that
+				// doesn't fit can only bring back an input refused whole here,
+				// which the browser keeps in its redo history, and its undo
+				// leaves the history as it was (review of #100, N4).
+				if (safe && type !== "historyUndo" && command("undo")) {
+					if (box.value !== note) {
+						// It took out more than the input, or something else.
+					} else if (kept.kept === "") {
+						// The selection the input was made at, which the browser's
+						// undo doesn't always give back: in the middle of a note
+						// it can leave the note's own characters selected, for the
+						// next key to replace (review of #100, N1).
+						box.setSelectionRange(safe.start, safe.end);
+						undone = true;
+					} else {
 						box.setSelectionRange(from, to);
 						undone =
 							command("insertText", kept.kept) && box.value === kept.note;
@@ -432,7 +479,11 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 			}
 			if (!undone) {
 				box.value = kept.note;
-				box.setSelectionRange(kept.caret, kept.caret);
+				// A selection that nothing replaced stays; otherwise the caret
+				// goes after what was kept.
+				if (kept.kept === "" && kept.note === note && at)
+					box.setSelectionRange(at.start, at.end);
+				else box.setSelectionRange(kept.caret, kept.caret);
 			}
 		}
 		settled.current = box.value;
@@ -492,12 +543,35 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 						if (busy.current) return;
 						const box = event.target;
 						const input = event.nativeEvent as InputEvent;
-						// A composition under way is left as it is until it ends.
-						if (input.isComposing) setComposing(box.value);
-						else if (/Composition$/.test(input.inputType ?? "")) composed(box);
+						if (input.isComposing) {
+							// A composition under way is left as it is until it
+							// ends. When it is past a limit the status line says so
+							// already, so that nothing moves when it ends, as on a
+							// click that ends it (review of #100, N6).
+							setComposing(box.value);
+							const kept = fitNote(note, box.value, box.selectionEnd);
+							if (kept.note !== box.value) setFull(kept.cut);
+						} else if (/Composition$/.test(input.inputType ?? ""))
+							composed(box);
 						else settle(box, input.inputType ?? "");
 					}}
-					onCompositionEnd={(event) => composed(event.currentTarget)}
+					onCompositionStart={(event) => {
+						const box = event.currentTarget;
+						composition.current = event.nativeEvent.isTrusted
+							? {
+									type: "insertCompositionText",
+									start: box.selectionStart,
+									end: box.selectionEnd,
+								}
+							: null;
+					}}
+					onCompositionEnd={(event) => {
+						composed(event.currentTarget);
+						const ended = composition.current;
+						setTimeout(() => {
+							if (composition.current === ended) composition.current = null;
+						});
+					}}
 				/>
 				{tooLong && (
 					<p
@@ -1184,6 +1258,13 @@ export function Key({
 			{children}
 		</kbd>
 	);
+}
+
+/** An input the browser said it was making, at the selection it was made at. */
+interface Known {
+	type: string;
+	start: number;
+	end: number;
 }
 
 /**
