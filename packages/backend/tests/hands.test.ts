@@ -192,6 +192,48 @@ async function failure(call: Promise<unknown>) {
 }
 
 describe("hands", () => {
+	it("reports an empty counter when the usage document is missing", async () => {
+		const t = setup();
+		await expect(t.query(api.hands.storageCapacity, {})).resolves.toEqual({
+			bytes: 0,
+			ceiling: MAX_TOTAL_BYTES,
+			percentage: 0,
+		});
+	});
+
+	it("fails visibly if more than one usage document exists", async () => {
+		const t = setup();
+		await t.run(async (ctx) => {
+			await ctx.db.insert("usage", {
+				hourStart: 0,
+				savesThisHour: 0,
+				bytes: 0,
+			});
+			await ctx.db.insert("usage", {
+				hourStart: 1,
+				savesThisHour: 0,
+				bytes: 0,
+			});
+		});
+		// `.unique()` rejects duplicate counters; this is intentional because
+		// save mutations use the same uniqueness invariant and should fail visibly.
+		await expect(t.query(api.hands.storageCapacity, {})).rejects.toThrow();
+	});
+
+	it("reports only the saved-record storage counters", async () => {
+		const t = setup();
+		await setUsage(t, { bytes: MAX_TOTAL_BYTES * 0.8 });
+		const status = await t.query(api.hands.storageCapacity, {});
+		expect(status).toEqual({
+			bytes: MAX_TOTAL_BYTES * 0.8,
+			ceiling: MAX_TOTAL_BYTES,
+			percentage: 80,
+		});
+		expect(
+			Object.values(status).every((value) => typeof value === "number"),
+		).toBe(true);
+	});
+
 	it("creates a hand and gets it back by its public id", async () => {
 		const t = setup();
 		const { publicId, editToken } = await t.action(api.hands.create, {

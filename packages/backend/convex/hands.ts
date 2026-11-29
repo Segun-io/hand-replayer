@@ -631,6 +631,28 @@ export const get = query({
 });
 
 /**
+ * The application's own saved-record byte count and its ceiling. This is
+ * intentionally a numbers-only public status query; it never reads hands.
+ */
+export const storageCapacity = query({
+	args: {},
+	returns: v.object({
+		bytes: v.number(),
+		ceiling: v.number(),
+		percentage: v.number(),
+	}),
+	handler: async (ctx) => {
+		const usage = await ctx.db.query("usage").unique();
+		const bytes = usage?.bytes ?? 0;
+		return {
+			bytes,
+			ceiling: MAX_TOTAL_BYTES,
+			percentage: (bytes / MAX_TOTAL_BYTES) * 100,
+		};
+	},
+});
+
+/**
  * Replaces a saved hand's record. An action over `replace`, like `create`,
  * so that a bad record still counts against the hour.
  */
