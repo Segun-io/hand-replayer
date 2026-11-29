@@ -242,8 +242,13 @@ test("equity on the flop matches the engine to within 0.1%, and is worked out in
 			["Jc", "Jd"],
 			["Ac", "Kd"],
 		],
-		board: ["Kc", "8s", "3d"],
+		board: ["Kh", "8h", "3h"],
 	});
+	// Neither hand holds a heart, so a heart on the turn and the river is a
+	// flush on the board that ties them: the equity is more than the share of
+	// boards won outright, and the page must show the equity.
+	expect(headsUp.hands[1].equity - headsUp.hands[1].win).toBeGreaterThan(0.02);
+	expect(headsUp.hands[0].equity - headsUp.hands[0].win).toBeGreaterThan(0.02);
 	await expect(cell(page, 5, "equity")).toHaveText(/%$/);
 	expect(
 		Math.abs((await shown(5)) - headsUp.hands[0].equity * 100),

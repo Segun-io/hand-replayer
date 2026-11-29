@@ -1,4 +1,4 @@
-PokerStars Hand #999000000301: Tournament #999000301, $3.00+$3.00+$0.60 USD Hold'em No Limit - Level XVI (250/500) - 2016/10/22 22:14:51 MSK [2016/10/22 15:14:51 ET]
+PokerStars Hand #999000000301: Tournament #999000301, $3.00+$3.00+$0.60 USD Hold'em No Limit - Level XVI (250/500) - 2016/07/16 22:14:51 MSK [2016/07/16 15:14:51 ET]
 Table '999000301 17' 9-max Seat #3 is the button
 Seat 1: HRdoc_Ada (21365 in chips)
 Seat 2: HRdoc_Bram (13090 in chips)
@@ -32,9 +32,9 @@ HRdoc_Cleo: folds
 HRdoc_Dov: folds
 HRdoc_Eli: calls 7280
 HRdoc_Fen: folds
-*** FLOP *** [Kc 8s 3d]
-*** TURN *** [Kc 8s 3d] [Jh]
-*** RIVER *** [Kc 8s 3d Jh] [6h]
+*** FLOP *** [Kh 8h 3h]
+*** TURN *** [Kh 8h 3h] [Js]
+*** RIVER *** [Kh 8h 3h Js] [6c]
 *** SHOW DOWN ***
 HRdoc_Eli: shows [Jc Jd] (three of a kind, Jacks)
 Hero: shows [Ac Kd] (a pair of Kings)
@@ -43,7 +43,7 @@ HRdoc_Eli wins $1.50 for eliminating Hero and their own bounty increases by $1.5
 Hero finished the tournament in 2417th place
 *** SUMMARY ***
 Total pot 17450 | Rake 0
-Board [Kc 8s 3d Jh 6h]
+Board [Kh 8h 3h Js 6c]
 Seat 1: HRdoc_Ada folded before Flop (didn't bet)
 Seat 2: HRdoc_Bram folded before Flop (didn't bet)
 Seat 3: HRdoc_Cleo (button) folded before Flop (didn't bet)

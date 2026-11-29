@@ -1,45 +1,47 @@
-PokerStars Hand #999000000302:  Hold'em No Limit ($0.02/$0.05 USD) - 2017/09/18 15:12:40 UTC [2017/09/18 11:12:40 ET]
-Table 'Aldebrook' 6-max Seat #4 is the button
-Seat 1: HRdoc_Lark ($5.12 in chips) 
-Seat 2: HRdoc_Moss ($3.47 in chips) 
-Seat 3: HRdoc_Kit ($5 in chips) 
-Seat 4: HRdoc_Nell ($6.83 in chips) 
-Seat 6: HRdoc_Opal ($2.29 in chips) 
+PokerStars Hand #999000000302:  Hold'em No Limit ($0.02/$0.05 USD) - 2017/09/18 9:42:07 ET
+Table 'Aldebrook' 6-max Seat #2 is the button
+Seat 2: HRdoc_Nell ($6.83 in chips)
+Seat 3: HRdoc_Opal ($2.29 in chips)
+Seat 4: HRdoc_Lark ($5.12 in chips)
+Seat 5: HRdoc_Moss ($3.47 in chips)
+Seat 6: HRdoc_Kit ($5 in chips)
+HRdoc_Pim: is sitting out
 HRdoc_Opal: posts small blind $0.02
-HRdoc_Pim: is sitting out 
 HRdoc_Lark: posts big blind $0.05
 *** HOLE CARDS ***
 Dealt to HRdoc_Kit [Qh Jh]
-HRdoc_Pim leaves the table
-HRdoc_Moss: folds 
+HRdoc_Moss: folds
 HRdoc_Kit: raises $0.10 to $0.15
 HRdoc_Nell: calls $0.15
-HRdoc_Opal: folds 
+HRdoc_Opal: folds
 HRdoc_Lark: calls $0.10
-*** FLOP *** [9c 5d 2s]
-HRdoc_Lark: checks 
-HRdoc_Kit: bets $0.20
-HRdoc_Nell: calls $0.20
-HRdoc_Lark: calls $0.20
-*** TURN *** [9c 5d 2s] [Kh]
-HRdoc_Lark: checks 
-HRdoc_Quin joins the table at seat #5 
-HRdoc_Kit: checks 
-HRdoc_Nell: checks 
-*** RIVER *** [9c 5d 2s Kh] [9h]
-HRdoc_Lark: bets $0.50
+*** FLOP *** [Td 8c 4s]
+HRdoc_Lark: checks
+HRdoc_Kit: bets $0.30
+HRdoc_Pim leaves the table
+HRdoc_Nell: calls $0.30
+HRdoc_Lark: calls $0.30
+*** TURN *** [Td 8c 4s] [8h]
+HRdoc_Lark: checks
+HRdoc_Kit: checks
+HRdoc_Nell: bets $0.50
+HRdoc_Lark: calls $0.50
 HRdoc_Kit: calls $0.50
-HRdoc_Nell: calls $0.50
+*** RIVER *** [Td 8c 4s 8h] [Kc]
+HRdoc_Lark: bets $1.20
+HRdoc_Quin joins the table at seat #1
+HRdoc_Kit: calls $1.20
+HRdoc_Nell: calls $1.20
 *** SHOW DOWN ***
-HRdoc_Lark: shows [Ad 9d] (three of a kind, Nines)
-HRdoc_Kit: mucks hand 
-HRdoc_Nell: shows [Kc Qc] (two pair, Kings and Nines)
-HRdoc_Lark collected $2.45 from pot
+HRdoc_Lark: shows [As 8s] (three of a kind, Eights)
+HRdoc_Kit: mucks hand
+HRdoc_Nell: shows [8d Qc] (three of a kind, Eights - lower kicker)
+HRdoc_Lark collected $6.15 from pot
 *** SUMMARY ***
-Total pot $2.57 | Rake $0.12 
-Board [9c 5d 2s Kh 9h]
-Seat 1: HRdoc_Lark (big blind) showed [Ad 9d] and won ($2.45) with three of a kind, Nines
-Seat 2: HRdoc_Moss folded before Flop (didn't bet)
-Seat 3: HRdoc_Kit mucked [Qh Jh]
-Seat 4: HRdoc_Nell (button) showed [Kc Qc] and lost with two pair, Kings and Nines
-Seat 6: HRdoc_Opal (small blind) folded before Flop
+Total pot $6.47 | Rake $0.32
+Board [Td 8c 4s 8h Kc]
+Seat 2: HRdoc_Nell (button) showed [8d Qc] and lost with three of a kind, Eights
+Seat 3: HRdoc_Opal (small blind) folded before Flop
+Seat 4: HRdoc_Lark (big blind) showed [As 8s] and won ($6.15) with three of a kind, Eights
+Seat 5: HRdoc_Moss folded before Flop (didn't bet)
+Seat 6: HRdoc_Kit mucked [Qh Jh]

@@ -143,12 +143,12 @@ describe("withHiddenNames", () => {
 		);
 		if (!("text" in plain) || !("text" in hidden)) throw new Error("No text");
 		expect(plain.text.split("\n")[0]).toContain(
-			"2016/10/22 22:14:51 MSK [2016/10/22 15:14:51 ET]",
+			"2016/07/16 22:14:51 MSK [2016/07/16 15:14:51 ET]",
 		);
 		const header = hidden.text.split("\n")[0];
 		expect(header).not.toContain("MSK");
 		expect(header).toContain(
-			"2016/10/22 19:14:51 UTC [2016/10/22 15:14:51 ET]",
+			"2016/07/16 19:14:51 UTC [2016/07/16 15:14:51 ET]",
 		);
 		expect(header).not.toContain("999000301");
 		expect(hidden.text.split("\n")[1]).not.toContain("999000301");

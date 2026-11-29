@@ -213,13 +213,13 @@ Seat 8: HRspike_Lou folded before Flop (didn't bet)
 `;
 
 exports[`exportPokerStars > matches the snapshot for docs/research/samples/pokerstars_cash.txt 1`] = `
-"PokerStars Hand #999000000302:  Hold'em No Limit ($0.02/$0.05 USD) - 2017/09/18 15:12:40 UTC [2017/09/18 11:12:40 ET]
-Table 'Aldebrook' 6-max Seat #4 is the button
-Seat 1: HRdoc_Lark ($5.12 in chips) 
-Seat 2: HRdoc_Moss ($3.47 in chips) 
-Seat 3: HRdoc_Kit ($5 in chips) 
-Seat 4: HRdoc_Nell ($6.83 in chips) 
-Seat 6: HRdoc_Opal ($2.29 in chips) 
+"PokerStars Hand #999000000302:  Hold'em No Limit ($0.02/$0.05 USD) - 2017/09/18 9:42:07 ET
+Table 'Aldebrook' 6-max Seat #2 is the button
+Seat 2: HRdoc_Nell ($6.83 in chips) 
+Seat 3: HRdoc_Opal ($2.29 in chips) 
+Seat 4: HRdoc_Lark ($5.12 in chips) 
+Seat 5: HRdoc_Moss ($3.47 in chips) 
+Seat 6: HRdoc_Kit ($5 in chips) 
 HRdoc_Opal: posts small blind $0.02
 HRdoc_Lark: posts big blind $0.05
 *** HOLE CARDS ***
@@ -229,37 +229,39 @@ HRdoc_Kit: raises $0.10 to $0.15
 HRdoc_Nell: calls $0.15
 HRdoc_Opal: folds 
 HRdoc_Lark: calls $0.10
-*** FLOP *** [9c 5d 2s]
+*** FLOP *** [Td 8c 4s]
 HRdoc_Lark: checks 
-HRdoc_Kit: bets $0.20
-HRdoc_Nell: calls $0.20
-HRdoc_Lark: calls $0.20
-*** TURN *** [9c 5d 2s] [Kh]
+HRdoc_Kit: bets $0.30
+HRdoc_Nell: calls $0.30
+HRdoc_Lark: calls $0.30
+*** TURN *** [Td 8c 4s] [8h]
 HRdoc_Lark: checks 
 HRdoc_Kit: checks 
-HRdoc_Nell: checks 
-*** RIVER *** [9c 5d 2s Kh] [9h]
-HRdoc_Lark: bets $0.50
+HRdoc_Nell: bets $0.50
+HRdoc_Lark: calls $0.50
 HRdoc_Kit: calls $0.50
-HRdoc_Nell: calls $0.50
+*** RIVER *** [Td 8c 4s 8h] [Kc]
+HRdoc_Lark: bets $1.20
+HRdoc_Kit: calls $1.20
+HRdoc_Nell: calls $1.20
 *** SHOW DOWN ***
-HRdoc_Lark: shows [Ad 9d] (three of a kind, Nines)
+HRdoc_Lark: shows [As 8s] (three of a kind, Eights)
 HRdoc_Kit: mucks hand 
-HRdoc_Nell: shows [Kc Qc] (two pair, Kings and Nines)
-HRdoc_Lark collected $2.45 from pot
+HRdoc_Nell: shows [8d Qc] (three of a kind, Eights - lower kicker)
+HRdoc_Lark collected $6.15 from pot
 *** SUMMARY ***
-Total pot $2.57 | Rake $0.12 
-Board [9c 5d 2s Kh 9h]
-Seat 1: HRdoc_Lark (big blind) showed [Ad 9d] and won ($2.45) with three of a kind, Nines
-Seat 2: HRdoc_Moss folded before Flop (didn't bet)
-Seat 3: HRdoc_Kit mucked [Qh Jh]
-Seat 4: HRdoc_Nell (button) showed [Kc Qc] and lost with two pair, Kings and Nines
-Seat 6: HRdoc_Opal (small blind) folded before Flop
+Total pot $6.47 | Rake $0.32 
+Board [Td 8c 4s 8h Kc]
+Seat 2: HRdoc_Nell (button) showed [8d Qc] and lost with three of a kind, Eights
+Seat 3: HRdoc_Opal (small blind) folded before Flop
+Seat 4: HRdoc_Lark (big blind) showed [As 8s] and won ($6.15) with three of a kind, Eights
+Seat 5: HRdoc_Moss folded before Flop (didn't bet)
+Seat 6: HRdoc_Kit mucked [Qh Jh]
 "
 `;
 
 exports[`exportPokerStars > matches the snapshot for docs/research/samples/pokerstars_mtt.txt 1`] = `
-"PokerStars Hand #999000000301: Tournament #999000301, $3.00+$3.00+$0.60 USD Hold'em No Limit - Level XVI (250/500) - 2016/10/22 22:14:51 MSK [2016/10/22 15:14:51 ET]
+"PokerStars Hand #999000000301: Tournament #999000301, $3.00+$3.00+$0.60 USD Hold'em No Limit - Level XVI (250/500) - 2016/07/16 22:14:51 MSK [2016/07/16 15:14:51 ET]
 Table '999000301 17' 9-max Seat #3 is the button
 Seat 1: HRdoc_Ada (21365 in chips)
 Seat 2: HRdoc_Bram (13090 in chips)
@@ -293,16 +295,16 @@ HRdoc_Cleo: folds
 HRdoc_Dov: folds
 HRdoc_Eli: calls 7280
 HRdoc_Fen: folds
-*** FLOP *** [Kc 8s 3d]
-*** TURN *** [Kc 8s 3d] [Jh]
-*** RIVER *** [Kc 8s 3d Jh] [6h]
+*** FLOP *** [Kh 8h 3h]
+*** TURN *** [Kh 8h 3h] [Js]
+*** RIVER *** [Kh 8h 3h Js] [6c]
 *** SHOW DOWN ***
 HRdoc_Eli: shows [Jc Jd] (three of a kind, Jacks)
 Hero: shows [Ac Kd] (a pair of Kings)
 HRdoc_Eli collected 17450 from pot
 *** SUMMARY ***
 Total pot 17450 | Rake 0
-Board [Kc 8s 3d Jh 6h]
+Board [Kh 8h 3h Js 6c]
 Seat 1: HRdoc_Ada folded before Flop (didn't bet)
 Seat 2: HRdoc_Bram folded before Flop (didn't bet)
 Seat 3: HRdoc_Cleo (button) folded before Flop (didn't bet)
