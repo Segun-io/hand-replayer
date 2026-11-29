@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { pageTheme } from "../theme";
 
 /**
  * Cloudflare Turnstile: the check that a save comes from a person in a
@@ -114,8 +115,9 @@ export function PersonCheck(props: {
 				widget = turnstile.render(container, {
 					sitekey: SITE_KEY,
 					action: "save",
-					// The page follows the system's setting, and so does this.
-					theme: "auto",
+					// In the page's theme, which can't change while the dialog
+					// that holds this is open.
+					theme: pageTheme(),
 					// A phone's dialog is narrower than the flexible widget's least.
 					size:
 						container.clientWidth >= FLEXIBLE_MIN_WIDTH
