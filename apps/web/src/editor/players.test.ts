@@ -975,6 +975,57 @@ describe("a loaded hand keeps its own seats", () => {
 		expect(compile(restorePosts(setTableSize(d, 5))).record).toEqual(record);
 	});
 
+	test("a button on an empty seat goes to the player before it when seats are renumbered, and nobody's position changes", () => {
+		const { gapped } = withGaps();
+		// The button on seat 8, which is empty, between the button's player in
+		// seat 7 and the small blind in seat 9: the same hand, with a dead button.
+		const dead: HandRecord = { ...gapped, buttonSeat: 8 };
+		expect(validate(dead)).toEqual([]);
+		const d = draftFromRecord(dead);
+		expect(compile(d).record).toEqual(dead);
+		const byName = (x: Draft) => {
+			const c = compile(x);
+			return Object.fromEntries(
+				x.seats.map((s) => [s.name, c.positions[s.seat]]),
+			);
+		};
+		const before = byName(d);
+		expect(before).toEqual({
+			P1: "CO",
+			P2: "BTN",
+			P3: "SB",
+			P4: "BB",
+			P5: "UTG",
+		});
+		// Six seats: the players move down, and the button is on P2, who was
+		// the last before it.
+		const small = setTableSize(d, 6);
+		expect(small.seats.find((s) => s.seat === small.buttonSeat)?.name).toBe(
+			"P2",
+		);
+		expect(byName(small)).toEqual(before);
+		expect(compile(small).problems).toEqual([]);
+		expect(validate(compile(small).record as HandRecord)).toEqual([]);
+		// The table as it was, dead button and all.
+		expect(compile(restorePosts(small)).record).toEqual(dead);
+		// A table that only loses the button's empty seat: nobody is renumbered.
+		const inOrderDead: HandRecord = {
+			...(compile(setTableSize(draftFromRecord(gapped), 5))
+				.record as HandRecord),
+			tableSize: 9,
+		};
+		// Its button is on seat 4's player; put it on the empty seat after them.
+		const last = draftFromRecord({
+			...inOrderDead,
+			buttonSeat: 9,
+			// Seat 5 is the last player, so seat 9 is between them and seat 1.
+		});
+		const lastSmall = setTableSize(last, 6);
+		expect(lastSmall.seats).toBe(last.seats);
+		expect(lastSmall.buttonSeat).toBe(5);
+		expect(lastSmall.tableSize).toBe(6);
+	});
+
 	test("a hand with gaps: a new player takes the nearest empty seat to the hero's right", () => {
 		const { gapped } = withGaps();
 		const d = draftFromRecord(gapped);

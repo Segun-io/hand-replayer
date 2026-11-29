@@ -1484,9 +1484,10 @@ function renumbered(draft: Draft, to: ReadonlyMap<number, number>): Draft {
 function buttonOnPlayer(draft: Draft): Draft {
 	const seats = draft.seats.map((s) => s.seat);
 	if (seats.includes(draft.buttonSeat)) return draft;
+	// Going round from the empty seat, the last player is the one before it.
 	return {
 		...draft,
-		buttonSeat: from(seats, draft.buttonSeat).at(-1) as number,
+		buttonSeat: clockwise(seats, draft.buttonSeat).at(-1) as number,
 	};
 }
 
