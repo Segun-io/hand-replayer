@@ -192,6 +192,31 @@ describe("render", () => {
 	});
 });
 
+describe("a hole card turning over", () => {
+	it("is drawn at every moment of the flip, however narrow it is", () => {
+		// The hands are turned over at the showdown, when only the hero's are
+		// face up before it. Edge-on, a card is narrower than its own border.
+		const corner = (line: string) =>
+			Number(/^arcTo\(.*,(-?[\d.e+-]+)\)$/.exec(line)?.[1]);
+		let flips = 0;
+		for (const { record } of fixtures) {
+			const hand = buildTimeline(record);
+			for (const frame of hand.frames) {
+				if (!frame.tweens.some((tw) => tw.type === "flip")) continue;
+				flips++;
+				for (let t = frame.start; t <= frame.settled; t += 1) {
+					const { log } = draw(sceneAt(hand, t));
+					// A canvas throws on a corner radius below zero.
+					const radii = log.filter((l) => l.startsWith("arcTo")).map(corner);
+					expect(radii.length).toBeGreaterThan(0);
+					expect(Math.min(...radii)).toBeGreaterThanOrEqual(0);
+				}
+			}
+		}
+		expect(flips).toBeGreaterThanOrEqual(5);
+	});
+});
+
 describe("action tags", () => {
 	const u = layoutFor(shoveScene, video).u;
 	const danger = themes.dark.danger;
