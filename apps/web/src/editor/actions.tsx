@@ -426,8 +426,9 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 				const was = box.value;
 				const expected = `${was.slice(0, start)}${kept.kept}${was.slice(end)}`;
 				// Put in by the browser only where the browser puts it, in the
-				// field that has focus: so only when that is the note.
-				const own = event.target === box && document.activeElement === box;
+				// field that has focus: so only when that is the note. (This
+				// listener is the note's own, so its event is always at the note.)
+				const own = document.activeElement === box;
 				inserted.current = expected;
 				busy.current = true;
 				let put = false;
