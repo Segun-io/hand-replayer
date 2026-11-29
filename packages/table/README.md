@@ -17,7 +17,7 @@ render(ctx, scene, { width, height, theme: "dark", units: "bb", anonymize, overl
 - Each frame names the engine state it shows (`timeline.states[frame.state]`), so a caller can ask the engine for that step's `stats`.
 - `sceneAt` returns plain data with no sizes or colours, so one scene draws at any size, in either theme, in chips or big blinds.
 - `render` is deterministic: the same scene and options give the same pixels. It reads no clock and keeps no state, and it resets the drawing settings a caller left on the context, so it can share a context with other drawing. Only the caller's transform and clip apply.
-- `overlay` is the caller's slot for stats, equity by seat and the note text. The renderer places them and computes none of them.
+- `overlay` is the caller's slot for stats, equity by seat and the note text. The renderer places them and computes none of them. Equity is written to one decimal when the caller also passes `equityDecimals: equityDecimals(timeline, units)`, which is one answer for the whole hand (whether every stack it shows leaves room for the decimal); left out, the plates write whole percents.
 - The page must import `@hand-replayer/table/fonts.css`, which bundles the one font the table uses. `loadTableFonts` rejects when the font is not there, rather than let the table draw with a fallback. In a worker, add the faces to `self.fonts` and pass that as the second argument.
 
 The look is specified in [`docs/design/table.md`](../../docs/design/table.md). Fixture hands are in `src/fixtures`, and `/dev/table` in the web app (development builds only) scrubs them.

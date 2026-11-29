@@ -92,6 +92,18 @@ export const ROOM = {
 	potH: 5.9,
 	statsRow: 6.4,
 	noteBand: 14,
+	/**
+	 * The sizes a wide amount's extra room is worked out at (`roomFor` in
+	 * `render.ts`): the chip's radius and the Amount, Bet and Label levels as
+	 * they were before the parts were made smaller. They are kept apart from
+	 * `SIZE` and `TYPE` on purpose: a hand whose bet or pot is wider than the
+	 * usual room gets the room it had, so its unit and every seat and bet
+	 * stand where they stood, and changing a drawn size moves no layout.
+	 */
+	chipR: 1.6,
+	amountType: 3,
+	betType: 2.5,
+	labelType: 1.9,
 } as const;
 
 /** How much taller the board of a hand run twice is than its room for one row. */

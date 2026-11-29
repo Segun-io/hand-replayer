@@ -7,6 +7,7 @@ import {
 	advance,
 	boardAt,
 	buildTimeline,
+	equityDecimals,
 	loadTableFonts,
 	type Overlay,
 	render,
@@ -150,6 +151,8 @@ function overlayFor(
 			},
 		],
 		equity,
+		// One form for the whole hand, as the page and a video pass it.
+		equityDecimals: equityDecimals(timeline, units),
 	};
 }
 

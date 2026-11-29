@@ -12,7 +12,7 @@ import {
 	replay,
 	stats,
 } from "@hand-replayer/engine";
-import { buildTimeline, themes } from "@hand-replayer/table";
+import { buildTimeline, equityDecimals, themes } from "@hand-replayer/table";
 import { foldShows, foldShowsLate } from "@hand-replayer/table/fixtures";
 import { expect, type Page, test } from "@playwright/test";
 
@@ -482,6 +482,47 @@ test("equity on the flop matches the engine to within 0.1%, and is worked out in
 	expect(
 		Math.abs((await shown(8)) - headsUp.hands[1].equity * 100),
 	).toBeLessThanOrEqual(0.1);
+});
+
+test("the plates write equity in one form for the whole hand: it changes with the units, never with the step or with which cards are shown", async ({
+	page,
+}) => {
+	// The GGPoker hand: in dollars every stack has room for one decimal of
+	// equity beside it. In big blinds every step alone has too, until the
+	// last, where the winner's stack doesn't; so the whole hand is in whole
+	// percents from its first step.
+	const timeline = buildTimeline(gg);
+	const alone = (step: number) =>
+		equityDecimals({ record: gg, stills: [timeline.stills[step]] }, "bb");
+	const last = timeline.frames.length - 1;
+	expect(equityDecimals(timeline, "chips")).toBe(true);
+	expect(equityDecimals(timeline, "bb")).toBe(false);
+	expect([alone(0), alone(last)]).toEqual([true, false]);
+
+	await replayHand(page, ggText);
+	const canvas = table(page);
+	const form = (name: "decimal" | "whole") =>
+		expect(canvas).toHaveAttribute("data-equity-form", name);
+	await form("decimal");
+	await page.keyboard.press("b");
+	await expect(page.getByRole("switch", { name: "BB" })).toBeChecked();
+	await form("whole");
+	// Every known hand face up, and back: the same form.
+	await showAllCards(page).click();
+	await expect(showAllCards(page)).toBeChecked();
+	await form("whole");
+	for (let step = 1; step <= last; step++) {
+		await page.keyboard.press("ArrowRight");
+		await expect(canvas).toHaveAttribute("data-step", String(step));
+		await form("whole");
+	}
+	await showAllCards(page).click();
+	await expect(showAllCards(page)).not.toBeChecked();
+	await form("whole");
+	// In dollars the last step has the decimal, as the first had.
+	await page.keyboard.press("b");
+	await expect(page.getByRole("switch", { name: "BB" })).not.toBeChecked();
+	await form("decimal");
 });
 
 test("the keyboard steps, plays and switches to big blinds", async ({

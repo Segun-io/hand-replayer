@@ -399,10 +399,12 @@ describe("room for amounts", () => {
 		const layout = layoutFor(sceneAt(hand, 0), video);
 		expect(layout.fits).toBe(true);
 		// "6,295,000" at 2.3u is 9.1u wide in the table's font: with the chip
-		// and the padding the marker is 14.3u, in a room of 15.1u where the
-		// usual room is 12u.
+		// and the padding the marker is 14.3u. Its room is the 15.375u it had
+		// when it was drawn larger (the usual 12u and 2.5u for each of the 1.35
+		// em the amount is wider than six characters), not the 15.1u the drawn
+		// size would give.
 		const marker = 14.3 * layout.u;
-		expect(layout.seats[2].betRoom.w / layout.u).toBeCloseTo(15.1, 1);
+		expect(layout.seats[2].betRoom.w / layout.u).toBeCloseTo(15.375, 6);
 		// The button sits to the hero's left, level with the board.
 		const side = layout.seats[2];
 		expect(side.bet.x - marker / 2).toBeGreaterThan(
@@ -415,6 +417,118 @@ describe("room for amounts", () => {
 		expect(usual.seats[2].bet.x + (14.3 * usual.u) / 2).toBeGreaterThan(
 			usual.rooms.board.x,
 		);
+	});
+
+	it("lays a hand with wide amounts out as it was before the parts were made smaller", () => {
+		// The unit and where every seat and its bet stand, in px, as `main`
+		// had them before issue #107 (taken from `layoutFor` at ac919d9, whose
+		// parts were drawn at the sizes that are now the rooms'). A wide bet or
+		// pot takes the room it took then, so drawing a part at another size
+		// moves none of these. Each seat: its middle, then its bet's, to a
+		// hundredth of a pixel.
+		const pinned: [
+			record: typeof finalTable,
+			options: RenderOptions,
+			u: number,
+			seats: number[][],
+		][] = [
+			// The seven-figure final table on the desktop page.
+			[
+				finalTable,
+				{ width: 1040, height: 648 },
+				8.726214723636202,
+				[
+					[520, 570.337, 520, 482.202],
+					[243.188, 547.538, 283.995, 459.404],
+					[100.351, 324, 263.423, 324],
+					[243.188, 100.462, 283.995, 188.596],
+					[520, 77.663, 520, 165.798],
+					[796.812, 100.462, 756.005, 188.596],
+					[939.649, 324, 776.577, 324],
+					[796.812, 547.538, 756.005, 459.404],
+				],
+			],
+			// The same hand in big blinds, on the page at 768px.
+			[
+				finalTable,
+				{ width: 768, height: 553, units: "bb" },
+				6.592694598461806,
+				[
+					[384, 494.325, 384, 427.739],
+					[174.635, 458.943, 218.069, 392.356],
+					[75.816, 276.5, 194.484, 276.5],
+					[174.635, 94.057, 218.069, 160.644],
+					[384, 58.675, 384, 125.261],
+					[593.365, 94.057, 549.931, 160.644],
+					[692.184, 276.5, 573.516, 276.5],
+					[593.365, 458.943, 549.931, 392.356],
+				],
+			],
+			// Nine seats in big blinds on a phone: `12.5 BB` is wider than six
+			// characters' room.
+			[
+				nineHanded,
+				{ width: 360, height: 479, units: "bb" },
+				4.274963778751069,
+				[
+					[180, 381.103, 180, 337.926],
+					[82.892, 337.95, 130.709, 294.773],
+					[49.96, 264.69, 126.909, 256.154],
+					[55.651, 128.192, 132.601, 153.374],
+					[126.867, 49.321, 146.055, 92.498],
+					[233.133, 49.321, 213.945, 92.498],
+					[304.349, 128.192, 227.399, 153.374],
+					[310.04, 264.69, 233.091, 256.154],
+					[277.108, 337.95, 229.291, 294.773],
+				],
+			],
+			// A whole board run twice, in a 16:9 video with its stats strip.
+			[
+				runTwicePreflop,
+				{
+					...video,
+					overlay: { stats: [{ label: "SPR", value: "1" }] },
+				},
+				13.989637305699482,
+				[
+					[960, 955.492, 960, 814.197],
+					[510.799, 954.908, 518.742, 813.612],
+					[177.761, 695.36, 425.203, 618.023],
+					[303.719, 292.355, 413.836, 433.65],
+					[735.394, 214.041, 735.394, 355.337],
+					[1184.606, 214.041, 1184.606, 355.337],
+					[1616.281, 292.355, 1506.164, 433.65],
+					[1742.239, 695.36, 1494.797, 618.023],
+					[1409.201, 954.908, 1401.258, 813.612],
+				],
+			],
+		];
+		for (const [record, opts, u, seats] of pinned) {
+			const hand = buildTimeline(record);
+			const scene = sceneAt(hand, 0);
+			const layout = layoutFor(scene, opts);
+			// Each of these hands has an amount wider than the usual room.
+			expect(layout).not.toEqual(
+				layoutTable({
+					width: opts.width,
+					height: opts.height,
+					seats: record.seats.length,
+					statRows: opts.overlay?.stats ? 1 : 0,
+					note: scene.hasNotes,
+					...(scene.runs && { runs: { shared: scene.runs.shared } }),
+				}),
+			);
+			expect(layout.fits).toBe(true);
+			expect(layout.u).toBeCloseTo(u, 9);
+			expect(
+				layout.seats.map((seat) => [
+					seat.room.x + seat.room.w / 2,
+					seat.room.y + seat.room.h / 2,
+					seat.bet.x,
+					seat.bet.y,
+				]),
+			).toEqual(seats.map((seat) => seat.map((n) => expect.closeTo(n, 2))));
+		}
 	});
 
 	it("measures the amounts in the units they are drawn in", () => {
@@ -553,6 +667,7 @@ describe("overlay", () => {
 					{ label: "SPR", value: "0.4" },
 				],
 				equity: { 3: 0.0455, 4: 0.9318, 1: 0.5 },
+				equityDecimals: true,
 			},
 		}).texts();
 		expect(texts).toEqual(
@@ -569,6 +684,15 @@ describe("overlay", () => {
 		expect(formatRatio(4.55, "percent")).toMatch(/^4\.[56]%$/);
 		// Seat 1 has folded, so its equity is not shown.
 		expect(texts).not.toContain("50%");
+	});
+
+	it("writes equity in whole percents unless the caller asks for the decimal", () => {
+		const equity = { 3: 0.0455, 4: 0.9318 };
+		for (const overlay of [{ equity }, { equity, equityDecimals: false }]) {
+			const texts = draw(shoveScene, { overlay }).texts();
+			expect(texts).toEqual(expect.arrayContaining(["5%", "93%"]));
+			expect(texts.some((text) => /\.\d%$/.test(text))).toBe(false);
+		}
 	});
 
 	it("keeps the table where it is whether or not this step has a note", () => {

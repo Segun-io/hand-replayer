@@ -26,6 +26,7 @@ import {
 	type TableLayout,
 	TYPE,
 } from "./layout";
+import { boldWidth } from "./metrics";
 import { type TableTheme, type ThemeName, themes } from "./theme";
 import {
 	type Anchor,
@@ -35,6 +36,7 @@ import {
 	type SceneBoardCard,
 	type SceneSeat,
 	type Tag,
+	type Timeline,
 } from "./timeline";
 
 /** Amounts are drawn in chips (or the hand's currency) or in big blinds. */
@@ -49,6 +51,14 @@ export interface Overlay {
 	stats?: readonly { label: string; value: string }[];
 	/** Equity by seat number, from 0 to 1. Shown on the seat's stack line. */
 	equity?: Readonly<Record<number, number | null | undefined>>;
+	/**
+	 * Whether the plates write equity to one decimal (`56.4%`) or, left out
+	 * or false, to a whole percent (`56%`). It is one answer for a whole hand,
+	 * so pass what `equityDecimals` gives for the hand's timeline and units on
+	 * every scene of it: then no step of a replay writes one form beside
+	 * another's.
+	 */
+	equityDecimals?: boolean;
 	/**
 	 * Text for the note bubble. Leave it out to show the note the record has
 	 * on the current action; pass null to show none.
@@ -111,6 +121,13 @@ const widest = (texts: string[], tracking = 0) =>
  * an amount wider than that adds the width it is wider by. The amounts are
  * the whole hand's, in the units they are drawn in, so every step of a hand
  * gets the same layout.
+ *
+ * The widths are worked out at the room's own sizes (`ROOM.chipR` and its
+ * three type levels), not at the sizes the parts are drawn at (`SIZE`,
+ * `TYPE`), which are smaller: a wide amount keeps the room it had before
+ * the parts were made smaller (issue #107), so the unit and every seat and
+ * bet of such a hand stand where they stood. `render.test.ts` pins layouts
+ * of wide-amount hands to the numbers they had then.
  */
 function roomFor(scene: Scene, units: Units) {
 	const amount = (n: number) => formatAmount(n, scene, units);
@@ -119,33 +136,75 @@ function roomFor(scene: Scene, units: Units) {
 		pots.map((list) => amount(list.reduce((a, b) => a + b, 0))),
 	);
 	const potLine =
-		2 * SIZE.chipR +
+		2 * ROOM.chipR +
 		0.8 +
-		TYPE.label * widthOf("POT", 0.06) +
+		ROOM.labelType * widthOf("POT", 0.06) +
 		0.9 +
-		TYPE.amount * total;
+		ROOM.amountType * total;
 	const underLine =
-		TYPE.label *
+		ROOM.labelType *
 		widest(
 			pots.map((list) => sidePotsText(list, amount)),
 			0.06,
 		);
 	return {
 		betW:
-			ROOM.betW + TYPE.bet * Math.max(0, widest(bets.map(amount)) - BET_ROOM),
+			ROOM.betW +
+			ROOM.betType * Math.max(0, widest(bets.map(amount)) - BET_ROOM),
 		potW: ROOM.potW + Math.max(0, Math.max(potLine, underLine) - POT_ROOM),
 	};
 }
 /** What `ROOM.betW` and `ROOM.potW` have room for. */
 const BET_ROOM = widthOf("00,000");
-const POT_ROOM = TYPE.label * widthOf("MAIN 00,000  ·  SIDE 00,000", 0.06);
+const POT_ROOM = ROOM.labelType * widthOf("MAIN 00,000  ·  SIDE 00,000", 0.06);
 
 /**
- * How far an equity stays from the stack on its plate, in `u`. Where the
- * plates of a step can't all keep it with one decimal, they write whole
- * percents.
+ * The least an equity written to one decimal keeps from the stack on its
+ * plate, in `u`, and the widest such equity there is: the room a hand's
+ * stacks are asked for (`equityDecimals`).
  */
-const EQUITY_GAP = 0.8;
+const EQUITY_GAP = 0.4;
+const WIDEST_EQUITY = "44.4%";
+
+/**
+ * Whether the plates of a hand write equity to one decimal, as the page's
+ * table of players does, or to a whole percent. It is decided once for the
+ * hand, as its room for amounts is (`roomFor`), so a replay keeps one form
+ * from its first step to its last, in motion and standing still, and the
+ * page and a video of the same hand agree.
+ *
+ * One decimal needs every stack the hand shows on a settled step, written
+ * in `units`, to leave `EQUITY_GAP` beside the widest percentage on the
+ * shortest stack line there is: the plate of a player to act, whose text
+ * starts after the bar. Whose stack it is, whether that seat is to act or
+ * has folded, and what the equity is don't count, so the answer depends on
+ * the record and the units alone: not on the step, not on which hands are
+ * face up (`showCards`), not on the equity the caller has worked out so
+ * far, and not on the canvas. It may differ between chips and big blinds,
+ * since the same stack is another text in each.
+ *
+ * The widths are the font's advances (`metrics.ts`), which a canvas draws
+ * at or a little under, so the room is never less than worked out here.
+ */
+export function equityDecimals(
+	hand: {
+		record: Pick<Timeline["record"], "currency" | "bb">;
+		stills: readonly { seats: Readonly<Record<number, { stack: number }>> }[];
+	},
+	units: Units = "chips",
+): boolean {
+	const line = SIZE.plateW - 2 * SIZE.platePad - SIZE.bar;
+	const room = line - EQUITY_GAP - TYPE.bet * boldWidth(WIDEST_EQUITY);
+	const stacks = new Set(
+		hand.stills.flatMap((still) =>
+			Object.values(still.seats).map((seat) => seat.stack),
+		),
+	);
+	return [...stacks].every(
+		(stack) =>
+			TYPE.amount * boldWidth(formatAmount(stack, hand.record, units)) <= room,
+	);
+}
 /** Where the middle of a plate's two lines is, in `u` below its top edge. */
 const PLATE_LINES = { name: 2.1, stack: 4.55 };
 
@@ -427,22 +486,12 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 		const equity = options.overlay?.equity?.[seat.seat];
 		return typeof equity === "number" && !seat.folded ? equity : null;
 	};
-	// Equity is written to one decimal, as the page's table of players has
-	// it, where every plate of the step has room for it beside its stack;
-	// otherwise every plate writes a whole percent.
-	const barOf = (seat: SceneSeat) => (seat.toAct ? SIZE.bar * u : 0);
-	const stackLine = (SIZE.plateW - 2 * SIZE.platePad) * u;
-	const oneDecimal = (equity: number) => formatRatio(equity * 100, "percent");
-	const decimals = scene.seats.every((seat) => {
-		const equity = equityOf(seat);
-		return (
-			equity === null ||
-			textWidth(ctx, amount(seat.stack), stackStyle(theme.text)) +
-				EQUITY_GAP * u +
-				textWidth(ctx, oneDecimal(equity), equityStyle) <=
-				stackLine - barOf(seat)
-		);
-	});
+	// Equity is written in the one form the caller passes for the whole hand
+	// (`equityDecimals`): to one decimal, as the page's table of players has
+	// it, or to a whole percent. Nothing of this scene decides it.
+	const equityText = options.overlay?.equityDecimals
+		? (equity: number) => formatRatio(equity * 100, "percent")
+		: (equity: number) => `${Math.round(equity * 100)}%`;
 
 	const drawSeat = (seat: SceneSeat, i: number) => {
 		const slot = slotOf(i);
@@ -458,7 +507,7 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 			lit ? 0.4 * u : hairline,
 		);
 		// The player to act also gets a bar, so the cue is not colour alone.
-		const bar = barOf(seat);
+		const bar = seat.toAct ? SIZE.bar * u : 0;
 		if (bar) fillLeftBar(ctx, plate, radius, bar, theme.accent);
 		const left = plate.x + bar + SIZE.platePad * u;
 		const right = plate.x + plate.w - SIZE.platePad * u;
@@ -496,13 +545,7 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 		drawText(ctx, amount(seat.stack), left, stackY, stackStyle(ink));
 		const equity = equityOf(seat);
 		if (equity !== null)
-			drawText(
-				ctx,
-				decimals ? oneDecimal(equity) : `${Math.round(equity * 100)}%`,
-				right,
-				stackY,
-				equityStyle,
-			);
+			drawText(ctx, equityText(equity), right, stackY, equityStyle);
 
 		// The dealer button goes under the tag: where a tag is too wide to clear
 		// it, the amount on the tag stays whole.
@@ -538,8 +581,9 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 				? Math.max(SIZE.mark * u, textWidth(ctx, runs, mark) + 1.2 * u)
 				: 0;
 			// Under a plate that has the dealer button on this edge, the tag
-			// moves aside as far as it must to clear the button, and no further
-			// than the seat's room.
+			// moves aside as far as it must to clear the button, when it then
+			// still lies in the seat's room. A tag too wide for the room beside
+			// the button stays centred under its plate, over the button.
 			let aside = 0;
 			if (seat.seat === scene.buttonSeat && slot.button.y > plate.y) {
 				const reach = (SIZE.buttonR + 0.3) * u;
@@ -547,16 +591,16 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 					slot.tag.x - (w + markW) / 2,
 					slot.tag.x + (w + markW) / 2,
 				];
-				aside =
+				const clear =
 					slot.button.x > slot.tag.x
-						? Math.max(
-								Math.min(0, slot.button.x - reach - to),
-								slot.room.x - from,
-							)
-						: Math.min(
-								Math.max(0, slot.button.x + reach - from),
-								slot.room.x + slot.room.w - to,
-							);
+						? Math.min(0, slot.button.x - reach - to)
+						: Math.max(0, slot.button.x + reach - from);
+				const slack = 0.001 * u;
+				if (
+					from + clear >= slot.room.x - slack &&
+					to + clear <= slot.room.x + slot.room.w + slack
+				)
+					aside = clear;
 			}
 			const centre = slot.tag.x + aside + markW / 2;
 			const box = {

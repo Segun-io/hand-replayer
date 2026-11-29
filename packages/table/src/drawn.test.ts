@@ -1,11 +1,17 @@
+import { formatRatio } from "@hand-replayer/engine";
 import { describe, expect, it } from "vitest";
 import { drawn, type Mark, within } from "../test/drawn";
 import { textWidthEm } from "../test/font";
 import { crowdedHand } from "../test/hands";
-import { headsUpCash } from "./fixtures";
+import { fixtures, headsUpCash } from "./fixtures";
 import { overlaps, type Rect, SIZE, type TableLayout, TYPE } from "./layout";
 import { positionNames } from "./positions";
-import { layoutFor, type RenderOptions, statsPerRow } from "./render";
+import {
+	equityDecimals,
+	layoutFor,
+	type RenderOptions,
+	statsPerRow,
+} from "./render";
 import { buildTimeline, type Scene, sceneAt } from "./timeline";
 
 /**
@@ -74,13 +80,21 @@ interface Case {
 	units: "chips" | "bb";
 	showCards: "shown" | "known";
 	theme: "dark" | "light";
+	/**
+	 * Whether the record names who won. Without it no pot is paid, so no
+	 * stack grows past 100.4 big blinds and the plates write equity to one
+	 * decimal for the whole hand; with it the winner's stack is too long for
+	 * that and they write whole percents.
+	 */
+	decided: boolean;
 }
 
 /**
  * How often the dealer's tag was checked against the button, and how often
- * it was wider than the room beside the button (see `check`).
+ * it was wider than the room beside the button (see `check`); and how many
+ * equities were checked on their plates in each form.
  */
-const counts = { cleared: 0, tooWide: 0 };
+const counts = { cleared: 0, tooWide: 0, decimal: 0, whole: 0 };
 
 /** Fails with `what` unless `ok`. The text is only built for a failure. */
 function must(ok: boolean, what: () => string): asserts ok {
@@ -150,8 +164,20 @@ function check(
 				);
 			}
 		}
+		// The equity is in the hand's one form, whatever the step.
+		for (const text of texts.map((m) => m.text ?? ""))
+			if (text.endsWith("%")) {
+				const decimal = equity[seat.seat] === 0.9994 ? "99.9%" : "79.1%";
+				const form = options.overlay?.equityDecimals ? decimal : "";
+				must(
+					text === (form || `${Math.round(equity[seat.seat] * 100)}%`),
+					() => `${where}: seat ${seat.seat}'s equity reads ${text}`,
+				);
+				counts[form ? "decimal" : "whole"]++;
+			}
 		// The dealer button and the seat's tag don't touch, as long as the tag
 		// is no wider than the room beside the button: 16.85u of the seat's 20u.
+		// A wider tag stays centred under its plate, over the button.
 		if (seat.seat === scene.buttonSeat && seat.tag) {
 			const r = SIZE.buttonR * u;
 			const button = {
@@ -178,7 +204,13 @@ function check(
 						!overlaps(box, button),
 						() => `${where}: the dealer's tag touches the button`,
 					);
-			} else counts.tooWide++;
+			} else {
+				counts.tooWide++;
+				must(
+					Math.abs((from + to) / 2 - slot.tag.x) < 0.01 * u,
+					() => `${where}: the dealer's wide tag is not centred`,
+				);
+			}
 		}
 	}
 	return parts.length;
@@ -195,14 +227,22 @@ function checkHand(
 	[name, width, height, video]: (typeof shapes)[number],
 	c: Case,
 ): number {
-	const record = crowdedHand(c.seats, c.allIn, c.twice, c.button);
+	const whole = crowdedHand(c.seats, c.allIn, c.twice, c.button);
+	// With no showdown on record and two hands known at most, nobody can be
+	// said to have won: the hand stops with its pots in the middle.
+	const { showdown: _, ...open } = whole;
+	const record = c.decided ? whole : open;
 	const timeline = buildTimeline(record, { showCards: c.showCards });
 	const options: RenderOptions = {
 		width,
 		height,
 		theme: c.theme,
 		units: c.units,
-		overlay: { equity, ...(video && { stats }) },
+		overlay: {
+			equity,
+			equityDecimals: equityDecimals(timeline, c.units),
+			...(video && { stats }),
+		},
 	};
 	const where = `${name}, ${JSON.stringify(c)}`;
 	// A hand is laid out once: every step has the same layout.
@@ -226,20 +266,34 @@ function checkHand(
  * card, the flop, and the flop and turn). Amounts, the button's seat, the
  * theme and which cards are face up don't depend on the rest, so the six
  * hands take them in turn: the button is on the hero's plate at the bottom,
- * or on a seat across the table, where the tag hangs from its corner.
+ * or on a seat across the table, where the tag hangs from its corner. Two
+ * more are the same hand with no winner on record, in dollars and in big
+ * blinds, whose plates write equity to one decimal (see `Case.decided`).
  */
 const hands = (seats: number): Case[] => {
 	const across = 1 + Math.floor(seats / 2);
-	return [
-		["preflop", false, "chips", 1, "known", "dark"],
-		["preflop", true, "bb", across, "shown", "light"],
-		["flop", false, "bb", 1, "shown", "dark"],
-		["flop", true, "chips", across, "known", "light"],
-		["turn", false, "chips", across, "shown", "light"],
-		["turn", true, "bb", 1, "shown", "dark"],
-	].map(
-		([allIn, twice, units, button, showCards, theme]) =>
-			({ seats, allIn, twice, units, button, showCards, theme }) as Case,
+	return (
+		[
+			["preflop", false, "chips", 1, "known", "dark", true],
+			["preflop", true, "bb", across, "shown", "light", true],
+			["flop", false, "bb", 1, "shown", "dark", true],
+			["flop", true, "chips", across, "known", "light", true],
+			["turn", false, "chips", across, "shown", "light", true],
+			["turn", true, "bb", 1, "shown", "dark", true],
+			["flop", false, "bb", across, "known", "light", false],
+			["turn", false, "chips", 1, "known", "dark", false],
+		] as const
+	).map(
+		([allIn, twice, units, button, showCards, theme, decided]): Case => ({
+			seats,
+			allIn,
+			twice,
+			units,
+			button,
+			showCards,
+			theme,
+			decided,
+		}),
 	);
 };
 
@@ -260,10 +314,81 @@ describe("everything drawn has room", () => {
 	it("kept the dealer's tag clear of the button wherever the tag had the room", () => {
 		// Runs after the shapes above. A tag wider than 16.85u can't clear a
 		// button on its edge of the plate (`1+2 WINS 200.8 BB` is 18u): it
-		// moves as far as the seat's room lets it and is drawn over the button.
+		// stays centred under its plate and is drawn over the button.
 		expect(counts.cleared).toBeGreaterThan(3000);
 		expect(counts.tooWide).toBeGreaterThan(0);
 		expect(counts.tooWide).toBeLessThan(counts.cleared / 50);
+	});
+
+	it("checked equity on the plates in both forms: one decimal beside 100.4 BB, and whole percents", () => {
+		// Runs after the shapes above too.
+		expect(counts.decimal).toBeGreaterThan(10_000);
+		expect(counts.whole).toBeGreaterThan(10_000);
+	});
+
+	it("leaves a dealer's tag wider than its seat's room centred under the plate", () => {
+		// A seven-figure win on both runs, on the dealer's plate along the top
+		// of the table: `1+2 WINS $5,343,841.60` is 22.3u wide, in a room of
+		// 20u. Moving it aside for the button would push it further out on the
+		// other side, so it hangs where every other tag does: centred, 1.15u
+		// over the room on each side, as before the parts were made smaller.
+		const base = crowdedHand(6, "turn", true, 4);
+		const times = (n: number) => n * 6148;
+		const record = {
+			...base,
+			sb: times(base.sb),
+			bb: times(base.bb),
+			seats: base.seats.map((s) => ({ ...s, stack: times(s.stack) })),
+			actions: base.actions.map((a) =>
+				"amount" in a ? { ...a, amount: times(a.amount) } : a,
+			),
+		};
+		const timeline = buildTimeline(record);
+		const scene = sceneAt(timeline, timeline.duration);
+		const dealer = scene.seats.findIndex((s) => s.seat === scene.buttonSeat);
+		expect(scene.seats[dealer].tag).toMatchObject({
+			tone: "win",
+			runs: [1, 2],
+		});
+		for (const [width, height] of [
+			[1920, 1080],
+			[360, 479],
+		]) {
+			const options = { width, height };
+			const layout = layoutFor(scene, options);
+			const u = layout.u;
+			const slot =
+				layout.seats[
+					(dealer - first(scene) + scene.seats.length) % scene.seats.length
+				];
+			// The button is on the edge the tag hangs from.
+			expect(slot.button.y).toBeGreaterThan(slot.plate.y);
+			const marks = drawn(scene, options);
+			expect(marks.map((m) => m.text)).toContain("WINS $5,343,841.60");
+			const band = {
+				x: 0,
+				y: slot.tag.y - (SIZE.tagH * u) / 2,
+				w: width,
+				h: SIZE.tagH * u,
+			};
+			// The tag's boxes: those in its band that reach under its words.
+			const tag = marks.filter(
+				(m) =>
+					m.text === undefined &&
+					within(m, band) &&
+					Math.abs(m.x + m.w / 2 - slot.tag.x) < 12 * u,
+			);
+			const from = Math.min(...tag.map((m) => m.x));
+			const to = Math.max(...tag.map((m) => m.x + m.w));
+			// Wider than the room, and the same distance over it on each side.
+			expect((to - from) / u).toBeGreaterThan(22);
+			expect((to - from) / u).toBeLessThan(22.6);
+			expect((slot.room.x - from) / u).toBeCloseTo(
+				(to - slot.room.x - slot.room.w) / u,
+				2,
+			);
+			expect(((from + to) / 2 - slot.tag.x) / u).toBeCloseTo(0, 2);
+		}
 	});
 
 	it("checked a video with its stats above the table, in one row and in two", () => {
@@ -312,7 +437,11 @@ describe("everything drawn has room", () => {
 describe("the plate's stack line", () => {
 	const options: RenderOptions = { width: 360, height: 479 };
 	const hand = buildTimeline(headsUpCash);
-	/** The second step, with these stacks and equities, in dollars or big blinds. */
+	/**
+	 * The second step of a hand whose two stacks are these for its whole
+	 * length, with these equities, in dollars or big blinds: what each plate's
+	 * second line says, and the room on it.
+	 */
 	const lineOf = (
 		stacks: [number, number],
 		shares: [number, number],
@@ -320,10 +449,22 @@ describe("the plate's stack line", () => {
 	) => {
 		const scene = sceneAt(hand, hand.frames[1].settled);
 		const seats = scene.seats.map((seat, i) => ({ ...seat, stack: stacks[i] }));
+		const decimals = equityDecimals(
+			{
+				record: headsUpCash,
+				stills: [
+					{ seats: { 1: { stack: stacks[0] }, 2: { stack: stacks[1] } } },
+				],
+			},
+			units,
+		);
 		const full: RenderOptions = {
 			...options,
 			units,
-			overlay: { equity: { 1: shares[0], 2: shares[1] } },
+			overlay: {
+				equity: { 1: shares[0], 2: shares[1] },
+				equityDecimals: decimals,
+			},
 		};
 		const drawing = drawn({ ...scene, seats }, full);
 		const layout = layoutFor(scene, full);
@@ -334,6 +475,7 @@ describe("the plate's stack line", () => {
 				.sort((a, b) => a.x - b.x),
 		);
 		return {
+			decimals,
 			texts: lines.map((line) => line.map((m) => m.text)),
 			/** The room between the stack and the equity on each plate, in units. */
 			gaps: lines.map(
@@ -343,32 +485,65 @@ describe("the plate's stack line", () => {
 	};
 
 	it("writes equity to one decimal beside a stack of 100.4 big blinds, at 360px", () => {
-		// $1/$2: 100.4 BB is $200.80. The widest percentage is 99.9%, here on
-		// the plate of the player to act, whose line is the bar's width shorter.
+		// $1/$2: 100.4 BB is $200.80. `99.9%` is on the plate of the player to
+		// act, whose line is the bar's width shorter.
 		const line = lineOf([20080, 20080], [0.9994, 0.7912], "bb");
 		expect(line.texts).toEqual([
 			["100.4 BB", "99.9%"],
 			["100.4 BB", "79.1%"],
 		]);
-		// The tightest plate there is keeps 0.9u between them; the other 2.1u.
 		expect(line.gaps[0]).toBeCloseTo(0.9, 1);
 		expect(line.gaps[1]).toBeCloseTo(2.1, 1);
+		// The widest percentage there is, on the same plate: the least room an
+		// equity with a decimal ever has is just over the 0.4u it is promised.
+		const widest = lineOf([20080, 20080], [0.4444, 0.5556], "bb");
+		expect(widest.texts[0]).toEqual(["100.4 BB", "44.4%"]);
+		expect(widest.gaps[0]).toBeGreaterThanOrEqual(0.4);
+		expect(widest.gaps[0]).toBeCloseTo(0.45, 2);
 	});
 
-	it("writes whole percents on every plate when one stack leaves no room for the decimal", () => {
-		// "$1,234.56" beside "99.9%" would leave 0.65u, under the 0.8u an
-		// equity keeps from its stack.
+	it("asks the room for the widest percentage one decimal can write", () => {
+		// Every percentage from 0% to 100% in steps of a tenth: none is wider
+		// than `44.4%`, which `equityDecimals` keeps room for.
+		const width = (text: string) => textWidthEm(text, 700);
+		let widest = "";
+		for (let tenths = 0; tenths <= 1000; tenths++) {
+			const text = formatRatio(tenths / 10, "percent");
+			if (width(text) > width(widest)) widest = text;
+		}
+		expect(widest).toBe("44.4%");
+	});
+
+	it("writes whole percents on every plate of a hand in which one stack leaves no room for the decimal", () => {
+		// "$1,234.56" is 9.9u: beside "44.4%" on the plate of a player to act
+		// it would overlap, so the hand's plates write whole percents.
 		const line = lineOf([20080, 123456], [0.0006, 0.9994]);
+		expect(line.decimals).toBe(false);
 		expect(line.texts).toEqual([
 			["$200.80", "0%"],
 			["$1,234.56", "100%"],
 		]);
 		expect(line.gaps[1]).toBeCloseTo(1.5, 1);
-		// The same stack has room beside a narrower percentage.
+		// Also where a narrower percentage would have had the room: the form
+		// is the hand's, not the step's.
 		expect(lineOf([20080, 123456], [0.2088, 0.7912]).texts).toEqual([
-			["$200.80", "20.9%"],
-			["$1,234.56", "79.1%"],
+			["$200.80", "21%"],
+			["$1,234.56", "79%"],
 		]);
+	});
+
+	it("draws the line between one decimal and whole percents by the width of the stack", () => {
+		const form = (stack: number, units: "chips" | "bb") =>
+			lineOf([stack, stack], [0.5, 0.5], units).decimals;
+		// At $1/$2. Dollars up to three figures have the room; four don't.
+		expect(form(99999, "chips")).toBe(true);
+		expect(form(100000, "chips")).toBe(false);
+		// In big blinds: 100.4 and 99.75 have it, 121.25 doesn't.
+		expect(form(20080, "bb")).toBe(true);
+		expect(form(19950, "bb")).toBe(true);
+		expect(form(24250, "bb")).toBe(false);
+		// The same stack can have the room in one unit and not in the other.
+		expect([form(240000, "chips"), form(240000, "bb")]).toEqual([false, true]);
 	});
 
 	it("cuts no name sooner than the larger plate did", () => {
@@ -417,5 +592,112 @@ describe("the plate's stack line", () => {
 		expect(lefts(scene)).toHaveLength(2);
 		for (const [n, x] of lefts(scene).entries())
 			expect(x - lefts(waiting)[n]).toBeCloseTo(SIZE.bar * layout.u);
+	});
+});
+
+describe("the form of equity on the plates", () => {
+	const shapes: [number, number][] = [
+		[360, 479],
+		[1080, 1920],
+	];
+	/** An equity for every seat that reads differently in the two forms. */
+	const shares = Object.fromEntries(
+		seatCounts.concat(1).map((seat) => [seat, 0.7912] as const),
+	);
+	/** Every equity drawn on a plate, at each settled step and in motion. */
+	const equities = (
+		timeline: ReturnType<typeof buildTimeline>,
+		units: "chips" | "bb",
+		[width, height]: [number, number],
+	) => {
+		const options: RenderOptions = {
+			width,
+			height,
+			units,
+			overlay: {
+				equity: shares,
+				equityDecimals: equityDecimals(timeline, units),
+			},
+		};
+		const layout = layoutFor(sceneAt(timeline, 0), options);
+		return timeline.frames.flatMap((frame) =>
+			[0, 0.25, 0.5, 0.75, 1].flatMap((part) => {
+				const t = frame.start + part * (frame.settled - frame.start);
+				const marks = drawn(sceneAt(timeline, t), options);
+				return layout.seats.flatMap((slot) =>
+					plateTexts(marks, slot.plate).flatMap((m) =>
+						m.text?.endsWith("%") ? [m.text] : [],
+					),
+				);
+			}),
+		);
+	};
+	/** The same question about one step alone, as the plates once asked it. */
+	const stepAlone = (
+		timeline: ReturnType<typeof buildTimeline>,
+		step: number,
+		units: "chips" | "bb",
+	) =>
+		equityDecimals(
+			{ record: timeline.record, stills: [timeline.stills[step]] },
+			units,
+		);
+
+	it("is one for every frame of a hand whose stacks cross the line between the two mid-hand", () => {
+		// Six players with 100.4 BB each, which has room for the decimal, until
+		// the winner collects on the last step and has 434.6 BB, which doesn't.
+		const timeline = buildTimeline(crowdedHand(6, "turn", false));
+		const alone = timeline.frames.map((frame) =>
+			stepAlone(timeline, frame.step, "bb"),
+		);
+		expect(alone.at(-1)).toBe(false);
+		expect(alone.slice(0, -1).every(Boolean)).toBe(true);
+		expect(equityDecimals(timeline, "bb")).toBe(false);
+		for (const shape of shapes) {
+			const drawnEquities = equities(timeline, "bb", shape);
+			// Five moments of every step, and at least two plates on each.
+			expect(drawnEquities.length).toBeGreaterThan(10 * timeline.frames.length);
+			expect(new Set(drawnEquities)).toEqual(new Set(["79%"]));
+		}
+	});
+
+	it("is one for every frame of a hand whose stacks cross the line the other way", () => {
+		// The fixture with no winner on record: its stacks are too long for
+		// the decimal until the last two steps, when the chips are in.
+		const record = fixtures.find((f) => f.id === "no-winner")?.record;
+		if (!record) throw new Error("No such fixture");
+		const timeline = buildTimeline(record, { showCards: "known" });
+		const alone = timeline.frames.map((frame) =>
+			stepAlone(timeline, frame.step, "chips"),
+		);
+		expect(alone[0]).toBe(false);
+		expect(alone.at(-1)).toBe(true);
+		expect(new Set(equities(timeline, "chips", shapes[0]))).toEqual(
+			new Set(["79%"]),
+		);
+	});
+
+	it("is one decimal for every frame of a hand whose stacks all have the room", () => {
+		// The same six players with no winner on record: no stack ever grows.
+		const { showdown: _, ...open } = crowdedHand(6, "turn", false);
+		const timeline = buildTimeline(open);
+		expect(equityDecimals(timeline, "bb")).toBe(true);
+		for (const shape of shapes)
+			expect(new Set(equities(timeline, "bb", shape))).toEqual(
+				new Set(["79.1%"]),
+			);
+	});
+
+	it("is the same whichever cards are face up, on every table fixture", () => {
+		const forms = new Set<boolean>();
+		for (const { record } of fixtures)
+			for (const units of ["chips", "bb"] as const) {
+				const shown = buildTimeline(record, { showCards: "shown" });
+				const known = buildTimeline(record, { showCards: "known" });
+				expect(equityDecimals(known, units)).toBe(equityDecimals(shown, units));
+				forms.add(equityDecimals(shown, units));
+			}
+		// The fixtures have hands of both forms.
+		expect(forms).toEqual(new Set([true, false]));
 	});
 });
