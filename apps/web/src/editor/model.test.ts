@@ -15,7 +15,7 @@ import {
 import { describe, expect, test } from "vitest";
 import {
 	addAction,
-	addSeat,
+	addPlayer,
 	amountText,
 	bbText,
 	type Compiled,
@@ -40,7 +40,7 @@ import {
 	readPercent,
 	recordToSave,
 	removeFrom,
-	removeSeat,
+	removePlayer,
 	repost,
 	restorePosts,
 	setAmount,
@@ -555,22 +555,42 @@ describe("building the tournament hand", () => {
 		expect(d.board).toEqual({});
 	});
 
-	test("the players and the seats can change, and the button moves the blinds", () => {
+	test("the players and the seats can change, and the hero keeps their position", () => {
+		// Eight players in seats 1 to 8, the button in seat 1, the hero in seat 6.
 		let d = tournamentSetup();
-		d = removeSeat(d, 2);
-		expect(compile(d).positions).toMatchObject({ 1: "BTN", 3: "SB", 4: "BB" });
-		d = addSeat(d, 2);
+		expect(compile(d).positions).toMatchObject({ 1: "BTN", 6: "LJ" });
+		// A hand seated in order closes the gap: the players after the one who
+		// left move down a seat, and the hero is still the lojack.
+		d = removePlayer(d, 2);
+		expect(d.seats.map((s) => s.seat)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+		expect(d.seats.map((s) => s.name)).toEqual(
+			[1, 3, 4, 5, 6, 7, 8].map((n) => `Player ${n}`),
+		);
+		expect(d.heroSeat).toBe(5);
+		expect(compile(d).positions).toMatchObject({ 1: "BTN", 2: "SB", 5: "LJ" });
+		// A new player takes the next seat, and is a new player.
+		d = addPlayer(d);
 		expect(d.seats.map((s) => s.seat)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-		d = setButton(d, 8);
+		expect(d.seats[7].name).toBe("Player 9");
+		expect(compile(d).positions[5]).toBe("LJ");
+		// With no hero the form asks for the button, by player.
+		d = setButton(setHero(d, null), 8);
 		expect(compile(d).positions).toMatchObject({ 8: "BTN", 1: "SB", 2: "BB" });
-		// Fewer seats at the table: the hero's seat is gone, so nobody is the hero.
+		d = setHero(d, 5);
+		// Fewer seats at the table: the last players of the rows leave, never
+		// the hero, who is the first row.
 		d = setTableSize(d, 4);
-		expect(d.heroSeat).toBeNull();
-		expect(d.buttonSeat).toBe(1);
+		expect(d.seats.map((s) => s.name)).toEqual(
+			[6, 7, 8, 9].map((n) => `Player ${n}`),
+		);
+		expect(d.seats.map((s) => s.seat)).toEqual([1, 2, 3, 4]);
+		expect(d.heroSeat).toBe(1);
+		expect(d.seats[0].cards).toEqual(["Ah", "Ad"]);
 		expect(compile(d).problems).toEqual([]);
 		// Two players always stay.
 		d = setTableSize(d, 2);
-		expect(removeSeat(d, 1)).toBe(d);
+		expect(d.seats).toHaveLength(2);
+		expect(removePlayer(d, 1)).toBe(d);
 	});
 });
 
@@ -1109,13 +1129,21 @@ describe("an edit changes only what was changed (review R2)", () => {
 					(x) => setField(x, "straddle", x.straddle ? "" : "99"),
 				],
 				["the button", (x) => setButton(x, other)],
-				["the players at the table", (x) => removeSeat(x, other)],
+				["the players at the table", (x) => removePlayer(x, other)],
 				["the players at the table", (x) => setTableSize(x, 9)],
 			];
 			for (const [by, change] of changes) {
 				const changed = change(d);
 				const c = compile(changed);
-				expect(c.posts, by).toEqual({ kind: "replaced", by: [by] });
+				// The hero keeps their position when a player comes or goes, and
+				// the button moves to keep it: then the button changed too.
+				const button = changed.kept.own?.[changed.buttonSeat];
+				const moved =
+					by === "the players at the table" && button !== d.buttonSeat;
+				expect(c.posts, by).toEqual({
+					kind: "replaced",
+					by: moved ? ["the button", by] : [by],
+				});
 				// The hand that can be played now has the usual posts.
 				if (c.base) expect(c.base.actions).toEqual(standardPosts(c.base));
 				// Nothing of the record's own posts is lost.
@@ -1142,7 +1170,7 @@ describe("an edit changes only what was changed (review R2)", () => {
 		const hero = d.heroSeat as number;
 		expect(d.showdown.length).toBeGreaterThan(0);
 		for (const seat of d.seats.map((s) => s.seat)) {
-			const without = removeSeat(d, seat);
+			const without = removePlayer(d, seat);
 			if (seat === hero) expect(without.heroSeat).toBeNull();
 			expect(
 				compile(without).shown?.showdown?.some((e) => e.seat === seat),
@@ -1288,7 +1316,7 @@ describe("the smaller findings of the review", () => {
 									// The one hand that can't be: nothing left to straddle with.
 									expect(places(c), name).toEqual(["setup:straddle"]);
 									expect(c.problems[0].message, name).toMatch(
-										/^Seat \d would straddle, but the ante takes its whole stack\./,
+										/^Player \d would straddle, but the ante takes their whole stack\./,
 									);
 									stuck++;
 									continue;
@@ -1323,7 +1351,7 @@ describe("the smaller findings of the review", () => {
 			{
 				at: { tab: "setup", id: "straddle" },
 				message:
-					"Seat 1 would straddle, but the ante takes its whole stack. Leave the straddle empty, or give the seat more chips.",
+					"Player 1 would straddle, but the ante takes their whole stack. Leave the straddle empty, or give them more chips.",
 			},
 		]);
 		expect(c.next.kind).toBe("setup");

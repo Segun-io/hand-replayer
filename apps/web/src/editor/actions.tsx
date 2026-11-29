@@ -98,13 +98,20 @@ function streetRequest(
 	};
 }
 
-/** An action the timeline doesn't show, in words. */
+/**
+ * An action the timeline doesn't show, in words. A player who left the table
+ * is still named: their actions are theirs, and no seat number is shown.
+ */
 function inWords(
 	action: PlayAction,
 	names: Names,
 	amount: (n: number) => string,
+	draft: Draft,
 ) {
-	const who = names.full[action.seat] ?? `Seat ${action.seat}`;
+	const who =
+		names.full[action.seat] ??
+		(draft.kept.unseated?.[action.seat]?.name.trim() ||
+			"A player who left the table");
 	switch (action.type) {
 		case "fold":
 			return `${who} folds`;
@@ -196,7 +203,7 @@ export function Actions(props: ActionsProps) {
 							>
 								<p>
 									<span className="font-bold">
-										{inWords(unapplied[0], names, amount)}.
+										{inWords(unapplied[0], names, amount, draft)}.
 									</span>{" "}
 									{problemAt(`action-${compiled.applied}`)}
 									{unapplied.length > 1 &&
@@ -626,7 +633,7 @@ function Composer(props: ComposerProps) {
 						!target
 							? "Undo"
 							: target.kind === "action"
-								? `Undo: ${inWords(draft.actions[target.index], names, amount)}`
+								? `Undo: ${inWords(draft.actions[target.index], names, amount, draft)}`
 								: target.kind === "street"
 									? `Undo: the ${target.street}`
 									: "Undo: the showdown"
