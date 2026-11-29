@@ -26,10 +26,11 @@ interface Opened {
  * deleted or saved again somewhere else meanwhile, the editor says so and
  * offers to save the work as a new hand, or, once it was saved again, over
  * that version. A save sends the `updatedAt` the editor opened, so the
- * backend refuses one that would overwrite another save unseen. While
- * nothing has been changed on the page, there is no work to keep: a version
- * saved somewhere else opens in its place (the page may have opened on an
- * older one from its cache, coming back with the Back button, say).
+ * backend refuses one that would overwrite another save unseen. An editor
+ * that has just opened and not been touched (no change, no focus, no key or
+ * pointer input: "in use" in `docs/design/editor.md`) has no work to keep: a
+ * version saved somewhere else opens in its place (the page may have opened
+ * on an older one from its cache, coming back with the Back button, say).
  */
 export function EditSavedHand({ publicId }: { publicId: string }) {
 	const hand = useQuery(convexQuery(api.hands.get, { publicId }));
@@ -40,14 +41,8 @@ export function EditSavedHand({ publicId }: { publicId: string }) {
 	const record = hand.data?.record as HandRecord | undefined;
 	const updatedAt = hand.data?.updatedAt;
 	const [opened, setOpened] = useState<Opened | null>(null);
-	// Whether anything was changed in the open editor.
-	const dirty = useRef(false);
-	const onDirty = useMemo(
-		() => (is: boolean) => {
-			dirty.current = is;
-		},
-		[],
-	);
+	// Whether the open editor is in use; set by the editor.
+	const inUse = useRef<(() => boolean) | null>(null);
 	// The tab that is open, for a newer version opened in its place.
 	const tab = useRef<Tab | undefined>(undefined);
 	const onTab = useMemo(
@@ -60,14 +55,13 @@ export function EditSavedHand({ publicId }: { publicId: string }) {
 		alive && record && !newer(record) && editToken && updatedAt !== undefined
 			? { record, editToken, updatedAt }
 			: null;
-	useEffect(() => {
-		if (!openable) return;
-		setOpened((was) =>
-			!was || (!dirty.current && openable.updatedAt > was.updatedAt)
-				? openable
-				: was,
-		);
-	});
+	// Decided while drawing, so that an editor about to be replaced is never
+	// drawn with the newer version as one saved somewhere else.
+	if (
+		openable &&
+		(!opened || (openable.updatedAt > opened.updatedAt && !inUse.current?.()))
+	)
+		setOpened(openable);
 	// `null` is the server saying there is no such hand; while the answer is
 	// on its way, or the connection is down, nothing is known.
 	const stored = useMemo<Stored | null | undefined>(
@@ -91,7 +85,7 @@ export function EditSavedHand({ publicId }: { publicId: string }) {
 				opened={opened}
 				publicId={publicId}
 				stored={stored}
-				onDirty={onDirty}
+				inUse={inUse}
 				tab={tab.current}
 				onTab={onTab}
 			/>
@@ -131,7 +125,7 @@ function Loaded(props: {
 	opened: Opened;
 	publicId: string;
 	stored: Stored | null | undefined;
-	onDirty: (dirty: boolean) => void;
+	inUse: { current: (() => boolean) | null };
 	tab: Tab | undefined;
 	onTab: (tab: Tab) => void;
 }) {
@@ -146,7 +140,7 @@ function Loaded(props: {
 			initial={initial}
 			saved={saved}
 			stored={props.stored}
-			onDirty={props.onDirty}
+			inUse={props.inUse}
 			tab={props.tab}
 			onTab={props.onTab}
 		/>

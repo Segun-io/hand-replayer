@@ -12,6 +12,7 @@ import {
 } from "@hand-replayer/ui/components/dialog";
 import { Switch } from "@hand-replayer/ui/components/switch";
 import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
+import { ConvexHttpClient } from "convex/browser";
 import { useConvex } from "convex/react";
 import {
 	type CSSProperties,
@@ -53,6 +54,7 @@ import { usePlayback } from "@/replayer/use-playback";
 import { Actions } from "./actions";
 import { CardPicker, type PickerRequest } from "./card-picker";
 import { placeId } from "./fields";
+import { focusTaken, useInputCount } from "./in-use";
 import {
 	compile,
 	type Draft,
@@ -88,12 +90,14 @@ export interface Stored {
 
 /**
  * A save whose answer never came (the connection dropped on the way): it may
- * have been saved. `key` is the record it sent (`sentKey`), and `draft` the
- * draft it was made from.
+ * have been saved. `key` is the record it sent (`sentKey`), `draft` the draft
+ * it was made from, and `inputs` how much input had reached the page when it
+ * was sent (`useInputCount`).
  */
 interface Unanswered {
 	key: string;
 	draft: Draft;
+	inputs: number;
 }
 
 export type Tab = "setup" | "actions" | "preview";
@@ -118,16 +122,17 @@ const blankTimeline = () => {
  * `saved.updatedAt` is the version that was opened. `stored` is the hand as
  * the server has it now: `null` once it is deleted, missing while nothing is
  * known. When it is no longer the version this page's work is over, the work
- * stays, and can be saved over it or as a new hand. `onDirty` hears whether
- * anything was changed since the page opened, and `onTab` which tab is open,
- * so that a newer version can open in place of an untouched page on the
- * same tab.
+ * stays, and can be saved over it or as a new hand. `inUse` is given a
+ * function that says whether the page is in use (anything touched since it
+ * opened, `docs/design/editor.md`), and `onTab` hears which tab is open, so
+ * that a newer version can open in place of an untouched page on the same
+ * tab.
  */
 export function EditorPage(props: {
 	initial: Draft;
 	saved?: { publicId: string; editToken: string; updatedAt: number };
 	stored?: Stored | null;
-	onDirty?: (dirty: boolean) => void;
+	inUse?: { current: (() => boolean) | null };
 	tab?: Tab;
 	onTab?: (tab: Tab) => void;
 }) {
@@ -142,17 +147,31 @@ export function EditorPage(props: {
 	const [unanswered, setUnanswered] = useState<Unanswered[]>([]);
 	const unansweredRef = useRef(unanswered);
 	unansweredRef.current = unanswered;
-	const nowRef = useRef(now);
-	nowRef.current = now;
+	// A later version stored with the record of one of those saves: this
+	// page's own. Worked out here, not after the page is drawn, so that it is
+	// never shown, even for a moment, as saved somewhere else.
+	const own = useMemo(
+		() =>
+			saved && now && now.updatedAt > base
+				? (unanswered.find((s) => sameAsStored(s.key, now.record)) ?? null)
+				: null,
+		[saved, now, base, unanswered],
+	);
+	const ownAt = own && now ? now.updatedAt : null;
 	const known: Elsewhere | null =
 		now === null
 			? "deleted"
 			: // A version is always later than the one before it; an earlier
 				// one is the page not having heard yet.
-				now && now.updatedAt > base
+				now && now.updatedAt > base && ownAt === null
 				? "changed"
 				: null;
-	const elsewhere = known ?? (refusedAt !== null ? "changed" : null);
+	// A refusal that named this page's own version is no refusal.
+	const refused = refusedAt !== null && !(ownAt !== null && refusedAt <= ownAt);
+	const elsewhere = known ?? (refused ? "changed" : null);
+	// Said once a save whose answer was lost is seen stored, and the page
+	// stays because it is in use.
+	const [savedEarlier, setSavedEarlier] = useState(false);
 	// A deleted hand can't be saved over: what is here becomes a new hand.
 	const gone = elsewhere === "deleted";
 	const [initial] = useState(props.initial);
@@ -185,10 +204,20 @@ export function EditorPage(props: {
 		[],
 	);
 	const dirty = draft !== initial;
-	const { onDirty } = props;
-	useEffect(() => onDirty?.(dirty), [onDirty, dirty]);
 	const draftRef = useRef(draft);
 	draftRef.current = draft;
+	const inputs = useInputCount();
+	const { inUse } = props;
+	useLayoutEffect(() => {
+		if (!inUse) return;
+		inUse.current = () =>
+			draftRef.current !== initial || inputs.current > 0 || focusTaken();
+		return () => {
+			inUse.current = null;
+		};
+	}, [inUse, initial, inputs]);
+	// The last save this page sent over a saved hand.
+	const lastSent = useRef<Unanswered | null>(null);
 	// Set just before the page leaves on purpose, after a save.
 	const leaving = useRef(false);
 	const blocker = useBlocker({
@@ -278,21 +307,25 @@ export function EditorPage(props: {
 	};
 
 	/**
-	 * Whether the version stored at `at` is one this page saved, though it
-	 * never heard so: its record is exactly one a save sent without an answer.
-	 * Someone else's save is another record, unless it is the same hand to
-	 * the last value, which is then saved either way.
+	 * Whether the version stored at `at`, which a refusal named, is one this
+	 * page saved, though it never heard so: its record is exactly one a save
+	 * sent without an answer. Someone else's save is another record, unless
+	 * it is the same hand to the last value, which is then saved either way.
+	 *
+	 * The page may not have heard of that version yet (the refusal came
+	 * first), so the hand is read from the server as it is now. Not through
+	 * `convex.query`, which answers from the page's own subscription to the
+	 * hand while it has one, with the version the page already has: over HTTP,
+	 * which reads what is stored.
 	 */
 	const isOwn = async (target: { publicId: string }, at: number) => {
 		if (at === baseRef.current) return true;
 		const sent = unansweredRef.current;
 		if (!sent.length || !convex) return false;
-		let stored: Stored | null | undefined = nowRef.current;
-		if (stored?.updatedAt !== at)
-			stored = await convex
-				.query(api.hands.get, { publicId: target.publicId })
-				.then((hand) => hand as Stored | null)
-				.catch(() => null);
+		const stored = await new ConvexHttpClient(convex.url)
+			.query(api.hands.get, { publicId: target.publicId })
+			.then((hand) => hand as Stored | null)
+			.catch(() => null);
 		return (
 			!!stored &&
 			stored.updatedAt === at &&
@@ -300,18 +333,27 @@ export function EditorPage(props: {
 		);
 	};
 
-	// The page hears of a version it saved itself: the save is done, and the
-	// page goes on as a save does, unless there was more work since.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: runs when the server's version or the unanswered saves change.
+	// The page hears of a version it saved itself: the save is done. Only a
+	// page left exactly as it was when that save was sent goes on as a save
+	// does; one that is in use stays, and says the save went through.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs when a version is found to be this page's own.
 	useEffect(() => {
-		if (!saved || !now || now.updatedAt <= base) return;
-		const own = unanswered.find((s) => sameAsStored(s.key, now.record));
-		if (!own) return;
-		adopt(now.updatedAt);
-		if (saving || draftRef.current !== own.draft) return;
-		setFailure(null);
-		void leave(saved.publicId);
-	}, [now, unanswered]);
+		if (!saved || !own || ownAt === null) return;
+		const last = lastSent.current;
+		adopt(ownAt);
+		// A save on its way now is over the old version: refused, it goes
+		// over this one (`isOwn`).
+		if (saving) return;
+		// "Couldn't save the hand" is about that save, and wrong now.
+		if (last && unansweredRef.current.includes(last)) setFailure(null);
+		if (
+			own === last &&
+			draftRef.current === own.draft &&
+			inputs.current === own.inputs
+		)
+			return void leave(saved.publicId);
+		setSavedEarlier(true);
+	}, [own]);
 
 	/**
 	 * Saves the hand: over the version that was opened, or with `anyway` over
@@ -331,11 +373,17 @@ export function EditorPage(props: {
 		// A new hand is saved from the share dialog, after the person check.
 		if (!target) return setCreating(record);
 		setSaving(true);
+		setSavedEarlier(false);
 		const from = baseRef.current;
 		// The newest version this page has heard of: the refusal's, or the
 		// server's now.
 		const stored = Math.max(refusedAt ?? from, now?.updatedAt ?? from);
-		const sent: Unanswered = { key: sentKey(record), draft };
+		const sent: Unanswered = {
+			key: sentKey(record),
+			draft,
+			inputs: inputs.current,
+		};
+		lastSent.current = sent;
 		let over = anyway ? stored : from;
 		for (let retried = false; ; retried = true) {
 			try {
@@ -499,11 +547,12 @@ export function EditorPage(props: {
 						<ElsewhereNotice
 							ref={notice}
 							what={elsewhere}
-							refused={refusedAt !== null}
+							refused={refused}
 							onSaveAnyway={() => save({ anyway: true })}
 							onSaveAsNew={() => save({ asNew: true })}
 						/>
 					)}
+					<SavedEarlierNotice shown={savedEarlier && !elsewhere && !saving} />
 					{listed && compiled.problems.length > 0 && (
 						<ProblemList problems={compiled.problems} onGo={goToProblem} />
 					)}
@@ -717,6 +766,28 @@ function ElsewhereNotice(props: {
 					Save as a new hand
 				</Button>
 			</div>
+		</div>
+	);
+}
+
+/**
+ * Says that a save whose answer was lost did go through, once the page sees
+ * the hand stored with its record, while the page stays because it is in use.
+ * The status region is always there, so a screen reader hears what appears
+ * in it.
+ */
+function SavedEarlierNotice({ shown }: { shown: boolean }) {
+	return (
+		<div role="status">
+			{shown && (
+				<div className="mx-4 mt-3 border-l-4 border-primary bg-card px-3 py-2 text-[15px] leading-[1.4] sm:mx-6 lg:mx-4">
+					<p>
+						<span className="font-bold">Your earlier save went through.</span>{" "}
+						The hand is saved as it was when you pressed “Save changes”.
+						Anything you changed after that is still here, not saved yet.
+					</p>
+				</div>
+			)}
 		</div>
 	);
 }

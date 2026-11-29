@@ -23,9 +23,14 @@ function canonical(value: unknown): string {
 /**
  * What `hands:get` gives back for a record this page sent with a save, as
  * `sameAsStored` compares it. The backend stores what the record is as JSON,
- * after `migrate()`, so the same is done here. It also keeps only the fields
- * the engine knows; a record with any other field would not compare equal,
- * and the save would be taken for someone else's, as before (#77).
+ * after `migrate()`, so the same is done here. It then keeps only the fields
+ * the engine's types know (`known()` in `packages/backend/convex/hands.ts`),
+ * which is not done here. The records the editor builds itself have no other
+ * fields, but one opened from a hand stored before the backend did that may:
+ * `draftFromRecord` keeps its actions, board, showdown entries and source as
+ * they are, and `compile` sends them back. Such a save never compares equal,
+ * and if its answer is lost it is taken for someone else's, as before #77
+ * ("Save anyway" gets out of it). Nothing worse can come of a miss.
  */
 export function sentKey(record: HandRecord): string {
 	return canonical(migrate(JSON.parse(JSON.stringify(record))));
