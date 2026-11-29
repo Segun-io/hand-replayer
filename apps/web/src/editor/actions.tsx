@@ -34,6 +34,7 @@ import {
 	commaProblem,
 	type DealtStreet,
 	type Draft,
+	fitInsert,
 	fitNote,
 	isMoney,
 	legalAt,
@@ -340,6 +341,40 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 	// The limit that stopped the last key or paste, said until the next one
 	// goes in whole.
 	const [full, setFull] = useState<NoteLimit | null>(null);
+	// Both limits are kept here, not by `maxLength`, which counts code units
+	// and would cut inside a character: what doesn't fit of an input is left
+	// out, and the note's own text stays. An input that says before it goes
+	// in what it puts where (`insertedText`) is kept from going in when it
+	// doesn't fit, and what fits of it is put in by the browser, so the
+	// browser's undo history stays whole: one undo takes out what went in.
+	// Any other input, such as an input method's composition, is cut after
+	// it went in (`onChange` below), which rewrites the field.
+	const area = useRef<HTMLTextAreaElement>(null);
+	useEffect(() => {
+		const box = area.current;
+		if (!box) return;
+		const onBeforeInput = (event: InputEvent) => {
+			const data = insertedText(event);
+			if (data === null || !event.cancelable) return;
+			const start = box.selectionStart;
+			const end = box.selectionEnd;
+			const kept = fitInsert(box.value, start, end, data);
+			if (kept.kept === data) return;
+			event.preventDefault();
+			if (
+				kept.kept !== "" &&
+				!document.execCommand("insertText", false, kept.kept)
+			) {
+				// A browser that can't insert text by script: the field is
+				// written, as an input that is cut after it went in.
+				box.setRangeText(kept.kept, start, end, "end");
+				change((d) => setNote(d, index, box.value, box.selectionEnd));
+			}
+			setFull(kept.cut);
+		};
+		box.addEventListener("beforeinput", onBeforeInput);
+		return () => box.removeEventListener("beforeinput", onBeforeInput);
+	}, [change, index]);
 	// What the engine allows where this action is made.
 	const legal = useMemo(() => {
 		if (!sized || !compiled.shown) return undefined;
@@ -374,6 +409,7 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 					</span>
 				</div>
 				<textarea
+					ref={area}
 					id={noteId}
 					rows={3}
 					aria-describedby={
@@ -383,16 +419,14 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 					className={`${field} w-full resize-y px-3 py-2 text-[15px] leading-[1.4] placeholder:text-muted-foreground`}
 					value={note}
 					onChange={(event) => {
-						// Both limits are kept here, not by `maxLength`, which counts
-						// code units and would cut inside a character: what doesn't fit
-						// of a key or a paste is left out, and the note's own text stays.
-						const area = event.target;
-						const text = area.value;
-						const end = area.selectionEnd;
+						// An input that went in before it could be measured.
+						const box = event.target;
+						const text = box.value;
+						const end = box.selectionEnd;
 						const kept = fitNote(note, text, end);
 						if (kept.note !== text) {
-							area.value = kept.note;
-							area.setSelectionRange(kept.caret, kept.caret);
+							box.value = kept.note;
+							box.setSelectionRange(kept.caret, kept.caret);
 						}
 						setFull(kept.note === text ? null : kept.cut);
 						change((d) => setNote(d, index, text, end));
@@ -1083,4 +1117,35 @@ export function Key({
 			{children}
 		</kbd>
 	);
+}
+
+/**
+ * What an input will put in a note, said before it goes in, at the field's
+ * selection: a key, Enter, a paste or a drop. `null` for any other input,
+ * which is measured after it went in: an input method's composition (whose
+ * text changes until it ends, and which some browsers don't let a page
+ * refuse), a replacement such as autocorrect's, a spelling fix or the
+ * system's text replacement (which may replace text other than the
+ * selection), and the rest.
+ */
+function insertedText(event: InputEvent): string | null {
+	if (event.isComposing) return null;
+	let text: string | null | undefined;
+	switch (event.inputType) {
+		case "insertText":
+			text = event.data;
+			break;
+		case "insertLineBreak":
+		case "insertParagraph":
+			text = "\n";
+			break;
+		case "insertFromPaste":
+		case "insertFromDrop":
+			text = event.data ?? event.dataTransfer?.getData("text/plain");
+			break;
+		default:
+			return null;
+	}
+	// A text field holds its line breaks as one character.
+	return text == null ? null : text.replace(/\r\n?/g, "\n");
 }

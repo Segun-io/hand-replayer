@@ -819,6 +819,157 @@ test("a key or a paste at a note's limit never removes the note's own text", asy
 	);
 });
 
+test("a refused key, a cut paste and a cut drop leave the note's undo whole (review N9)", async ({
+	page,
+	context,
+}) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await openEditor(page);
+	await tab(page, "Actions").click();
+	await page.keyboard.press("f");
+	await log(page).getByRole("button", { name: "Player 4 folds" }).click();
+	const note = field(page, "Note");
+	const editor = log(page).locator("li", { has: note });
+	const full = editor.locator("[data-note-full]");
+	const caret = () =>
+		note.evaluate((box: HTMLTextAreaElement) => [
+			box.selectionStart,
+			box.selectionEnd,
+		]);
+	const caretAt = (at: number) =>
+		note.evaluate(
+			(box: HTMLTextAreaElement, at) => box.setSelectionRange(at, at),
+			at,
+		);
+	const paste = async (text: string) => {
+		await page.evaluate((t) => navigator.clipboard.writeText(t), text);
+		await page.keyboard.press("ControlOrMeta+V");
+	};
+	const undo = () => page.keyboard.press("ControlOrMeta+Z");
+	const redo = () => page.keyboard.press("ControlOrMeta+Shift+Z");
+
+	// Typed to the limit, the last part key by key: a refused key changes
+	// nothing, and undo still takes back what was typed before it.
+	await note.focus();
+	await page.keyboard.insertText("a".repeat(264));
+	await page.keyboard.insertText("b".repeat(10));
+	await page.keyboard.type("cccccc");
+	const typed = `${"a".repeat(264)}${"b".repeat(10)}${"c".repeat(6)}`;
+	await expect(note).toHaveValue(typed);
+	await page.keyboard.press("x");
+	await expect(full).toHaveAttribute("data-note-full", "length");
+	await expect(note).toHaveValue(typed);
+	await page.keyboard.press("Enter");
+	await expect(note).toHaveValue(typed);
+	expect(await caret()).toEqual([280, 280]);
+	await undo();
+	const undone = await note.inputValue();
+	expect(undone.length).toBeLessThan(280);
+	expect(undone.length).toBeGreaterThanOrEqual(264);
+	expect(typed.startsWith(undone)).toBe(true);
+	await expect(editor).toContainText(`${undone.length} / 280`);
+	await redo();
+	await expect(note).toHaveValue(typed);
+
+	// A paste cut to what fits: one undo takes out exactly what went in, and
+	// a redo puts it back, with the caret after it.
+	await note.fill("");
+	const note250 = `${"a".repeat(125)}${"b".repeat(125)}`;
+	await page.keyboard.insertText(note250);
+	await caretAt(125);
+	await paste("P".repeat(100));
+	const pasted = `${"a".repeat(125)}${"P".repeat(30)}${"b".repeat(125)}`;
+	await expect(note).toHaveValue(pasted);
+	expect(await caret()).toEqual([155, 155]);
+	await expect(full).toHaveAttribute("data-note-full", "length");
+	await expect(editor).toContainText("280 / 280");
+	await undo();
+	await expect(note).toHaveValue(note250);
+	expect(await caret()).toEqual([125, 125]);
+	await expect(editor).toContainText("250 / 280");
+	await redo();
+	await expect(note).toHaveValue(pasted);
+	expect(await caret()).toEqual([155, 155]);
+
+	// A full note selected and pasted over with a longer text comes back.
+	await note.fill("");
+	const own = `MY OWN NOTE ${"o".repeat(268)}`;
+	await page.keyboard.insertText(own);
+	await page.keyboard.press("ControlOrMeta+A");
+	const over = `PASTED OVER ${"p".repeat(300)}`;
+	await paste(over);
+	await expect(note).toHaveValue(over.slice(0, 280));
+	expect(await caret()).toEqual([280, 280]);
+	await undo();
+	await expect(note).toHaveValue(own);
+	expect(await caret()).toEqual([0, 280]);
+
+	// A text dropped at the start of a 276-character note keeps its first 4
+	// characters, where it was dropped, and one undo takes them out.
+	await note.fill("");
+	const note276 = "d".repeat(276);
+	await page.keyboard.insertText(note276);
+	await note.evaluate((box: HTMLTextAreaElement) => {
+		box.scrollTop = 0;
+	});
+	const at = await note.boundingBox();
+	if (!at) throw new Error("The note has no box.");
+	const cdp = await context.newCDPSession(page);
+	for (const type of ["dragEnter", "dragOver", "drop"] as const) {
+		await cdp.send("Input.dispatchDragEvent", {
+			type,
+			x: at.x + 14,
+			y: at.y + 12,
+			data: {
+				items: [{ mimeType: "text/plain", data: "DROPPED" }],
+				dragOperationsMask: 1,
+			},
+		});
+	}
+	await expect(note).toHaveValue(`DROP${note276}`);
+	expect(await caret()).toEqual([4, 4]);
+	await expect(editor).toContainText("280 / 280");
+	await undo();
+	await expect(note).toHaveValue(note276);
+
+	// What is put in never takes a character the note had with it (N10): a
+	// paste ending in a lone regional indicator, before the note's own one.
+	await note.fill("");
+	const flagHalf = `${"a".repeat(279)}🇷`;
+	await page.keyboard.insertText(flagHalf);
+	await caretAt(279);
+	await paste("xy🇫");
+	await expect(full).toHaveAttribute("data-note-full", "length");
+	await expect(note).toHaveValue(flagHalf);
+	expect(await caret()).toEqual([279, 279]);
+
+	// An input method's composition can't be refused before it goes in: below
+	// the limit it arrives whole and once, and at the limit the note stays.
+	await note.fill("e".repeat(100));
+	await caretAt(50);
+	for (const text of ["k", "か", "かn", "かん", "かんj", "かんじ"]) {
+		await cdp.send("Input.imeSetComposition", {
+			text,
+			selectionStart: text.length,
+			selectionEnd: text.length,
+		});
+	}
+	await cdp.send("Input.insertText", { text: "漢字" });
+	await expect(note).toHaveValue(`${"e".repeat(50)}漢字${"e".repeat(50)}`);
+	expect(await caret()).toEqual([52, 52]);
+	await note.fill("e".repeat(280));
+	await caretAt(50);
+	for (const text of ["k", "か"]) {
+		await cdp.send("Input.imeSetComposition", {
+			text,
+			selectionStart: text.length,
+			selectionEnd: text.length,
+		});
+	}
+	await cdp.send("Input.insertText", { text: "か" });
+	await expect(note).toHaveValue("e".repeat(280));
+});
+
 test("a stack waiting for the big blind can't be typed over, and comes back as it was", async ({
 	page,
 }) => {

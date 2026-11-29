@@ -1449,86 +1449,152 @@ export function setShowdown(
 /** Which of the note's limits stopped a change: characters, or code units. */
 export type NoteLimit = "length" | "units";
 
+/** What a change to a note keeps (`fitNote`, `fitInsert`). */
+export interface FittedNote {
+	/** The note after the change. */
+	note: string;
+	/** Of what was put in, what went in. */
+	kept: string;
+	/** Where the caret goes, in code units. */
+	caret: number;
+	/** The limit that cut what was put in, for a note that was within both. */
+	cut: NoteLimit | null;
+}
+
+const lowSurrogate = (unit: number) => unit >= 0xdc00 && unit <= 0xdfff;
+
 /**
- * What a change to a note keeps. The editor's own notes are within
- * `NOTE_LENGTH` and `NOTE_UNITS` (`noteFits`), and a change that would take
- * one past them keeps all the text it had: only what was typed or pasted is
- * cut, by whole characters as a reader sees them, so a key at the limit is
- * refused and a paste keeps what fits of its start, wherever the caret is.
- * A note past the limits, which only another program can have written, is
- * never cut: a change to it is taken only when it makes the note shorter.
- *
- * `end` is where what was put in ends in `text`, in code units (the caret
- * after the input, `selectionEnd`); without it the change is taken to be
- * where the two texts first differ, which can't tell where a paste of text
- * the note already repeats went. In what is returned, `caret` is where the
- * caret goes, in code units, and `cut` the limit that cut what was put in,
- * for a note that was within both.
+ * What putting `data` in place of the note's code units `start` to `end` (a
+ * key, a paste, a drop, with the selection it replaces) keeps. The editor's
+ * own notes are within `NOTE_LENGTH` and `NOTE_UNITS` (`noteFits`), and an
+ * input that would take one past them keeps all the text the note had, code
+ * unit for code unit: only what was put in is cut, at a whole character of
+ * it as a reader sees it, to the longest start of it with which the note
+ * still fits, joined to its neighbours as it will be. So a key at the limit
+ * is refused, a paste keeps what fits of its start wherever the caret is, and
+ * a character the note had is never taken with a part of the input it would
+ * join (a lone regional indicator, a combining mark or a skin tone at the
+ * code-unit cap). When none of it fits, nothing changes, not even the
+ * selection it was to replace. A note past the limits, which only another
+ * program can have written, is never cut: an input is taken only when it
+ * makes the note shorter or brings it within the limits.
  */
-export function fitNote(
+export function fitInsert(
 	old: string,
-	text: string,
-	end?: number,
-): { note: string; caret: number; cut: NoteLimit | null } {
-	if (noteFits(text))
-		return { note: text, caret: end ?? text.length, cut: null };
-	// The characters the old and the new text share at the start and the end:
-	// what is between them in the new text is what was put in.
-	const a = graphemes(old);
-	const b = graphemes(text);
-	let start = 0;
-	while (start < a.length && start < b.length && a[start] === b[start]) start++;
-	// What follows the caret wasn't put in, so it is shared when it can be.
-	const after =
-		end === undefined
-			? null
-			: text.length - Math.min(Math.max(end, 0), text.length);
-	let shared = 0;
-	let units = 0;
-	while (
-		shared < a.length &&
-		shared < b.length &&
-		a[a.length - 1 - shared] === b[b.length - 1 - shared] &&
-		(after === null
-			? a.length - shared > start && b.length - shared > start
-			: units < after)
-	) {
-		units += b[b.length - 1 - shared].length;
-		shared++;
-	}
-	// The start is then only as long as leaves the shared end its own.
-	start = Math.min(start, a.length - shared, b.length - shared);
-	const head = b.slice(0, start).join("");
-	const tail = b.slice(b.length - shared).join("");
+	start: number,
+	end: number,
+	data: string,
+): FittedNote {
+	const from = Math.min(Math.max(Math.min(start, end), 0), old.length);
+	const to = Math.min(Math.max(start, end, from), old.length);
+	return fitPut(old, old.slice(0, from), data, old.slice(to));
+}
+
+function fitPut(
+	old: string,
+	head: string,
+	put: string,
+	tail: string,
+): FittedNote {
+	const whole = head + put + tail;
+	const refused: FittedNote = {
+		note: old,
+		kept: "",
+		caret: head.length,
+		cut: null,
+	};
 	if (!noteFits(old)) {
-		return text.length < old.length
-			? { note: text, caret: text.length, cut: null }
-			: { note: old, caret: head.length, cut: null };
+		return noteFits(whole) || whole.length < old.length
+			? { note: whole, kept: put, caret: head.length + put.length, cut: null }
+			: refused;
 	}
-	const put = b.slice(start, b.length - shared);
-	let count = start + shared;
-	units = head.length + tail.length;
+	if (noteFits(whole))
+		return {
+			note: whole,
+			kept: put,
+			caret: head.length + put.length,
+			cut: null,
+		};
+	const chars = graphemes(put);
+	// As many whole characters as the counts allow, then fewer while the note,
+	// joined where they meet, still doesn't fit.
+	let count = noteLength(head + tail);
+	let units = head.length + tail.length;
 	let kept = 0;
-	let cut: NoteLimit = "length";
-	for (const char of put) {
-		if (count + 1 > NOTE_LENGTH) break;
-		if (units + char.length > NOTE_UNITS) {
-			cut = "units";
-			break;
-		}
+	for (const char of chars) {
+		if (count + 1 > NOTE_LENGTH || units + char.length > NOTE_UNITS) break;
 		count++;
 		units += char.length;
 		kept++;
 	}
-	// Characters can join where the kept text meets the rest (a lone regional
-	// indicator before another): the note is checked as it will be.
-	let note = head + put.slice(0, kept).join("") + tail;
-	while (kept > 0 && !noteFits(note)) {
-		kept--;
-		note = head + put.slice(0, kept).join("") + tail;
+	const note = (n: number) => head + chars.slice(0, n).join("") + tail;
+	while (kept > 0 && !noteFits(note(kept))) kept--;
+	// The limit the next character would pass.
+	const next = note(kept + 1);
+	const cut: NoteLimit | null =
+		put === "" ? null : noteLength(next) > NOTE_LENGTH ? "length" : "units";
+	// Nothing fits: the input is refused whole.
+	if (kept === 0 || !noteFits(note(kept))) return { ...refused, cut };
+	const went = chars.slice(0, kept).join("");
+	return {
+		note: note(kept),
+		kept: went,
+		caret: head.length + went.length,
+		cut,
+	};
+}
+
+/**
+ * The same, for a change already made: the note's text `old` became `text`,
+ * and what was put in ends at `end` in it, in code units (the caret after the
+ * input, `selectionEnd`). The note's own text is what the two share, by code
+ * units, at the start and after `end`; what is between them in `text` was
+ * put in. Without `end`, the change is taken to be where the two texts first
+ * differ, which can't tell where a paste of text the note already repeats
+ * went. It is the editor's way for an input it can't keep from going in,
+ * such as an input method's composition.
+ */
+export function fitNote(old: string, text: string, end?: number): FittedNote {
+	// What follows the caret wasn't put in, so it is shared when it can be.
+	const after =
+		end === undefined
+			? Number.POSITIVE_INFINITY
+			: text.length - Math.min(Math.max(end, 0), text.length);
+	const most = Math.min(old.length, text.length);
+	const shareHead = (limit: number) => {
+		let h = 0;
+		while (h < limit && old[h] === text[h]) h++;
+		// Never between the two halves of a surrogate pair.
+		if (h > 0 && h < text.length && lowSurrogate(text.charCodeAt(h))) h--;
+		return h;
+	};
+	const shareTail = (limit: number) => {
+		let t = 0;
+		while (t < limit && old[old.length - 1 - t] === text[text.length - 1 - t])
+			t++;
+		if (
+			t > 0 &&
+			t < text.length &&
+			lowSurrogate(text.charCodeAt(text.length - t))
+		)
+			t--;
+		return t;
+	};
+	let head: number;
+	let tail: number;
+	if (end === undefined) {
+		head = shareHead(most);
+		tail = shareTail(most - head);
+	} else {
+		tail = shareTail(Math.min(most, after));
+		head = shareHead(most - tail);
 	}
-	if (!noteFits(note)) return { note: old, caret: head.length, cut };
-	return { note, caret: note.length - tail.length, cut };
+	return fitPut(
+		old,
+		old.slice(0, head),
+		text.slice(head, text.length - tail),
+		old.slice(old.length - tail),
+	);
 }
 
 /** An action's note, as `fitNote` keeps it. */

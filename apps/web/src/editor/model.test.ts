@@ -23,6 +23,7 @@ import {
 	compile,
 	type Draft,
 	draftFromRecord,
+	fitInsert,
 	fitNote,
 	NOTE_LENGTH,
 	NOTE_UNITS,
@@ -1470,6 +1471,7 @@ describe("the smaller findings of the review", () => {
 					// A key in a full note is refused, and the caret stays where it was.
 					expect(put(full, at, key), `${kind} ${at} ${key}`).toEqual({
 						note: full,
+						kept: "",
 						caret: at,
 						cut: "length",
 					});
@@ -1501,6 +1503,7 @@ describe("the smaller findings of the review", () => {
 		const room = "a".repeat(NOTE_LENGTH - 1);
 		expect(put(room, 100, family)).toEqual({
 			note: `${"a".repeat(100)}${family}${"a".repeat(179)}`,
+			kept: family,
 			caret: 100 + family.length,
 			cut: null,
 		});
@@ -1524,7 +1527,7 @@ describe("the smaller findings of the review", () => {
 		const note = stacked.repeat(109);
 		expect(note).toHaveLength(4469);
 		const pasted = fitNote(note, `${stacked}${note}`, stacked.length);
-		expect(pasted).toEqual({ note, caret: 0, cut: "units" });
+		expect(pasted).toEqual({ note, kept: "", caret: 0, cut: "units" });
 		// Room for 11 more units: a family of three (8) goes in, a second doesn't.
 		const family = "👨‍👩‍👧";
 		const kept = fitNote(
@@ -1539,5 +1542,84 @@ describe("the smaller findings of the review", () => {
 		const many = fitNote("", tones.repeat(300));
 		expect(many.note).toBe(tones.repeat(235));
 		expect(many.cut).toBe("units");
+	});
+
+	test("what is put in never takes a character the note had with it (review N10)", () => {
+		// The review's first case: a paste ending in a lone regional indicator,
+		// before the note's own one at the limit, is refused, and the 🇷 stays.
+		const flagHalf = `${"a".repeat(279)}🇷`;
+		expect(noteLength(flagHalf)).toBe(NOTE_LENGTH);
+		const refused = { note: flagHalf, kept: "", caret: 279, cut: "length" };
+		expect(fitInsert(flagHalf, 279, 279, "xy🇫")).toEqual(refused);
+		expect(fitNote(flagHalf, `${"a".repeat(279)}xy🇫🇷`, 283)).toEqual(refused);
+		// With room for one, only the x goes in.
+		const room = `${"a".repeat(278)}🇷`;
+		expect(fitInsert(room, 278, 278, "xy🇫").note).toBe(`${"a".repeat(278)}x🇷`);
+		// The second: a combining acute typed at the 4,480 cap is refused, and
+		// the last e stays.
+		const tones = "👨🏻‍👩🏻‍👧🏻‍👦🏻";
+		const cap = `${tones.repeat(235)}${"e".repeat(15)}`;
+		expect(cap).toHaveLength(NOTE_UNITS);
+		const acute = fitInsert(cap, cap.length, cap.length, "\u0301");
+		expect(acute).toEqual({
+			note: cap,
+			kept: "",
+			caret: cap.length,
+			cut: "units",
+		});
+		expect(fitNote(cap, `${cap}\u0301`, cap.length + 1).note).toBe(cap);
+		// A skin tone after the note's own thumb, and a Thai mark after its ก,
+		// at the cap: refused, and the thumb and the ก stay.
+		const thumb = `${tones.repeat(235)}${"e".repeat(13)}👍`;
+		expect(thumb).toHaveLength(NOTE_UNITS);
+		expect(fitNote(thumb, `${thumb}🏽`, thumb.length + 2).note).toBe(thumb);
+		const ko = `${tones.repeat(235)}${"e".repeat(14)}ก`;
+		expect(ko).toHaveLength(NOTE_UNITS);
+		expect(fitInsert(ko, ko.length, ko.length, "\u0e48").note).toBe(ko);
+		// A paste ending in a zero-width joiner or a virama, before an emoji or
+		// a consonant of the note's at 280: refused, and they stay.
+		const emoji = `${"a".repeat(279)}👩`;
+		expect(fitInsert(emoji, 279, 279, "x👨\u200d").note).toBe(emoji);
+		const ka = `${"a".repeat(279)}क`;
+		expect(fitInsert(ka, 279, 279, "xक\u094d").note).toBe(ka);
+		// Below the limits the same marks join the note's characters as typed.
+		expect(fitInsert("e", 1, 1, "\u0301").note).toBe("e\u0301");
+		expect(fitInsert("🇷", 0, 0, "🇫").note).toBe("🇫🇷");
+		// A mark joining the note's last character at 280 adds no character,
+		// so it goes in.
+		const full = "a".repeat(NOTE_LENGTH);
+		expect(fitInsert(full, 280, 280, "\u0301").note).toBe(`${full}\u0301`);
+	});
+
+	test("an input over a selection keeps the note when none of it fits (review N9)", () => {
+		// A selected letter typed over with a family at the code-unit cap: the
+		// family doesn't fit, so the letter isn't taken either.
+		const tones = "👨🏻‍👩🏻‍👧🏻‍👦🏻";
+		const cap = `${tones.repeat(235)}${"e".repeat(15)}`;
+		const at = tones.length * 235;
+		expect(fitInsert(cap, at, at + 1, tones)).toEqual({
+			note: cap,
+			kept: "",
+			caret: at,
+			cut: "units",
+		});
+		// A paste over a selection takes the selection's place, as far as it fits.
+		const note = "a".repeat(NOTE_LENGTH);
+		const over = fitInsert(note, 130, 150, "P".repeat(50));
+		expect(over).toEqual({
+			note: `${note.slice(0, 130)}${"P".repeat(20)}${note.slice(150)}`,
+			kept: "P".repeat(20),
+			caret: 150,
+			cut: "length",
+		});
+		// A note over the limits takes an input only when it gets shorter.
+		const long = "n".repeat(5000);
+		expect(fitInsert(long, 0, 10, "x").note).toBe(`x${long.slice(10)}`);
+		expect(fitInsert(long, 0, 1, "xy")).toEqual({
+			note: long,
+			kept: "",
+			caret: 0,
+			cut: null,
+		});
 	});
 });
