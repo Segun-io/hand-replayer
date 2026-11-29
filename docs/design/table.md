@@ -256,11 +256,66 @@ A tag is on screen from the start of its step, so its whole step is the least it
 
 **Reduced motion** (`prefers-reduced-motion`). The caller draws only settled times, so nothing moves. On the page Play shows each step settled from the moment its move would have begun, for as long as the step takes with motion (its move and its hold over the speed, or its move and the note's reading time when that is longer): a hand plays as stills at the pace it has with motion, and Play ends as its last step appears, 18.1 s into the ordinary hand at 1×. Before, every step stood for 1 s over the speed whatever its kind, which was close to the pace of the old motion and would now be slower than the new (21 s to the last step of the same hand). A step taken by hand lands settled, and Play on the last step starts again on the deal, settled. The rows of a hand run twice are parted, or not, on a settled step; nothing moves between. The dev route goes from one settled step to the next once a second.
 
-**Where a sound would hang** (issue #109; nothing is built for it here). Every moment of the motion is a time on the timeline, in ms at 1×, which `realTimeAt` turns into real time at a speed. A step's `start` is the moment its action is announced: the tag is up and the chip has left the stack. Its `settled` is the moment everything has landed, 100ms later for a fold, a betting action or the blinds. Inside the longer steps each tween has its own two moments, `start + begin × (settled − start)` and the same with `finish`: a seat's cards arriving in the deal, each board card touching down, the pot leaving and reaching a stack.
+**Sound** hangs on these moments: every sound starts when its move starts (see "Sound" below). A step's `start` is the moment its action is announced: the tag is up and the chip has left the stack. Inside the longer steps each tween has its own two moments, `start + begin × (settled − start)` and the same with `finish`: a seat's cards leaving for it in the deal, each board card dropping, the pot leaving for a stack.
 
 A step with a note stands still for at least the note's **reading time**: 1 s and 50 ms a character (20 characters a second, an ordinary reading pace), no less than 2 s and no more than 15 s, in tenths of a second (`readingTime` in `timeline.ts`). Characters here are Unicode code points, not characters as a reader sees them; the editor's 280 and the paging count characters as a reader sees them. So a joined emoji is given more time than it takes to read: a family of three is five code points, and a note of 20 families holds 6 s where by its characters it would hold 2 s, and one of 56 families 15 s where it would hold 3.8 s; only a note long enough to reach 15 s either way, such as 280 families, holds the same. A Thai letter with its marks is also one character and several code points, but a Thai mark is a vowel or a tone, which a reader reads as a Latin reader reads a letter, so for Thai code points are arguably the fairer count: counting characters would take 2.6 s from a note of 95 Thai characters (147 code points, 8.4 s to 5.8 s) and 9 s from 100 letters with two marks each (15 s to 6 s). (That is from how the script works, not checked with a reader of Thai.) Counting characters would change the hold of every saved hand with such a note, so whether to, and whether only for joined emoji, is the owner's decision, not changed here (issue #93). The replay's speed doesn't shorten it: speed is for getting through the hand, and a note is no quicker to read at 4×. So at a speed the hold of a step lasts its own hold divided by the speed, or the reading time if that is longer (`holdLength`), and the moves still play at the speed. Times on the timeline stay in ms at normal speed; `timelineTimeAt` and `realTimeAt` turn real time at a speed into timeline time and back, and both the page's clock and every frame of a video go through them, so the two are the same replay. A 32-character note holds its step 2.6 s at any speed, where an action holds 0.7 s at 1× and 0.175 s at 4×. A note shown a page at a time (see Long content) shares its reading time among its pages by their characters, but every page has at least 1 s of it (`READING.page`), taken from the other pages in proportion to their shares; when there isn't 1 s for each, every page has the same share. A last page of a word or two, which by its characters would be on screen for a fraction of a second, is so on screen for a second, and in a video for 30 frames at 30 fps. This only moves where the pages turn: the step holds for as long as before, and a hand without notes, or with notes that fit one page, plays exactly as before (issue #63). Time goes to a note only where it can be read: a note of only white space has no reading time, and where notes aren't drawn at all, as in a video made with Notes off, the hand plays from `withoutNotes(timeline)`, at the length it has without its notes. The page, `/embed/` and the editor's preview always draw the note of the step on screen, so they always hold it.
 
 Numbers change when chips leave their source or land at their target, never in between. Under reduced motion, while a step with a note waits for it to be read, its time runs through the step's hold, where nothing moves, so a long note still turns its pages, each for its share and at least 1 s of the reading time; only the tweens are dropped.
+
+## Sound
+
+Added for issue #109 (the owner asked on 29 November whether actions can have sounds). The table makes a sound where it moves: each sound belongs to one move of the motion above, and starts when that move starts. Sound is a layer over the picture and changes nothing in it: every frame, every settled step, the pins in `settled.pins.json` and every video are what they were without it.
+
+Four rules hold:
+
+- **The project's own sounds.** Every sound is synthesised in the browser with the Web Audio API, from noise and sine waves, by the recipes below (`apps/web/src/replayer/sound/voices.ts`). The repo holds no audio file, and none may be added without a note of how it was made. Nothing is taken from another product, a poker client or a sound library.
+- **Quiet and dry, like the table's look.** Short sounds with a fast attack and an exponential decay, no reverb, no echo, no tone that rings on, nothing longer than a third of a second. The loudest, an all-in, peaks at −16 dBFS; most sit 4 to 10 dB under that. There is no music, no voice, and no sound for the page's own buttons.
+- **One sound a move, and fewer where moves are many.** An action has one sound. Cards have one each as they go out. A showdown and an award have one for the whole step, however many hands turn or stacks are paid. Two of the same sound at the same moment are one.
+- **A sound starts with its move, never on its own.** Each sound's start is a moment on the timeline (ms at 1×), so its place in real time comes from `realTimeAt` at the replay's speed, as every frame's does. A sound's own length and pitch are the same at every speed: only when it starts follows the speed.
+
+### What makes a sound
+
+The sounds are named in `SOUNDS` and the moments come from `soundCues(timeline)` in `packages/table/src/sounds.ts`, which reads only the frames and their tweens.
+
+| Step | Sound | Starts at | How many |
+| --- | --- | --- | --- |
+| Deal | `card` | each seat's `dealHole` move begins | one a seat: 2 to 9, over the deal's first 300ms |
+| Blinds and antes | `chip` | the step's start | one, for all the posts |
+| Fold (also a fold that shows) | `fold` | the step's start | one |
+| Check | `check` | the step's start | one |
+| Call, bet | `chip` | the step's start | one |
+| Raise | `raise` | the step's start | one |
+| All-in (a bet, raise or call that puts the player all in) | `allIn` | the step's start | one, in place of the action's own |
+| Street | `card` | each `dealBoard` move begins: 240ms, then 90ms apart | one a card: three for a flop, one for a turn or a river; the bets going to the pot first are silent |
+| Showdown | `turn` | the first hand that turns up (a `flip`, or the cards of a player who folded and shows sliding back face up) | one; a hand mucked makes none, and a showdown step that only mucks is silent |
+| Award | `award` | the first move of the pot to a winner's stack | one, however many winners |
+
+A hand run twice has the same sounds: the second run's cards are `card`s, and each run's award is an `award`. The board parting into two rows is silent.
+
+### The sounds
+
+Levels are the peak of each sound alone, in dBFS, rendered offline from the recipe (the browser test in `apps/web/e2e/sound.spec.ts` renders each and checks its peak within 1.5 dB of this table and its length). The page plays them through one master gain at these levels; there is no volume control: the device's volume is that.
+
+| Sound | What it is like | How it is made | Length | Peak |
+| --- | --- | --- | --- | --- |
+| `card` | A card landing on felt: a short dry snap | White noise through a band-pass at 2.4 kHz (Q 0.9), 2ms attack, exponential decay | 45ms | −24 dB |
+| `turn` | A card turned over: a flick and its landing | Two high-passed (3 kHz) noise snaps of 20ms, 40ms apart, the second softer | 65ms | −24 dB |
+| `fold` | Cards slid away: a soft swish that falls | Noise through a low-pass falling from 1.8 kHz to 400 Hz, 15ms attack | 120ms | −27 dB |
+| `check` | Two knuckle taps on the table | Two thuds 90ms apart, each a sine falling from 150 to 90 Hz over 40ms with a low-passed (800 Hz) noise touch, the second softer | 140ms | −20 dB |
+| `chip` | One clay chip set on another: a click | Two sine partials, 3.1 kHz and 5.3 kHz, decaying over 35ms and 20ms, over a 4ms high-passed noise click | 45ms | −20 dB |
+| `raise` | Two chips, one after the other | The `chip` recipe twice, 55ms apart, the second 6% higher | 100ms | −19 dB |
+| `allIn` | A stack pushed forward | Five chip clicks over 160ms at fixed pitches, each softer, over a sine thud at 110 Hz decaying over 120ms | 220ms | −16 dB |
+| `award` | The pot raked in | Six chip clicks over 260ms at fixed pitches with falling level, over a soft low-passed (600 Hz) noise slide | 320ms | −18 dB |
+
+The noise comes from a fixed seed, so a sound is the same sample for sample every time it is made.
+
+### When they play
+
+- **Playing.** A sound plays on the first frame the page draws at or after its moment, so it is never more than one frame (about 17ms at 60 Hz) behind the picture, and with it. At 4× the deal's cards come about 10ms apart and run together into one short riffle; the flop's three come 23ms apart. A note's reading time holds the step, and the sounds after it wait with the picture.
+- **A step forward** (the button, the right arrow key, also on the scrubber, a new action in the editor) plays that step's sounds once, as its move plays; a second press goes on to the next step's sounds from wherever the first had got to, and what the first had left unplayed is dropped with its move.
+- **Silent**: a step back, the scrubber dragged or clicked, a jump to a street, a row of the log, Pause, loading a hand, picking another hand, switching units, names or "Show all cards", an edit in the editor that is not a new action. Turning sound on plays nothing until the next move; nothing that was missed is played late.
+- **Reduced motion** gets sound as everyone else does: it is not motion. A step appears settled, all at once, and its sounds play as it appears, one of each (the flop is one `card`).
+- **Video**: the MP4 export has no audio track; the sound is the page's alone (a track of its own would be a new issue).
 
 ## Components and their states
 
