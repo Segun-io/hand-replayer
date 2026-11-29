@@ -9,41 +9,87 @@ export interface Rect extends Point {
 	h: number;
 }
 
-/** Sizes of the table's parts, in units of `u`. */
+/**
+ * Sizes of the table's parts as they are drawn, in units of `u`. Each is set
+ * here once; the brief (`docs/design/table.md`, "Sizes") lists them.
+ */
 export const SIZE = {
-	plateW: 20,
-	plateH: 7.5,
-	holeW: 6,
-	holeH: 8.4,
+	plateW: 18.5,
+	plateH: 6.8,
+	/** Padding left and right of a plate's text. */
+	platePad: 1.2,
+	/** The bar down the left edge of the plate of the player to act. */
+	bar: 0.7,
+	holeW: 5.4,
+	holeH: 7.6,
 	/** How much of a hole card stands above the plate. */
-	holeShow: 5.4,
+	holeShow: 4.9,
 	holeGap: 0.5,
-	boardW: 7.2,
-	boardH: 10,
+	boardW: 6.4,
+	boardH: 9,
 	boardGap: 0.8,
-	tagH: 2.8,
+	tagH: 2.6,
 	/** How far below the plate's bottom edge the middle of the tag hangs. */
 	tagDrop: 0.5,
-	/** Room kept for a bet marker: chip, gap and an amount of six characters. */
-	betW: 12,
-	betH: 3.4,
-	/** Room kept for the pot tag: two pots of six characters under the total. */
-	potW: 26,
-	chipR: 1.6,
-	buttonR: 1.5,
+	/** Height of a bet marker's amount tag. */
+	betH: 2.9,
+	chipR: 1.4,
+	buttonR: 1.35,
 	margin: 1.5,
-	potH: 3.5,
-	sidePotsH: 2.4,
-	statsRow: 6.4,
-	noteBand: 14,
+	potH: 3.1,
+	sidePotsH: 2.3,
+	/** Between the pot tag and the board under it. */
+	potGap: 1.1,
 	/** The side of a run mark, the square tag that names a run. */
-	mark: 2.8,
+	mark: 2.6,
+	/** From one line of a note to the next: 1.3 of the Name level. */
+	noteLine: 3.1,
+} as const;
+
+/** Type sizes, in units of `u` (the brief's "Type"). */
+export const TYPE = {
+	/** Stack, pot total, stats values. */
+	amount: 2.6,
+	/** Bet marker amount, equity. */
+	bet: 2.3,
+	/** Player name, note text. */
+	name: 2.4,
+	/** Action tags, run marks, the dealer button's letter. */
+	tag: 1.9,
+	/** Position, "POT", side pots, stats labels. No text is smaller. */
+	label: 1.9,
 } as const;
 
 /**
- * How much taller the centre block of a hand run twice is: a second row of
- * board cards and the gap above it.
+ * The room the layout keeps for each part, in units of `u`. The unit is the
+ * largest at which no room touches another, and every part is drawn smaller
+ * than its room, in its middle, so there is air around it. The rooms are the
+ * sizes the parts had before they were made smaller against the felt (issue
+ * #107): the unit, the felt and the place of every seat and bet are as they
+ * were, and only the parts shrank.
  */
+export const ROOM = {
+	/** A seat: plate, cards and tag. Its footprint is 18.5 by 13.5. */
+	seatW: 20,
+	seatH: 14.8,
+	/** A bet marker: chip, gap and an amount of six characters. */
+	betW: 12,
+	betH: 3.4,
+	/** The five board slots with their gaps, and a row of them. */
+	boardW: 39.2,
+	boardH: 10,
+	/** A second row of board cards, in a hand run twice, and the gap above it. */
+	secondRow: 10.8,
+	/** A run mark beside the rows, and its gap, when the runs share no card. */
+	mark: 3.6,
+	/** The pot tag: two pots of six characters under the total. */
+	potW: 26,
+	potH: 5.9,
+	statsRow: 6.4,
+	noteBand: 14,
+} as const;
+
+/** How much taller the board of a hand run twice is than its room for one row. */
 const SECOND_ROW = SIZE.boardH + SIZE.boardGap;
 
 export interface SeatSlot {
@@ -55,8 +101,12 @@ export interface SeatSlot {
 	bet: Point;
 	/** Centre of the dealer button, on the plate corner nearest the felt. */
 	button: Point;
-	/** Plate, cards and tag together. */
+	/** Plate, cards and tag together, as drawn. */
 	footprint: Rect;
+	/** The room kept for the seat, which no other part's room touches. */
+	room: Rect;
+	/** The room kept for the seat's bet marker, around `bet`. */
+	betRoom: Rect;
 }
 
 export interface TableLayout {
@@ -90,6 +140,8 @@ export interface TableLayout {
 	};
 	/** Centre of the bottom edge of the pot tag; the tag grows upwards. */
 	pot: Point;
+	/** The rooms kept for the board, with its run marks, and for the pot tag. */
+	rooms: { board: Rect; pot: Rect };
 	/** Band above the table for the stats strip, when stats are shown. */
 	stats: Rect | null;
 	/** Band below the table for the note, when the hand has notes. */
@@ -109,10 +161,10 @@ export interface LayoutInput {
 	note?: boolean;
 	/**
 	 * Room to keep for a bet marker, in `u`, when the hand's widest bet needs
-	 * more than `SIZE.betW`.
+	 * more than `ROOM.betW`.
 	 */
 	betW?: number;
-	/** The same for the pot tag, when it needs more than `SIZE.potW`. */
+	/** The same for the pot tag, when it needs more than `ROOM.potW`. */
 	potW?: number;
 	/**
 	 * Set for a hand run twice, with how many board cards both runs share.
@@ -213,69 +265,82 @@ export function ringPoint(rx: number, ry: number, f: number) {
 }
 
 function place(input: LayoutInput, u: number): TableLayout {
-	const { width, height, seats: count } = input;
+	const { width, height, seats: count, runs } = input;
 	const S = SIZE;
-	const betW = Math.max(S.betW, input.betW ?? 0);
-	const potW = Math.max(S.potW, input.potW ?? 0);
-	const top = (input.statRows ?? 0) * S.statsRow * u;
-	const bottom = input.note ? S.noteBand * u : 0;
+	const R = ROOM;
+	const betW = Math.max(R.betW, input.betW ?? 0);
+	const potW = Math.max(R.potW, input.potW ?? 0);
+	const top = (input.statRows ?? 0) * R.statsRow * u;
+	const bottom = input.note ? R.noteBand * u : 0;
 	const areaH = height - top - bottom;
 	const centre = { x: width / 2, y: top + areaH / 2 };
 
-	// A seat's footprint: cards above the plate, tag hanging below it.
+	// A seat's footprint: cards above the plate, tag hanging below it. It is
+	// drawn in the middle of the seat's room.
 	const above = S.plateH / 2 + S.holeShow;
 	const below = S.plateH / 2 + S.tagDrop + S.tagH / 2;
 	const footH = (above + below) * u;
 	const plateDrop = ((above - below) / 2) * u;
 
-	let rx = Math.max(u, width / 2 - (S.margin + S.plateW / 2) * u);
-	let ry = Math.max(u, areaH / 2 - S.margin * u - footH / 2);
+	// The ring the seats sit on: as wide and as tall as their rooms allow.
+	const roomH = R.seatH * u;
+	let rx = Math.max(u, width / 2 - (S.margin + R.seatW / 2) * u);
+	let ry = Math.max(u, areaH / 2 - S.margin * u - roomH / 2);
 	ry = Math.min(ry, rx * 1.85);
 	rx = Math.min(rx, ry * 2.3);
 
-	// The pot tag and the board, stacked around the centre of the table.
+	// The centre block: the pot tag, a gap, then the board, one row of cards
+	// or two in a hand run twice, stacked around the centre of the table.
+	// `stacked` gives the bottom of the pot tag and the top of the rows for a
+	// tag and rows of the given heights. The rooms are stacked the same way
+	// around the same centre, so what is drawn is in the middle of its room.
+	const stacked = (potH: number, rowsH: number) => {
+		const blockTop = centre.y - ((potH + S.potGap + rowsH) / 2) * u;
+		return { pot: blockTop + potH * u, rows: blockTop + (potH + S.potGap) * u };
+	};
+	const rowStep = SECOND_ROW * u;
+	const drawn = stacked(
+		S.potH + S.sidePotsH,
+		S.boardH + (runs ? SECOND_ROW : 0),
+	);
+	// A hand run twice: the one row is half a row below the top of the two it
+	// parts into. The pot tag stays above the upper row for the whole hand.
+	const blockTop = drawn.rows;
+	const boardTop = runs ? blockTop + rowStep / 2 : blockTop;
 	const boardW = (5 * S.boardW + 4 * S.boardGap) * u;
-	const boardTop = centre.y - 1.5 * u;
 	const board = Array.from({ length: 5 }, (_, i) => ({
 		x: centre.x - boardW / 2 + i * (S.boardW + S.boardGap) * u,
-		y: boardTop,
+		y: runs && i >= runs.shared ? blockTop : boardTop,
 		w: S.boardW * u,
 		h: S.boardH * u,
 	}));
-	// A hand run twice: the one row is where it always is, and the rows it
-	// parts into are half a row above and below it. The pot tag stays above
-	// the upper row for the whole hand.
-	const { runs } = input;
-	const rowStep = SECOND_ROW * u;
-	const blockTop = runs ? boardTop - rowStep / 2 : boardTop;
-	if (runs)
-		for (const [i, slot] of board.entries())
-			if (i >= runs.shared) slot.y = blockTop;
 	// A run mark stands before its run's first own card, towards the row's
 	// outer edge, where it clears the shared cards at mid-height. With no
 	// shared card it is outside the rows, which then need room at their sides.
-	const markRoom = runs?.shared === 0 ? (S.boardGap + S.mark) * u : 0;
 	const markAt = (y: number): Rect => ({
 		x: board[Math.min(runs?.shared ?? 0, 4)].x - (S.boardGap + S.mark) * u,
 		y,
 		w: S.mark * u,
 		h: S.mark * u,
 	});
-	const markInset = 1.8 * u;
-	const pot = { x: centre.x, y: blockTop - 1.1 * u };
-	const boardBlock = runs
-		? {
-				x: board[0].x - markRoom,
-				y: blockTop,
-				w: boardW + 2 * markRoom,
-				h: rowStep + S.boardH * u,
-			}
-		: { x: board[0].x, y: boardTop, w: boardW, h: S.boardH * u };
+	const markInset = 1.6 * u;
+	const pot = { x: centre.x, y: drawn.pot };
+	// The rooms of the board and of the pot tag, which seats and bets keep
+	// clear of. The room of one row starts 1.5u above the centre.
+	const markRoom = runs?.shared === 0 ? R.mark * u : 0;
+	const rowTop = centre.y - 1.5 * u;
+	const rowsTop = runs ? rowTop - (R.secondRow * u) / 2 : rowTop;
+	const boardBlock: Rect = {
+		x: centre.x - (R.boardW * u) / 2 - markRoom,
+		y: rowsTop,
+		w: R.boardW * u + 2 * markRoom,
+		h: (runs ? R.secondRow * u : 0) + R.boardH * u,
+	};
 	const potBlock = rect(
 		centre.x,
-		pot.y - ((S.potH + S.sidePotsH) * u) / 2,
+		rowsTop - S.potGap * u - (R.potH * u) / 2,
 		potW * u,
-		(S.potH + S.sidePotsH) * u,
+		R.potH * u,
 	);
 
 	const slotAt = (f: number): SeatSlot => {
@@ -291,24 +356,28 @@ function place(input: LayoutInput, u: number): TableLayout {
 			w: S.holeW * u,
 			h: S.holeH * u,
 		});
-		// The bet marker sits just clear of the footprint, towards the felt.
+		// The bet marker's room sits just clear of the seat's, towards the felt.
 		const reach = Math.min(
-			(((S.plateW + betW) / 2 + 1) * u) / Math.max(Math.abs(p.nx), 1e-6),
-			(footH / 2 + (S.betH / 2 + 1) * u) / Math.max(Math.abs(p.ny), 1e-6),
+			(((R.seatW + betW) / 2 + 1) * u) / Math.max(Math.abs(p.nx), 1e-6),
+			(roomH / 2 + (R.betH / 2 + 1) * u) / Math.max(Math.abs(p.ny), 1e-6),
 		);
 		const side = p.nx < -0.2 ? -1 : 1;
 		const corner = p.ny > 0.5 ? plate.y + plate.h : plate.y;
+		const bet = { x: cx + p.nx * reach, y: cy + p.ny * reach };
 		return {
 			plate,
 			cards: [card(0), card(1)],
 			tag: { x: cx, y: plate.y + plate.h + S.tagDrop * u },
-			bet: { x: cx + p.nx * reach, y: cy + p.ny * reach },
-			button: { x: cx + side * (plate.w / 2 - 0.4 * u), y: corner },
+			bet,
+			// Its middle is 0.75u inside the plate's side, so the button stays
+			// inside the seat's room.
+			button: { x: cx + side * (plate.w / 2 - 0.75 * u), y: corner },
 			footprint: rect(cx, cy, S.plateW * u, footH),
+			room: rect(cx, cy, R.seatW * u, roomH),
+			betRoom: rect(bet.x, bet.y, betW * u, R.betH * u),
 		};
 	};
-	const betRect = (slot: SeatSlot) =>
-		rect(slot.bet.x, slot.bet.y, betW * u, S.betH * u);
+	const betRect = (slot: SeatSlot) => slot.betRoom;
 	const hitsBlock = (slot: SeatSlot) =>
 		overlaps(betRect(slot), boardBlock, 0.5 * u) ||
 		overlaps(betRect(slot), potBlock, 0.5 * u);
@@ -336,14 +405,14 @@ function place(input: LayoutInput, u: number): TableLayout {
 		r.y + r.h <= area.y + area.h + 0.01;
 	const fits = seats.every(
 		(a, i) =>
-			inside(a.footprint) &&
+			inside(a.room) &&
 			!hitsBlock(a) &&
-			!overlaps(a.footprint, boardBlock, 0.5 * u) &&
+			!overlaps(a.room, boardBlock, 0.5 * u) &&
 			seats.every(
 				(b, j) =>
 					i === j ||
-					(!overlaps(a.footprint, b.footprint, 0.4 * u) &&
-						!overlaps(betRect(a), b.footprint, 0.3 * u) &&
+					(!overlaps(a.room, b.room, 0.4 * u) &&
+						!overlaps(betRect(a), b.room, 0.3 * u) &&
 						!overlaps(betRect(a), betRect(b), 0.3 * u)),
 			),
 	);
@@ -372,6 +441,7 @@ function place(input: LayoutInput, u: number): TableLayout {
 			},
 		}),
 		pot,
+		rooms: { board: boardBlock, pot: potBlock },
 		stats: top ? { x: 0, y: 0, w: width, h: top } : null,
 		note: bottom ? { x: 0, y: height - bottom, w: width, h: bottom } : null,
 		fits,
@@ -380,8 +450,9 @@ function place(input: LayoutInput, u: number): TableLayout {
 
 /**
  * The largest unit worth trying for a canvas of this size: the table's height
- * (60u and the bands) fills the canvas, or two facing seats with their bets
- * (66u) fill its width. The second row of a hand run twice counts as a band.
+ * (60u and the bands) fills the canvas, or the rooms of two facing seats and
+ * their bets (66u) fill its width. The room for the second row of a hand run
+ * twice counts as a band.
  */
 export function baseUnit(width: number, height: number, bands = 0): number {
 	return Math.min(width / 66, height / (60 + bands));
@@ -390,17 +461,18 @@ export function baseUnit(width: number, height: number, bands = 0): number {
 /**
  * Lays the table out for a canvas of any shape. Seats go around a stadium
  * ring, clockwise from the bottom centre and evenly spaced along it. The
- * parts are drawn as large as the canvas allows: the unit starts at its
- * largest and shrinks 3% at a time until nothing touches. Wider bet markers
- * or a wider pot tag (`betW`, `potW`) take their room the same way.
+ * unit is as large as the canvas allows: it starts at its largest and
+ * shrinks 3% at a time until no part's room (`ROOM`) touches another's.
+ * Wider bet markers or a wider pot tag (`betW`, `potW`) take their room the
+ * same way.
  */
 export function layoutTable(input: LayoutInput): TableLayout {
 	const bands =
-		(input.statRows ?? 0) * SIZE.statsRow + (input.note ? SIZE.noteBand : 0);
+		(input.statRows ?? 0) * ROOM.statsRow + (input.note ? ROOM.noteBand : 0);
 	const u = baseUnit(
 		input.width,
 		input.height,
-		input.runs ? bands + SECOND_ROW : bands,
+		input.runs ? bands + ROOM.secondRow : bands,
 	);
 	let layout = place(input, u);
 	for (let i = 1; i <= 30 && !layout.fits; i++)

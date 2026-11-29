@@ -100,12 +100,13 @@ What the picture has to make obvious: **there are two boards, which cards belong
 
 ## Sizes
 
-The parts were made a step smaller against the felt in issue #107 (the owner: "reduce a little font size and table components size in relation with table"). The unit did not change, nor the felt, nor where a seat or a bet stands: every table is laid out exactly as before, from the rooms the parts had, and each part is drawn smaller inside its room. So the tables of units above still hold, and a size in units says how much smaller a part is on every canvas.
+The parts were made a step smaller against the felt in issue #107 (the owner: "reduce a little font size and table components size in relation with table"). The unit did not change, nor the felt, nor where a seat or a bet stands: every table is laid out exactly as before, from the rooms the parts had, and each part is drawn smaller inside its room. So the tables of units above still hold, and a size in units says how much smaller a part is on every canvas. What a part's room is, and that nothing drawn leaves its room, is in `layout.test.ts` and `drawn.test.ts`: the second draws every step of a crowded hand for 2 to 9 seats in each shape and checks the box of every shape and line of text.
 
 | Part | Before | Now | Change |
 | --- | --- | --- | --- |
 | Seat plate | 20 × 7.5u | 18.5 × 6.8u | −7.5%, −9% |
 | Plate padding, left and right | 1.5u, and 0.9u more beside the to-act bar | 1.2u, with the bar (0.7u) inside it | the text no longer moves when a seat is to act |
+| Between a name and the position beside it | at least 1u | at least 0.8u | a name is cut at 4.3em beside `UTG+1`, where it was at 4.4em |
 | Hole card | 6 × 8.4u, 5.4u showing | 5.4 × 7.6u, 4.9u showing | −10% |
 | Board card | 7.2 × 10u | 6.4 × 9u | −11%, −10% |
 | Rows of a hand run twice | 5.4u above and below the one row | 4.9u | −9% |
@@ -114,7 +115,7 @@ The parts were made a step smaller against the felt in issue #107 (the owner: "r
 | Chip (bet marker, pot tag, in flight) | radius 1.6u | radius 1.4u | −12.5% |
 | Bet marker's amount tag | 3.2u tall | 2.9u tall | −9% |
 | Pot tag | 3.5u, and 2.4u for the side pots | 3.1u, and 2.3u | −11%, −4% |
-| Dealer button | radius 1.5u | radius 1.35u | −10% |
+| Dealer button | radius 1.5u, its middle 0.4u inside the plate's side | radius 1.35u, 0.75u inside | −10% |
 | Note bubble | lines 3.3u apart | lines 3.1u apart | −6% |
 
 Type, with the size in CSS pixels on the smallest ordinary table (below):
@@ -136,7 +137,7 @@ Type, with the size in CSS pixels on the smallest ordinary table (below):
 
 So the figures took the full step, and names, tags and labels the little the floor leaves. A table that is drawn smaller than the ordinary one keeps the same sizes in units, as before, and its text is smaller with it: with a note band, eight seats at 360px have a unit of 4.15px (labels 7.9px, names 10px); a whole board run twice has 3.9px with five or nine seats (labels 7.4px, names 9.4px); and the smallest table the page can draw at 360px, eight seats with a note band and a whole board run twice, has 3.56px (labels 6.8px, as they were, and names 8.5px where they were 8.9px). `layout.test.ts` holds the two floors on the ordinary table.
 
-**The stack line.** The plate's second line has the stack on the left and the equity on the right. It is 16.1u wide on every plate (18.5u less the padding). `100.4 BB` is 8.9u at the Amount level and `79.1%` 5.3u at the Bet level, which leaves 1.9u between them; the widest percentage, `99.9%`, leaves 1.5u. So a plate writes equity to one decimal, as the page's table of players does. A longer stack leaves less: `121.25 BB` (10.2u) beside `99.9%` leaves 0.15u. The rule is that an equity keeps 0.8u clear of its stack: when the plates of a step can't all do that with one decimal, every plate of that step writes a whole percent, as all plates did before (`62%` beside `121.25 BB` keeps 1.6u).
+**The stack line.** The plate's second line has the stack on the left and the equity on the right. It is 16.1u wide on every plate (18.5u less the padding). `100.4 BB` is 8.9u at the Amount level and `79.1%` 5.3u at the Bet level, which leaves 1.9u between them; the widest percentage, `99.9%`, leaves 1.5u. So a plate writes equity to one decimal, as the page's table of players does. A longer stack leaves less: `121.25 BB` (9.5u) beside `99.9%` leaves 0.9u, and `$1,234.56` (9.9u) leaves 0.45u. The rule is that an equity keeps 0.8u clear of its stack: when the plates of a step can't all do that with one decimal, every plate of that step writes a whole percent, as all plates did before (`100%` beside `$1,234.56` keeps 1.3u). The widths are the font's own (`drawn.test.ts` measures them from the font file).
 
 ## Type
 
@@ -233,7 +234,7 @@ A canvas has no hover or focus, so the states are game states.
 - **Chip**: one flat disc with six edge marks. Used in the bet marker, in the pot tag and in flight.
 - **Bet marker**: chip and amount on a tag.
 - **Pot tag**: "POT" label and the total, including bets on the table. A second line lists main and side pots when there are several; they always add up to the total, also while chips are moving. On the last step of a hand whose winner is not recorded, the second line says so instead.
-- **Dealer button**: light disc with a "D".
+- **Dealer button**: light disc with a "D", on the plate corner nearest the felt, 0.75u in from the plate's side so that it stays inside the seat's room. Along the top of the table that corner is on the edge the action tag hangs from. There the tag, which is otherwise centred under its plate, moves aside as far as it must to keep 0.3u clear of the button, and no further than the seat's room. A tag wider than 16.85u can't clear it (a win on both runs in big blinds, `1+2 WINS 200.8 BB`, is 18u): it is drawn over the button, so the amount stays whole. Before, a tag wider than 16.2u reached the button, which was drawn over the tag's end.
 - **Stats strip** (overlay): label over value in a row above the table, six to a row when wide and four otherwise.
 - **Equity** (overlay): a percentage in the accent colour on the right of the stack line, to one decimal, or to a whole percent on a step where a plate's stack leaves no room for the decimal (see "Sizes", the stack line). The caller gives it for the hands that are face up; a plate whose hand is face down has none.
 - **Note bubble** (overlay): plate surface with an accent bar on its left, in the band under the table. One page of up to three lines; a longer note turns its pages, with an ellipsis where a page is cut and where the next one carries on.

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { layoutTable, overlaps, type Rect, ringPoint, SIZE } from "./layout";
+import {
+	layoutTable,
+	overlaps,
+	type Rect,
+	ROOM,
+	ringPoint,
+	SIZE,
+	TYPE,
+} from "./layout";
 
 const shapes: [name: string, width: number, height: number][] = [
 	["16:9 video", 1920, 1080],
@@ -10,6 +18,11 @@ const shapes: [name: string, width: number, height: number][] = [
 	["phone player", 360, 560],
 	["tall phone player", 360, 780],
 	["wide player", 1600, 800],
+	// The box the replay page gives the table at 360px, at 768px and on a
+	// desktop 1440px wide, measured on the page.
+	["page at 360px", 360, 479],
+	["page at 768px", 768, 553],
+	["page on a desktop", 1040, 648],
 ];
 const seatCounts = [2, 3, 4, 5, 6, 7, 8, 9];
 /** Room for seven-figure bets and two seven-figure pots, as `render` asks for it. */
@@ -44,22 +57,53 @@ describe("layoutTable", () => {
 			expect(layout.fits).toBe(true);
 			expect(layout.seats).toHaveLength(seats);
 			const u = layout.u;
-			const betW = wide ? wideRoom.betW : SIZE.betW;
-			const bet = (i: number): Rect => ({
-				x: layout.seats[i].bet.x - (betW * u) / 2,
-				y: layout.seats[i].bet.y - (SIZE.betH * u) / 2,
-				w: betW * u,
-				h: SIZE.betH * u,
-			});
+			// The room of each bet marker and of the pot tag, as wide as asked.
+			const betW = wide ? wideRoom.betW : ROOM.betW;
+			const bet = (i: number): Rect => layout.seats[i].betRoom;
+			expect(bet(0).w).toBeCloseTo(betW * u);
+			expect(bet(0).h).toBeCloseTo(ROOM.betH * u);
 			const potTag: Rect = {
-				x: layout.pot.x - ((wide ? wideRoom.potW : SIZE.potW) * u) / 2,
+				x: layout.pot.x - ((wide ? wideRoom.potW : ROOM.potW) * u) / 2,
 				y: layout.pot.y - (SIZE.potH + SIZE.sidePotsH) * u,
-				w: (wide ? wideRoom.potW : SIZE.potW) * u,
+				w: (wide ? wideRoom.potW : ROOM.potW) * u,
 				h: (SIZE.potH + SIZE.sidePotsH) * u,
 			};
+			// The tag is drawn inside the room kept for it.
+			expect(potTag.y).toBeGreaterThanOrEqual(layout.rooms.pot.y);
+			expect(layout.rooms.pot.w).toBeCloseTo(potTag.w);
 			const top = layout.stats?.h ?? 0;
 			const bottom = height - (layout.note?.h ?? 0);
 			for (const [i, seat] of layout.seats.entries()) {
+				// What is drawn of a seat is in the middle of its room, with air
+				// on every side, and the plate, cards and tag are inside it.
+				expect(seat.footprint.x - seat.room.x).toBeCloseTo(0.75 * u);
+				expect(seat.footprint.y - seat.room.y).toBeCloseTo(0.65 * u);
+				expect(seat.room.w).toBeCloseTo(ROOM.seatW * u);
+				expect(seat.room.h).toBeCloseTo(ROOM.seatH * u);
+				expect(seat.footprint.w).toBeCloseTo(SIZE.plateW * u);
+				expect(seat.footprint.h).toBeCloseTo(13.5 * u);
+				expect(seat.cards[0].y).toBeCloseTo(seat.footprint.y);
+				expect(seat.tag.y + (SIZE.tagH * u) / 2).toBeCloseTo(
+					seat.footprint.y + seat.footprint.h,
+				);
+				// The rooms keep clear of each other and of the canvas edge.
+				expect(seat.room.x).toBeGreaterThanOrEqual(1.5 * u - 0.01);
+				expect(seat.room.x + seat.room.w).toBeLessThanOrEqual(
+					width - 1.5 * u + 0.01,
+				);
+				for (let j = 0; j < i; j++) {
+					expect(overlaps(seat.room, layout.seats[j].room)).toBe(false);
+					expect(overlaps(bet(i), layout.seats[j].room)).toBe(false);
+					expect(overlaps(bet(j), seat.room)).toBe(false);
+				}
+				expect(overlaps(seat.room, layout.rooms.board)).toBe(false);
+				expect(overlaps(bet(i), layout.rooms.board)).toBe(false);
+				expect(overlaps(bet(i), layout.rooms.pot)).toBe(false);
+				// The dealer button stays in the seat's room.
+				expect(
+					Math.abs(seat.button.x - (seat.room.x + seat.room.w / 2)) +
+						SIZE.buttonR * u,
+				).toBeLessThanOrEqual(seat.room.w / 2);
 				// Inside the canvas, clear of the overlay bands.
 				expect(seat.footprint.x).toBeGreaterThanOrEqual(0);
 				expect(seat.footprint.x + seat.footprint.w).toBeLessThanOrEqual(width);
@@ -101,10 +145,10 @@ describe("layoutTable", () => {
 		expect(centres[2].y).toBeCloseTo(centres[4].y);
 	});
 
-	it("draws the parts as large as the canvas allows", () => {
+	it("makes the unit as large as the canvas allows", () => {
 		// Wide: the table's 60u of height fill the canvas.
 		expect(layoutTable({ width: 1920, height: 1080, seats: 2 }).u).toBe(18);
-		// Upright: two facing seats and their bets fill the width.
+		// Upright: the rooms of two facing seats and their bets fill the width.
 		expect(layoutTable({ width: 1080, height: 1920, seats: 2 }).u).toBeCloseTo(
 			1080 / 66,
 		);
@@ -112,10 +156,51 @@ describe("layoutTable", () => {
 		const six = layoutTable({ width: 1080, height: 1920, seats: 6 }).u;
 		const nine = layoutTable({ width: 1080, height: 1920, seats: 9 }).u;
 		expect(nine).toBeLessThan(six);
-		// Nine names still read on a phone: 2.5u is at least 10px at 360 wide.
-		expect(
-			layoutTable({ width: 360, height: 560, seats: 9 }).u * 2.5,
-		).toBeGreaterThan(10);
+	});
+
+	it("keeps every text at its floor on the smallest ordinary table: nine seats on a phone", () => {
+		// The page at 360px, and a 9:16 video shown a third of its size.
+		const page = layoutTable({ width: 360, height: 479, seats: 9 }).u;
+		const video = layoutTable({ width: 1080, height: 1920, seats: 9 }).u / 3;
+		expect(page).toBeCloseTo(4.27, 2);
+		expect(video).toBeCloseTo(4.27, 2);
+		// Fewer seats are never drawn smaller than nine.
+		for (const seats of seatCounts)
+			expect(
+				layoutTable({ width: 360, height: 479, seats }).u,
+			).toBeGreaterThanOrEqual(page);
+		for (const u of [page, video]) {
+			// Names and notes, in mixed case: 10px.
+			expect(TYPE.name * u).toBeGreaterThanOrEqual(10);
+			// Capitals and figures: 8px. No level is smaller than the label's.
+			for (const size of Object.values(TYPE))
+				expect(size * u).toBeGreaterThanOrEqual(8);
+		}
+		expect(Math.min(...Object.values(TYPE))).toBe(TYPE.label);
+		expect(TYPE.label).toBe(1.9);
+		// A card's rank is larger than any of them.
+		expect(0.6 * SIZE.holeShow).toBeGreaterThan(TYPE.amount);
+	});
+
+	it("draws every part smaller than the room it is given", () => {
+		const footprint =
+			SIZE.plateH + SIZE.holeShow + SIZE.tagDrop + SIZE.tagH / 2;
+		expect(footprint).toBeCloseTo(13.5);
+		expect(SIZE.plateW).toBeLessThan(ROOM.seatW);
+		expect(footprint).toBeLessThan(ROOM.seatH);
+		// A bet marker: chip, gap and tag are no taller than its room, and a
+		// chip's shadow (0.25u) still fits under it.
+		expect(SIZE.betH).toBeLessThan(ROOM.betH);
+		expect(2 * SIZE.chipR + 2 * 0.25).toBeLessThanOrEqual(ROOM.betH);
+		expect(5 * SIZE.boardW + 4 * SIZE.boardGap).toBeLessThan(ROOM.boardW);
+		expect(SIZE.boardH).toBeLessThan(ROOM.boardH);
+		expect(SIZE.boardH + SIZE.boardGap).toBeLessThan(ROOM.secondRow);
+		expect(SIZE.boardGap + SIZE.mark).toBeLessThan(ROOM.mark);
+		expect(SIZE.potH + SIZE.sidePotsH).toBeLessThan(ROOM.potH);
+		// Three lines of a note and its padding, in the note band.
+		expect(3 * SIZE.noteLine + 3).toBeLessThan(ROOM.noteBand);
+		// The two cards of a hand stand on their plate.
+		expect(2 * SIZE.holeW + SIZE.holeGap).toBeLessThan(SIZE.plateW);
 	});
 
 	it("gives wider amounts their room by drawing the parts smaller, never by overlapping", () => {
@@ -137,8 +222,8 @@ describe("layoutTable", () => {
 			statRows: 2,
 			note: true,
 		});
-		expect(full.stats).toMatchObject({ y: 0, h: 2 * SIZE.statsRow * full.u });
-		expect(full.note?.y).toBeCloseTo(1920 - SIZE.noteBand * full.u);
+		expect(full.stats).toMatchObject({ y: 0, h: 2 * ROOM.statsRow * full.u });
+		expect(full.note?.y).toBeCloseTo(1920 - ROOM.noteBand * full.u);
 	});
 });
 
@@ -172,16 +257,11 @@ describe("a hand run twice", () => {
 			expect(layout.fits).toBe(true);
 			const { u, runs } = layout;
 			if (!runs) throw new Error("No room for the second run");
-			const bet = (i: number): Rect => ({
-				x: layout.seats[i].bet.x - (SIZE.betW * u) / 2,
-				y: layout.seats[i].bet.y - (SIZE.betH * u) / 2,
-				w: SIZE.betW * u,
-				h: SIZE.betH * u,
-			});
+			const bet = (i: number): Rect => layout.seats[i].betRoom;
 			const potTag: Rect = {
-				x: layout.pot.x - (SIZE.potW * u) / 2,
+				x: layout.pot.x - (ROOM.potW * u) / 2,
 				y: layout.pot.y - (SIZE.potH + SIZE.sidePotsH) * u,
-				w: SIZE.potW * u,
+				w: ROOM.potW * u,
 				h: (SIZE.potH + SIZE.sidePotsH) * u,
 			};
 			const own = [...layout.board.slice(shared), ...runs.board.slice(shared)];
@@ -192,8 +272,8 @@ describe("a hand run twice", () => {
 				expect(layout.board[i].y).toBeCloseTo(runs.row);
 			}
 			for (let i = shared; i < 5; i++) {
-				expect(runs.row - layout.board[i].y).toBeCloseTo(5.4 * u);
-				expect(runs.board[i].y - runs.row).toBeCloseTo(5.4 * u);
+				expect(runs.row - layout.board[i].y).toBeCloseTo(4.9 * u);
+				expect(runs.board[i].y - runs.row).toBeCloseTo(4.9 * u);
 				expect(runs.board[i].x).toBe(layout.board[i].x);
 			}
 			// Before the rows part, the board is where a hand with one board has it.
@@ -201,12 +281,23 @@ describe("a hand run twice", () => {
 			expect(runs.row - layout.centre.y).toBeCloseTo(
 				((once.board[0].y - once.centre.y) / once.u) * u,
 			);
+			// Both rows and the marks are inside the board's room, and the pot
+			// tag above them inside its own, down to the board's.
+			for (const part of parts) {
+				const room = layout.rooms.board;
+				expect(part.x).toBeGreaterThanOrEqual(room.x);
+				expect(part.x + part.w).toBeLessThanOrEqual(room.x + room.w + 0.01);
+				expect(part.y).toBeGreaterThanOrEqual(room.y);
+				expect(part.y + part.h).toBeLessThanOrEqual(room.y + room.h + 0.01);
+			}
+			expect(potTag.y).toBeGreaterThanOrEqual(layout.rooms.pot.y);
+			expect(layout.pot.y).toBeLessThanOrEqual(layout.rooms.board.y);
 			// No card, slot or mark touches another, the pot tag, a seat or a bet.
 			for (const [i, a] of parts.entries()) {
 				expect(overlaps(a, potTag)).toBe(false);
 				for (const b of parts.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
 				for (const [k, seat] of layout.seats.entries()) {
-					expect(overlaps(a, seat.footprint)).toBe(false);
+					expect(overlaps(a, seat.room)).toBe(false);
 					expect(overlaps(a, bet(k))).toBe(false);
 				}
 			}
@@ -233,7 +324,8 @@ describe("a hand run twice", () => {
 	);
 
 	it("starts from a unit that fits the taller centre block", () => {
-		// 16:9 video: the table's height, 10.8u more than with one row, fills it.
+		// 16:9 video: the table's height, with a room 10.8u taller than for one
+		// row, fills it.
 		expect(
 			layoutTable({ width: 1920, height: 1080, seats: 6, runs: { shared: 3 } })
 				.u,

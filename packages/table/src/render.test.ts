@@ -1,3 +1,4 @@
+import { formatRatio } from "@hand-replayer/engine";
 import { describe, expect, it } from "vitest";
 import type { Ctx } from "./draw";
 import {
@@ -397,19 +398,22 @@ describe("room for amounts", () => {
 		expect(hand.amounts.pots).toContainEqual([4685000, 12590000]);
 		const layout = layoutFor(sceneAt(hand, 0), video);
 		expect(layout.fits).toBe(true);
-		// "6,295,000" at 2.5u is 9.9u wide in the table's font: with the chip
-		// and the padding the marker is 15.5u, where 12u was kept before.
-		const marker = 15.5 * layout.u;
+		// "6,295,000" at 2.3u is 9.1u wide in the table's font: with the chip
+		// and the padding the marker is 14.3u, in a room of 15.1u where the
+		// usual room is 12u.
+		const marker = 14.3 * layout.u;
+		expect(layout.seats[2].betRoom.w / layout.u).toBeCloseTo(15.1, 1);
 		// The button sits to the hero's left, level with the board.
 		const side = layout.seats[2];
 		expect(side.bet.x - marker / 2).toBeGreaterThan(
 			side.plate.x + side.plate.w,
 		);
 		expect(side.bet.x + marker / 2).toBeLessThan(layout.board[0].x);
-		// With only the usual room, the same marker reached over the board.
+		// With only the usual room, the same marker reached into the room kept
+		// for the board.
 		const usual = plain(hand);
-		expect(usual.seats[2].bet.x + (15.5 * usual.u) / 2).toBeGreaterThan(
-			usual.board[0].x,
+		expect(usual.seats[2].bet.x + (14.3 * usual.u) / 2).toBeGreaterThan(
+			usual.rooms.board.x,
 		);
 	});
 
@@ -552,8 +556,17 @@ describe("overlay", () => {
 			},
 		}).texts();
 		expect(texts).toEqual(
-			expect.arrayContaining(["POT ODDS", "29%", "SPR", "0.4", "5%", "93%"]),
+			expect.arrayContaining([
+				"POT ODDS",
+				"29%",
+				"SPR",
+				"0.4",
+				// To one decimal, as the page's table of players writes it.
+				formatRatio(4.55, "percent"),
+				"93.2%",
+			]),
 		);
+		expect(formatRatio(4.55, "percent")).toMatch(/^4\.[56]%$/);
 		// Seat 1 has folded, so its equity is not shown.
 		expect(texts).not.toContain("50%");
 	});
