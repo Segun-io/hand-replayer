@@ -3,6 +3,7 @@ import { formatRatio } from "@hand-replayer/engine";
 import {
 	boardAt,
 	handsInSight,
+	handsTurning,
 	type Scene,
 	sceneAt,
 	type Timeline,
@@ -179,12 +180,26 @@ export function equityInSightOf(
 }
 
 /**
+ * The hands `scene`'s step turns face up that are not face up yet on it
+ * (the table's `handsTurning`), as a number with bit `seat` set for each:
+ * one value the page can hand the table of players, which changes only when
+ * one of those hands is face up, not on every frame of the move.
+ */
+export function turningMaskOf(timeline: Timeline, scene: Scene): number {
+	return handsTurning(timeline, scene).reduce(
+		(mask, seat) => mask | (1 << seat),
+		0,
+	);
+}
+
+/**
  * What the table of players writes in a seat's equity cell at `step`.
- * `inSight` is `equityInSightOf` for the scene on screen. Until it holds the
- * cell shows what it shows on a step with no equity: empty beside a hand the
- * step is still turning over, as beside any hand that is face down, and a
- * dash beside the others, so no figure or "…" tells what the cards don't
- * show yet.
+ * `inSight` is `equityInSightOf` for the scene on screen, and `turning` is
+ * `turningMaskOf` it. Until `inSight` holds the cell shows what it shows on
+ * a step with no equity: empty beside a hand the step is still turning over
+ * (or dealing) and that isn't face up yet, as beside any hand that is face
+ * down, and a dash beside the others, those already face up among them, so
+ * no figure or "…" tells what the cards don't show yet.
  */
 export function equityCell(
 	timeline: Timeline,
@@ -194,6 +209,7 @@ export function equityCell(
 	equity: StepEquity,
 	showAll: boolean,
 	inSight: boolean,
+	turning: number,
 ): string {
 	if (folded) return "–";
 	// A hand that takes no part in equity. With every known hand shown that
@@ -201,7 +217,7 @@ export function equityCell(
 	// shown it is every hand that is face down, known or not, and its cell
 	// is empty: "unknown" beside some of them would say who shows later.
 	if (!seenAt(timeline, step, seat)) return showAll ? "unknown" : "";
-	if (!inSight) return timeline.faceUpFrom[seat] === step ? "" : "–";
+	if (!inSight) return turning & (1 << seat) ? "" : "–";
 	if (equity.status === "pending") return "…";
 	if (equity.status !== "ready") return "–";
 	const share = equity.bySeat[seat];

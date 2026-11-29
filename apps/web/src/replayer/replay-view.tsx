@@ -47,6 +47,7 @@ import {
 	SHOW_ALL_CARDS,
 	type StepEquity,
 	TURNS_UP_KNOWN_HANDS,
+	turningMaskOf,
 	useEquity,
 } from "./equity";
 import { ExportTextButton } from "./export-text";
@@ -265,6 +266,9 @@ function Replay(props: {
 	// The table of players shows the step's equity from the moment the
 	// plates do: a boolean, so the panel isn't drawn again on every frame.
 	const equityInSight = equityInSightOf(timeline, scene, equity);
+	// And which hands the step is still turning over, as one number, which
+	// changes only when one of them is face up.
+	const turning = turningMaskOf(timeline, scene);
 	// One way to write the plates for the whole hand (the table's
 	// `plateForm`): it changes with the units, never with the step or with
 	// which cards are shown.
@@ -502,6 +506,7 @@ function Replay(props: {
 					units={units}
 					equity={equity}
 					equityInSight={equityInSight}
+					turning={turning}
 					showAll={props.showAll}
 					onShowAll={showAllFromLine}
 				/>
@@ -692,6 +697,11 @@ const Panel = memo(function Panel(props: {
 	 * while a showdown is still turning the cards over.
 	 */
 	equityInSight: boolean;
+	/**
+	 * The hands the step on screen turns face up that aren't face up yet
+	 * (`turningMaskOf`): their cells are empty while the column waits.
+	 */
+	turning: number;
 	/** Every known hand is face up from the deal. */
 	showAll: boolean;
 	/** Turns every known hand face up, from the line under the players. */
@@ -742,6 +752,7 @@ const Panel = memo(function Panel(props: {
 			equity,
 			props.showAll,
 			props.equityInSight,
+			props.turning,
 		);
 	// The video says the same at the same steps (`video/frames.ts`).
 	const partial = spot !== null && leavesOutHands(timeline, props.step);

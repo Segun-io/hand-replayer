@@ -93,6 +93,10 @@ export function equityInSight(
 	return handsInSight(timeline, scene, seats) ? equity : undefined;
 }
 
+/** Whether every card of `seat` is face up on its scene. */
+const faceUp = (seat: SceneSeat) =>
+	seat.cards.length > 0 && seat.cards.every((c) => c.face >= 1);
+
 /**
  * Whether an equity between `seats` may be shown on `scene`, by the rule of
  * `equityInSight`: every one of them still in is seen, and no hand that
@@ -106,8 +110,6 @@ export function handsInSight(
 	seats: readonly number[],
 ): boolean {
 	const from = (seat: SceneSeat) => timeline.faceUpFrom[seat.seat] ?? null;
-	const faceUp = (seat: SceneSeat) =>
-		seat.cards.length > 0 && seat.cards.every((c) => c.face >= 1);
 	const seen = (seat: SceneSeat) => {
 		const step = from(seat);
 		return (
@@ -115,9 +117,27 @@ export function handsInSight(
 			(seat.cards.length === 0 && step !== null && step < scene.step)
 		);
 	};
-	const turning = scene.seats.some((s) => from(s) === scene.step && !faceUp(s));
+	const turning = handsTurning(timeline, scene).length > 0;
 	const named = scene.seats.filter((s) => !s.folded && seats.includes(s.seat));
 	return named.every(seen) && !turning;
+}
+
+/**
+ * The seats whose hands `scene`'s step turns face up in this view
+ * (`Timeline.faceUpFrom`) and that are not face up yet on `scene`: not yet
+ * dealt, face down or turning. While there is one, `handsInSight` holds for
+ * no equity. The list changes only when one of those hands is face up, not
+ * on every frame of a move.
+ */
+export function handsTurning(
+	timeline: Pick<Timeline, "faceUpFrom">,
+	scene: Scene,
+): number[] {
+	return scene.seats
+		.filter(
+			(s) => (timeline.faceUpFrom[s.seat] ?? null) === scene.step && !faceUp(s),
+		)
+		.map((s) => s.seat);
 }
 
 export interface RenderOptions {
