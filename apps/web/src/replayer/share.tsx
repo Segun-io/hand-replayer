@@ -10,11 +10,13 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@hand-replayer/ui/components/dialog";
+import { ConvexHttpClient } from "convex/browser";
 import { useConvex, useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { useEffect, useId, useRef, useState } from "react";
 import { PersonCheck } from "./person-check";
 import { forgetToken, rememberToken } from "./saved-hands";
+import { SaveNotSent, SaveUnanswered, sendSave } from "./send-save";
 import { field, label } from "./ui";
 
 export const handPath = (publicId: string) => `/h/${publicId}`;
@@ -69,8 +71,17 @@ export const NO_BACKEND =
  * Saves a new hand and keeps its edit token in this browser. The one place
  * a hand is created from, for the replay and for the editor. A save needs
  * the token of a passed person check (`ShareDialog`'s `onSave` gives it), and
- * the type says so: a caller without one doesn't compile. `null` when the app
- * has no backend (`NO_BACKEND`), so a page that can save renders without one.
+ * the type says so: a caller without one doesn't compile, here or anywhere
+ * else `hands:create` is called (its type as the client sees it requires
+ * the token; `create-hand-type.check.ts`). `null` when the app has no
+ * backend (`NO_BACKEND`), so a page that can save renders without one.
+ *
+ * It is sent over HTTP, not the page's live connection, and given up after
+ * `SAVE_TIME_LIMIT` (`sendSave`). The live connection keeps a call it
+ * couldn't send and sends it when it connects again, so a save the page had
+ * given up on could make a hand minutes later, unseen. Over HTTP an attempt
+ * that was given up is never sent again; it may still have reached the
+ * server, which is what the dialog then says (`NO_ANSWER_NEW`).
  */
 export function useCreateHand():
 	| ((record: HandRecord, turnstileToken: string) => Promise<string>)
@@ -79,14 +90,26 @@ export function useCreateHand():
 	const convex = useConvex();
 	if (!convex) return null;
 	return async (record, turnstileToken) => {
-		const { publicId, editToken } = await convex.action(api.hands.create, {
-			record,
-			turnstileToken,
-		});
+		const { publicId, editToken } = await sendSave((signal) =>
+			new ConvexHttpClient(convex.url, {
+				fetch: (input, init) => fetch(input, { ...init, signal }),
+			}).action(api.hands.create, { record, turnstileToken }),
+		);
 		rememberToken(publicId, editToken);
 		return publicId;
 	};
 }
+
+/** A new hand's save that wasn't sent, because the browser is offline. */
+export const OFFLINE_NEW =
+	"You're offline, so the hand wasn't saved. Save again once you're connected.";
+/**
+ * A new hand's save that got no answer. It may have been saved, under a
+ * link this page never got, so saving again may make a second copy. The
+ * page doesn't save again by itself.
+ */
+export const NO_ANSWER_NEW =
+	"No answer came from the server, so this page can't tell whether the hand was saved. If it was, it has a link this page never got, and this browser can't edit or delete it. Saving again makes a second copy if the first one went through.";
 
 /**
  * "Save & share" in the replay of a pasted hand. Opens the dialog, where the
@@ -160,6 +183,8 @@ export function ShareDialog(props: {
 	copied?: boolean;
 	/** Why a save made elsewhere failed, for the dialog with no `onSave`. */
 	error?: string | null;
+	/** That dialog's title, when "The hand wasn't saved" isn't sure to be true. */
+	errorTitle?: string;
 	/**
 	 * Saves the hand with the person check's token. It throws to refuse; the
 	 * dialog shows why. Once it resolves the dialog stays as it is, so the
@@ -171,6 +196,8 @@ export function ShareDialog(props: {
 	const [token, setToken] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [refusal, setRefusal] = useState<string | null>(null);
+	// The last attempt got no answer: the hand may have been saved.
+	const [unanswered, setUnanswered] = useState(false);
 	// A token is spent by the attempt that sends it; a new check makes another.
 	const [attempt, setAttempt] = useState(0);
 
@@ -179,6 +206,7 @@ export function ShareDialog(props: {
 		if (!open) {
 			setToken(null);
 			setRefusal(null);
+			setUnanswered(false);
 		}
 	}, [open]);
 
@@ -186,10 +214,18 @@ export function ShareDialog(props: {
 		if (!token || !onSave) return;
 		setSaving(true);
 		setRefusal(null);
+		setUnanswered(false);
 		try {
 			await onSave(token);
 		} catch (e) {
-			setRefusal(failureMessage(e, "Couldn't save the hand. Try again."));
+			// Never sent: the token wasn't spent, and the check stays as it is
+			// (a new one couldn't load offline anyway).
+			if (e instanceof SaveNotSent) return setRefusal(OFFLINE_NEW);
+			if (e instanceof SaveUnanswered) {
+				setUnanswered(true);
+				setRefusal(NO_ANSWER_NEW);
+			} else
+				setRefusal(failureMessage(e, "Couldn't save the hand. Try again."));
 			setToken(null);
 			setAttempt((n) => n + 1);
 		} finally {
@@ -248,7 +284,11 @@ export function ShareDialog(props: {
 					<>
 						<DialogHeader>
 							<DialogTitle>
-								{error ? "The hand wasn't saved" : "Save this hand"}
+								{unanswered
+									? "The hand may have been saved"
+									: error
+										? "The hand wasn't saved"
+										: "Save this hand"}
 							</DialogTitle>
 							<DialogDescription>
 								{LINK_GIVES} Saving checks that you're a person first.
@@ -273,7 +313,9 @@ export function ShareDialog(props: {
 				) : (
 					<>
 						<DialogHeader>
-							<DialogTitle>The hand wasn't saved</DialogTitle>
+							<DialogTitle>
+								{props.errorTitle ?? "The hand wasn't saved"}
+							</DialogTitle>
 						</DialogHeader>
 						{failure}
 						<DialogFooter showCloseButton />

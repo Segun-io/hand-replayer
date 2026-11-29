@@ -61,8 +61,9 @@ jobs:
             exit 1
           fi
 
-          bytes="$(jq -r '.value.bytes' <<<"$response")"
-          ceiling="$(jq -r '.value.ceiling' <<<"$response")"
+          # Convex's JSON gives whole numbers as floats (0.0); print them whole.
+          bytes="$(jq -r '.value.bytes | floor' <<<"$response")"
+          ceiling="$(jq -r '.value.ceiling | floor' <<<"$response")"
           percentage="$(jq -nr --argjson b "$bytes" --argjson c "$ceiling" '($b * 100 / $c * 100 | round / 100)')"
           threshold_met="$(jq -n --argjson b "$bytes" --argjson c "$ceiling" --argjson t "$THRESHOLD" '($b * 100) >= ($t * $c)')"
           if [[ "$threshold_met" != "true" ]]; then

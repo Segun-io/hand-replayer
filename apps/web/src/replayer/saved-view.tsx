@@ -5,6 +5,7 @@ import { Button } from "@hand-replayer/ui/components/button";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { asStored, sameAsStored, sentKey } from "@/editor/own-save";
 import { ReplayView } from "./replay-view";
 import { useEditToken } from "./saved-hands";
 import { DeleteButton, ShareDialog } from "./share";
@@ -23,22 +24,59 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 	const shared = useRouterState({ select: (s) => s.location.state.shared });
 	const [sharing, setSharing] = useState(shared !== undefined);
 	const [copied, setCopied] = useState(shared === "copied");
+	// Opened by "Save changes" in the editor: the record that save sent.
+	const ownSave = useRouterState({
+		select: (s) => s.location.state.ownSave,
+	});
+	const [own] = useState(() =>
+		ownSave
+			? {
+					key: sentKey(ownSave.record),
+					record: asStored(ownSave.record),
+					after: ownSave.after,
+				}
+			: null,
+	);
 	const navigate = useNavigate();
 	useEffect(() => {
-		if (shared !== undefined)
+		if (shared !== undefined || ownSave !== undefined)
 			navigate({ to: ".", replace: true, state: {}, resetScroll: false });
-	}, [shared, navigate]);
+	}, [shared, ownSave, navigate]);
 	// The query hands back a new object whenever the connection comes back,
 	// even for the same hand. The server's `updatedAt` changes only when the
 	// hand does, so the replay keeps its place and its switches until then.
 	const record = hand.data?.record as HandRecord | undefined;
 	const updatedAt = hand.data?.updatedAt;
+	// After "Save changes" the page shows the record that save sent, at once:
+	// the live query may still have the version before it, and showing that
+	// would show the old hand and then start the replay again (issue #65).
+	// While the query has nothing later than the version the save went over,
+	// and when what it has is exactly that record (`sameAsStored`, as the
+	// editor knows its own saves), the replay stays as it is, at its step:
+	// its record is that one, so every step it had is still there. A later
+	// version with another record was saved by someone else, and the replay
+	// starts again with it, as it always does.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: by version, as above.
+	const showOwn = useMemo(
+		() =>
+			own !== null &&
+			hand.data !== null &&
+			(record === undefined ||
+				updatedAt === undefined ||
+				updatedAt <= own.after ||
+				sameAsStored(own.key, record)),
+		[own, hand.data === null, updatedAt],
+	);
+	const version = showOwn ? "own" : updatedAt;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: see above.
-	const hands = useMemo(() => (record ? [record] : []), [updatedAt]);
+	const hands = useMemo(
+		() => (showOwn && own ? [own.record] : record ? [record] : []),
+		[version],
+	);
 
-	if (hand.isPending)
+	if (hand.isPending && !showOwn)
 		return <Message embed={embed} title="Loading the hand…" />;
-	if (hand.isError)
+	if (hand.isError && !showOwn)
 		return (
 			<Message
 				embed={embed}
@@ -68,50 +106,53 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 		);
 
 	return (
-		<ReplayView
-			key={updatedAt}
-			hands={hands}
-			index={0}
-			onPick={() => {}}
-			problems={0}
-			onReview={() => {}}
-			embed={embed}
-			home
-			hideNames
-			actions={
-				<>
-					{editToken && (
-						<>
-							<Link
-								to="/h/$publicId/edit"
-								params={{ publicId }}
-								className="inline-flex h-11 items-center border border-input bg-card px-4 text-sm font-semibold outline-none hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px"
-							>
-								Edit
-							</Link>
-							<DeleteButton publicId={publicId} editToken={editToken} />
-						</>
-					)}
-					<Button
-						variant="outline"
-						size="touch"
-						onClick={() => setSharing(true)}
-					>
-						Share
-					</Button>
-					<ShareDialog
-						open={sharing}
-						onOpenChange={(open) => {
-							setSharing(open);
-							// "Saved" is said once, by the dialog the save opened.
-							if (!open) setCopied(false);
-						}}
-						publicId={publicId}
-						copied={copied}
-					/>
-				</>
-			}
-		/>
+		// `data-stored-at`: the version the live query has, for the tests.
+		<div className="contents" data-stored-at={updatedAt}>
+			<ReplayView
+				key={version}
+				hands={hands}
+				index={0}
+				onPick={() => {}}
+				problems={0}
+				onReview={() => {}}
+				embed={embed}
+				home
+				hideNames
+				actions={
+					<>
+						{editToken && (
+							<>
+								<Link
+									to="/h/$publicId/edit"
+									params={{ publicId }}
+									className="inline-flex h-11 items-center border border-input bg-card px-4 text-sm font-semibold outline-none hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px"
+								>
+									Edit
+								</Link>
+								<DeleteButton publicId={publicId} editToken={editToken} />
+							</>
+						)}
+						<Button
+							variant="outline"
+							size="touch"
+							onClick={() => setSharing(true)}
+						>
+							Share
+						</Button>
+						<ShareDialog
+							open={sharing}
+							onOpenChange={(open) => {
+								setSharing(open);
+								// "Saved" is said once, by the dialog the save opened.
+								if (!open) setCopied(false);
+							}}
+							publicId={publicId}
+							copied={copied}
+						/>
+					</>
+				}
+			/>
+		</div>
 	);
 }
 

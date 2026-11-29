@@ -174,6 +174,7 @@ test("a tournament hand with a side pot is built, noted, saved and shared, then 
 	browser,
 }) => {
 	test.slow();
+	const socket = await throughSocket(page);
 	await openEditor(page);
 	await setUpTournament(page);
 	await playTournamentHand(page);
@@ -253,19 +254,36 @@ test("a tournament hand with a side pot is built, noted, saved and shared, then 
 			"WinsPlayer 49,300",
 			"WinsPlayer 622,000",
 		]);
+		// The page hears nothing new from the server until released: its live
+		// query still has the hand as it was before this save.
+		socket.hold();
 		await page.getByRole("button", { name: "Save changes" }).click();
 		await page.waitForURL(new RegExp(`${path}$`));
+
+		// The saved page shows the changed hand at once, never the one its
+		// query still has (issue #65).
+		const saverLog = page.getByRole("region", { name: "Action log" });
+		await toTheEnd(page);
+		await expect(saverLog).toContainText("Hero bets 5,000");
+		const end = await table(page).getAttribute("data-step");
+		// When the server's copy arrives it is the hand that was saved: the
+		// replay keeps its place.
+		const publicId = path.slice("/h/".length);
+		const at = await storedAt(page, publicId);
+		socket.release();
+		await expect(page.locator(`[data-stored-at="${at}"]`)).toBeAttached();
+		await expect(table(page)).toHaveAttribute("data-step", end ?? "");
+		await expect(saverLog).toContainText("Hero bets 5,000");
+		// Where it was open, the hand changed underneath: the replay starts
+		// again with the changed hand (it was on the turn bet).
+		await expect(viewer.locator(`[data-stored-at="${at}"]`)).toBeAttached();
+		await expect(table(viewer)).toHaveAttribute("data-step", "0");
+		await toTheEnd(viewer);
 
 		// The share link now shows the changed hand, also where it was open.
 		for (const reader of [page, viewer]) {
 			const text = reader.getByRole("region", { name: "Action log" });
-			// The changed hand arrives by the live query, maybe after the page
-			// has drawn the one it had, which starts the replay again: go to
-			// the end until it is the changed hand that is there.
-			await expect(async () => {
-				await toTheEnd(reader);
-				await expect(text).toContainText("Hero bets 5,000", { timeout: 1000 });
-			}).toPass({ timeout: 15_000 });
+			await expect(text).toContainText("Hero bets 5,000");
 			await expect(text).toContainText(
 				"Villain UTG wins 9,300 · Hero wins 22,000",
 			);
@@ -1193,13 +1211,14 @@ async function savedInTwoBrowsers(page: Page, browser: Browser, folds = 5) {
  * closes the connection in place of its answer; `cutSave()` closes it in
  * place of the save, which never arrives. Either way the page connects again
  * by itself. `cutAnswer(1)` lets one answer through first and cuts the next.
+ * `dropSave()` drops the next save and keeps the connection: nothing answers.
  * `pauseSave()` keeps the next save back on its way to the backend, and is
  * done once it has; `resumeSave()` sends it on. Set it up before the page
  * opens.
  */
 async function throughSocket(page: Page) {
 	let holding = false;
-	let cut: "answer" | "save" | null = null;
+	let cut: "answer" | "save" | "drop" | null = null;
 	let letThrough = 0;
 	let flush = () => {};
 	let pausing: (() => void) | null = null;
@@ -1222,6 +1241,11 @@ async function throughSocket(page: Page) {
 			if (cut === "save" && isSave) {
 				cut = null;
 				return close();
+			}
+			// The save goes nowhere, and the connection stays up: no answer.
+			if (cut === "drop" && isSave) {
+				cut = null;
+				return;
 			}
 			if (pausing && isSave) {
 				const done = pausing;
@@ -1259,6 +1283,9 @@ async function throughSocket(page: Page) {
 		cutSave: () => {
 			cut = "save";
 		},
+		dropSave: () => {
+			cut = "drop";
+		},
 		pauseSave: () =>
 			new Promise<void>((done) => {
 				pausing = done;
@@ -1267,6 +1294,9 @@ async function throughSocket(page: Page) {
 	};
 }
 
+/** What "Save changes" says when no answer came (a lost answer, or none in time). */
+const NO_ANSWER =
+	"No answer came from the server, so this page can't tell whether your changes were saved. Your work is still here. Save again to be sure.";
 const SAVED_ELSEWHERE =
 	"This hand was saved again somewhere else while you were editing it. Your work is still here.";
 const REFUSED =
@@ -1325,7 +1355,7 @@ const asksBeforeUnload = (page: Page) =>
 /**
  * Presses "Save changes" over a socket that lets the save land and loses its
  * answer, with the page hearing nothing more from the server until
- * released, and closes the "Couldn't save" dialog: that is touching the page.
+ * released, and closes the "may not have been saved" dialog: that is touching the page.
  */
 async function loseSave(
 	page: Page,
@@ -1337,7 +1367,7 @@ async function loseSave(
 	socket.cutAnswer();
 	await page.getByRole("button", { name: "Save changes" }).click();
 	const dialog = page.getByRole("dialog");
-	await expect(dialog).toContainText("Couldn't save the hand. Try again.");
+	await expect(dialog).toContainText(NO_ANSWER);
 	await dialog.getByRole("button", { name: "Close" }).first().click();
 	await expect(dialog).toHaveCount(0);
 	await expect.poll(() => storedNames(page, publicId)).toContain(name);
@@ -1345,6 +1375,64 @@ async function loseSave(
 
 /** The rows of the hand so far: one fewer once an action is taken back. */
 const actionRows = (page: Page) => log(page).locator("ol > li");
+
+test("“Save changes” offline says nothing was saved, and with no answer gives up at its time limit; the work stays either way", async ({
+	page,
+	context,
+}) => {
+	// The time limit is 20 s (SAVE_TIME_LIMIT).
+	test.setTimeout(90_000);
+	const socket = await throughSocket(page);
+	await openEditor(page);
+	await tab(page, "Actions").click();
+	for (let i = 0; i < 5; i++) await act(page, "Fold");
+	const path = await saveNewHand(page);
+	const publicId = path.slice("/h/".length);
+	const at = await storedAt(page, publicId);
+	await page.goto(`${path}/edit`);
+	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+	await tab(page, "Setup").click();
+	await field(page, "Name of seat 2").fill("Changed");
+	await tab(page, "Actions").click();
+	const rows = await actionRows(page).allInnerTexts();
+	const dialog = page.getByRole("dialog");
+
+	// Offline: not sent.
+	await context.setOffline(true);
+	await page.getByRole("button", { name: "Save changes" }).click();
+	await expect(dialog).toHaveAccessibleName("The hand wasn't saved", {
+		timeout: 1000,
+	});
+	await expect(dialog.getByRole("alert")).toHaveText(
+		"You're offline, so your changes weren't saved. Your work is still here. Save again once you're connected.",
+	);
+	await dialog.getByRole("button", { name: "Close" }).first().click();
+	await expect(dialog).toHaveCount(0);
+	await context.setOffline(false);
+	expect(await actionRows(page).allInnerTexts()).toEqual(rows);
+
+	// Online, and nothing answers.
+	socket.dropSave();
+	const sent = Date.now();
+	await page.getByRole("button", { name: "Save changes" }).click();
+	const saveButton = page.getByRole("button", { name: "Save changes" });
+	await expect(saveButton).toHaveText("Saving…");
+	await expect(saveButton).toBeDisabled();
+	await expect(dialog).toHaveAccessibleName(
+		"Your changes may not have been saved",
+		{ timeout: 30_000 },
+	);
+	expect(Date.now() - sent).toBeGreaterThanOrEqual(19_000);
+	await expect(dialog.getByRole("alert")).toHaveText(NO_ANSWER);
+	await dialog.getByRole("button", { name: "Close" }).first().click();
+	await expect(dialog).toHaveCount(0);
+	// The work is still here, unsaved, and nothing was saved.
+	await expect(page).toHaveURL(new RegExp(`${path}/edit$`));
+	await expect(field(page, "Name of seat 2")).toHaveValue("Changed");
+	expect(await actionRows(page).allInnerTexts()).toEqual(rows);
+	expect(await asksBeforeUnload(page)).toBe(true);
+	expect(await storedAt(page, publicId)).toBe(at);
+});
 
 test("a refused save that comes before the page has heard of the other save shows the refusal, and saves anyway over the version it names", async ({
 	page,
@@ -1411,7 +1499,7 @@ test("a save whose answer is lost on the way back counts as saved once the page 
 	socket.cutAnswer();
 	await page.getByRole("button", { name: "Save changes" }).click();
 	const dialog = page.getByRole("dialog");
-	await expect(dialog).toContainText("Couldn't save the hand. Try again.");
+	await expect(dialog).toContainText(NO_ANSWER);
 	await dialog.getByRole("button", { name: "Close" }).first().click();
 	await expect(dialog).toHaveCount(0);
 	await field(page, "Name of seat 3").fill("More");
@@ -1458,7 +1546,7 @@ test("a second “Save changes” after a save whose answer was lost, before the
 	socket.cutAnswer();
 	await page.getByRole("button", { name: "Save changes" }).click();
 	const dialog = page.getByRole("dialog");
-	await expect(dialog).toContainText("Couldn't save the hand. Try again.");
+	await expect(dialog).toContainText(NO_ANSWER);
 	await dialog.getByRole("button", { name: "Close" }).first().click();
 	await expect.poll(() => storedNames(page, publicId)).toContain("Mine");
 
@@ -1491,7 +1579,7 @@ test("a page in use stays where it is when it hears that its lost save went thro
 	socket.cutAnswer();
 	await page.getByRole("button", { name: "Save changes" }).click();
 	const dialog = page.getByRole("dialog");
-	await expect(dialog).toContainText("Couldn't save the hand. Try again.");
+	await expect(dialog).toContainText(NO_ANSWER);
 	await dialog.getByRole("button", { name: "Close" }).first().click();
 	await expect.poll(() => storedNames(page, publicId)).toContain("Mine");
 
@@ -1547,7 +1635,7 @@ test("after a save that was lost before it arrived, a save from somewhere else i
 		socket.cutSave();
 		await page.getByRole("button", { name: "Save changes" }).click();
 		const dialog = page.getByRole("dialog");
-		await expect(dialog).toContainText("Couldn't save the hand. Try again.");
+		await expect(dialog).toContainText(NO_ANSWER);
 		await dialog.getByRole("button", { name: "Close" }).first().click();
 
 		const second = await other.newPage();
@@ -1622,7 +1710,7 @@ test("a save on its way when the page hears that its lost save went through ends
 	socket.cutAnswer(1);
 	socket.resumeSave();
 	const dialog = page.getByRole("dialog");
-	await expect(dialog).toContainText("Couldn't save the hand. Try again.");
+	await expect(dialog).toContainText(NO_ANSWER);
 	await expect(savedEarlier(page)).toHaveText("");
 	await expect.poll(() => storedNames(page, publicId)).toContain("More");
 
@@ -1659,12 +1747,12 @@ test("when the page hears that a lost save went through, the failure of a later 
 	socket.cutSave();
 	await page.getByRole("button", { name: "Save changes" }).click();
 	const dialog = page.getByRole("dialog");
-	await expect(dialog).toContainText("Couldn't save the hand. Try again.");
+	await expect(dialog).toContainText(NO_ANSWER);
 
 	// The page hears of the first save, not of that one: the dialog stays.
 	socket.release();
 	await expect(savedEarlier(page)).toHaveText(SAVED_EARLIER_CHANGED_SINCE);
-	await expect(dialog).toContainText("Couldn't save the hand. Try again.");
+	await expect(dialog).toContainText(NO_ANSWER);
 	await dialog.getByRole("button", { name: "Close" }).first().click();
 	await page.getByRole("button", { name: "Save changes" }).click();
 	await page.waitForURL(new RegExp(`${path}$`));
@@ -1692,7 +1780,7 @@ test("a save that goes over this page's own lost save, and loses its answer too,
 	socket.cutAnswer(1);
 	await page.getByRole("button", { name: "Save changes" }).click();
 	const dialog = page.getByRole("dialog");
-	await expect(dialog).toContainText("Couldn't save the hand. Try again.");
+	await expect(dialog).toContainText(NO_ANSWER);
 	await expect.poll(() => storedAt(page, publicId)).toBeGreaterThan(first);
 	const at = await storedAt(page, publicId);
 
