@@ -610,6 +610,34 @@ describe("what the text states is checked against the replay", () => {
 		);
 	});
 
+	it("refuses a pot run twice and paid by more than its odd chips (#72, N6)", () => {
+		// `run_it_twice.txt` with no rake: each run wins half of $16.70.
+		const noRake = (first: string, second: string) =>
+			runItTwice
+				.replace("Rake $0.5 | Jackpot $0.05", "Rake $0 | Jackpot $0")
+				.replace("5e6f7a8b collected $8.08", `5e6f7a8b collected $${first}`)
+				.replace("Hero collected $8.07", `Hero collected $${second}`)
+				.replace("won ($8.08)", `won ($${first})`)
+				.replace("won ($8.07)", `won ($${second})`);
+		expect(parseOne(noRake("8.35", "8.35")).rake).toBe(0);
+
+		const text = noRake("16.69", "0.01");
+		const line = lineOf(text, "5e6f7a8b collected");
+		expect(rejected(text)).toEqual([
+			{
+				line,
+				message: "The collected lines pay Hero $0.01, but the cards give $8.35",
+			},
+			{
+				line,
+				message:
+					"The collected lines pay 5e6f7a8b $16.69, but the cards give $8.35",
+			},
+		]);
+		// An even pot halves evenly: no odd chip goes to either run.
+		expect(rejected(noRake("8.36", "8.34"))).toHaveLength(2);
+	});
+
 	it("rejects run-it-twice amounts that don't add up", () => {
 		const text = runItTwice.replace(
 			"Hero collected $8.07",

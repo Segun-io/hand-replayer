@@ -583,8 +583,8 @@ describe("what the text states is checked against the replay (R4)", () => {
 	it("takes a shared pot's odd chips as the text gives them", () => {
 		// A real GGPoker pot of $0.38 shared three ways paid $0.14, $0.12 and
 		// $0.12, where the engine gives $0.13, $0.13 and $0.12. Text written for
-		// this test, with no rake. Guard: the amounts of a shared pot are not
-		// compared (`result.split`).
+		// this test, with no rake. Guard: a sharer's amount may differ from the
+		// engine's even share by the pot's odd chips (`range`).
 		const text = [
 			"PokerStars Hand #999000000190:  Hold'em No Limit ($0.01/$0.02 USD) - 2026/11/22 16:45:09 ET",
 			"Table 'Replayer N1' 4-max Seat #1 is the button",
@@ -628,6 +628,34 @@ describe("what the text states is checked against the replay (R4)", () => {
 			"",
 		].join("\n");
 		expect(parseOne(text).rake).toBe(0);
+	});
+
+	it("refuses a shared pot paid by more than its odd chips (#72, N6)", () => {
+		// `split_pot.txt` with no rake: $9.25 shared by two equal straights.
+		const noRake = (hero: string, lea: string) =>
+			splitPot
+				.replace("Rake $0.46", "Rake $0")
+				.replace("HRfix_Hero collected $4.40", `HRfix_Hero collected $${hero}`)
+				.replace("HRfix_Lea collected $4.39", `HRfix_Lea collected $${lea}`)
+				.replace("won ($4.40)", `won ($${hero})`)
+				.replace("won ($4.39)", `won ($${lea})`);
+		expect(parseOne(noRake("4.63", "4.62")).rake).toBe(0);
+		expect(parseOne(noRake("4.62", "4.63")).rake).toBe(0);
+		const text = noRake("9.24", "0.01");
+		const line = lineOf(text, "HRfix_Hero collected");
+		expect(rejected(text)).toEqual([
+			{
+				line,
+				message:
+					"The collected lines pay HRfix_Hero $9.24, but the cards give $4.62 to $4.63",
+			},
+			{
+				line,
+				message:
+					"The collected lines pay HRfix_Lea $0.01, but the cards give $4.62 to $4.63",
+			},
+		]);
+		expect(rejected(noRake("4.64", "4.61"))).toHaveLength(2);
 	});
 
 	it("doesn't judge a contested pot when a hand in it isn't known", () => {
