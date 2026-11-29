@@ -29,6 +29,8 @@ import {
 	useSyncExternalStore,
 } from "react";
 import {
+	equityRun,
+	equityRunText,
 	KNOWN_HANDS_ONLY,
 	leavesOutHands,
 	type StepEquity,
@@ -117,7 +119,7 @@ export function ReplayView(props: {
 	const hand = (
 		<section
 			aria-label="Hand"
-			className={`flex flex-col gap-2 ${props.embed || props.problems > 0 || hands.length > 1 || record.secondBoard ? "" : "lg:hidden"}`}
+			className={`flex flex-col gap-2 ${props.embed || props.problems > 0 || hands.length > 1 ? "" : "lg:hidden"}`}
 		>
 			{props.problems > 0 && (
 				<div className="flex items-center justify-between gap-2 border-l-4 border-destructive bg-card pl-3 text-[15px] leading-[1.4]">
@@ -138,14 +140,6 @@ export function ReplayView(props: {
 					{detail}
 				</p>
 			</div>
-			{/* The table draws one board (issue #39); say so where there were two. */}
-			{record.secondBoard && (
-				<p className="text-[15px] leading-[1.4] text-muted-foreground">
-					<span className="font-bold text-foreground">Run twice.</span> The
-					table, the log and equity follow the first board; the second is not
-					shown yet.
-				</p>
-			)}
 			{hands.length > 1 && (
 				<div className="flex flex-col gap-1">
 					<label htmlFor={handId} className={label}>
@@ -295,8 +289,10 @@ function Replay(props: {
 	);
 
 	const amount = (n: number) => formatAmount(n, record, units);
+	// In a hand run twice, a step that belongs to one run says which.
+	const run = frame.run ? `run ${frame.run}` : null;
 	const description = [
-		`Poker table, ${STREET_NAMES[frame.street].toLowerCase()}, step ${step + 1} of ${frames.length}.`,
+		`Poker table, ${[STREET_NAMES[frame.street].toLowerCase(), run].filter(Boolean).join(", ")}, step ${step + 1} of ${frames.length}.`,
 		frame.kind === "action" || frame.kind === "award"
 			? `${rows[step].text}.`
 			: null,
@@ -331,8 +327,8 @@ function Replay(props: {
 								className={`${label} tabular-nums`}
 								data-step={step}
 							>
-								{STREET_NAMES[frame.street]} · Step {step + 1} of{" "}
-								{frames.length}
+								{STREET_NAMES[frame.street]}
+								{run && ` · ${run}`} · Step {step + 1} of {frames.length}
 							</output>
 							<p className={`${label} hidden items-center gap-1.5 lg:flex`}>
 								<Key>←</Key>
@@ -650,6 +646,7 @@ const Panel = memo(function Panel(props: {
 	};
 	// The video says the same at the same steps (`video/frames.ts`).
 	const partial = spot !== null && leavesOutHands(timeline, props.step);
+	const ofRun = equityRun(timeline, props.step);
 
 	return (
 		<>
@@ -746,8 +743,11 @@ const Panel = memo(function Panel(props: {
 											{seat.folded ? (
 												<span className={label}>Fold</span>
 											) : seat.tag?.tone === "win" ? (
-												<span className="shrink-0 bg-primary px-1.5 text-xs font-bold uppercase tracking-[0.06em] text-primary-foreground">
-													Wins
+												<span className="shrink-0 bg-primary px-1.5 text-xs font-bold uppercase tracking-[0.06em] whitespace-nowrap text-primary-foreground">
+													{/* Run twice: the runs the player won, as on the table. */}
+													{seat.tag.runs
+														? `Wins run ${seat.tag.runs.join("+")}`
+														: "Wins"}
 												</span>
 											) : seat.allIn ? (
 												<span className="shrink-0 bg-destructive px-1.5 text-xs font-bold uppercase tracking-[0.06em] whitespace-nowrap text-destructive-foreground">
@@ -781,9 +781,11 @@ const Panel = memo(function Panel(props: {
 						})}
 					</tbody>
 				</table>
-				{partial && (
+				{(partial || ofRun) && (
 					<p className="mt-2 border-t border-border pt-2 text-[15px] leading-[1.4] text-muted-foreground">
-						{KNOWN_HANDS_ONLY}
+						{[ofRun && equityRunText(ofRun), partial && KNOWN_HANDS_ONLY]
+							.filter(Boolean)
+							.join(" ")}
 					</p>
 				)}
 			</section>

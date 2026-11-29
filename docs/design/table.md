@@ -32,6 +32,7 @@ Everything is sized in one unit, `u`. It starts at `min(width / 66, height / (60
 - **A seat** is a plate of 20 × 7.5u. Two hole cards (6 × 8.4u) stand behind its top edge with their rank and suit in the part that shows, the action tag hangs on its bottom edge, and the dealer button sits on the plate corner nearest the felt.
 - **Bet marker** (chip and amount tag): just inside the seat, towards the middle of the table.
 - **Centre block**: the pot tag, then the board row of five slots (cards 7.2 × 10u). Empty slots show as outlines. With side pots, a second line in the pot tag lists them.
+- **A hand run twice** (see "Run twice" below) keeps room in the centre block for two rows of board cards, on every step of the hand: 10.8u more than one row, half of it above the usual row and half below. When the runs share no card it also keeps 3.6u on each side of the rows, for the run marks. The unit starts at `height / (70.8 + bands)` where that is the smaller, and the seats keep clear of the taller block, so nothing is laid out again when the second board appears.
 - **Room for amounts**: the layout keeps 12u for a bet marker and 26u for the pot tag, which fit a bet of six characters (`49,600`) and two pots of six characters. When a hand has a wider bet or pot line at any step, in the units being drawn, the room grows by the extra width and the unit shrinks if it must. The widths come from the font's figures (no digit is wider than 0.55em), so the layout needs no canvas. The whole hand is measured once, so the table does not move when a large bet appears.
 - **Bands**: a stats strip above the table (6.4u a row) and a note band below it (14u). Each is reserved for the whole hand when the caller passes stats or the hand has notes, so the table never jumps between steps.
 
@@ -42,6 +43,17 @@ Everything is sized in one unit, `u`. It starts at `min(width / 66, height / (60
 | 1:1 | 1080 × 1080 | 13.7px | 10.4px | Near circle |
 | Phone live player | 390 wide | 5.6px | 4.6px | Same as 9:16; with 9 seats names are 11.6px and stacks 13.9px |
 
+A hand run twice is drawn smaller where its taller centre block needs the room. The first figure is for runs that share the flop or the flop and turn; the second, where it differs, for a whole board run twice, whose run marks stand beside the rows:
+
+| Shape | Size | `u` with 2 seats | `u` with 6 seats | `u` with 9 seats |
+| --- | --- | --- | --- | --- |
+| 16:9 | 1920 × 1080 | 15.3px | 15.3px | 15.3px, 14.8px |
+| 9:16 | 1080 × 1920 | 16.4px | 13.6px | 12.8px, 11.7px |
+| 1:1 | 1080 × 1080 | 15.3px | 12.3px | 9.7px, 9.1px |
+| The page's phone shape | 360 × 480 | 5.5px | 4.3px, 4.2px | 4.3px, 3.9px |
+
+With a note band and a row of stats above the table as well (a video with everything on), a whole board run twice at nine seats measures 11.8px in 16:9, 11.7px in 9:16 and 9px in 1:1. Every case from 2 to 9 seats fits without a part touching another (`layout.test.ts`).
+
 States:
 
 - **Empty hand** (no actions yet): seats with full stacks, five empty slots, no pot tag.
@@ -49,6 +61,22 @@ States:
 - **Winner not recorded**: the hand is over, but the record doesn't say who won a pot and the known cards can't settle it (the editor's usual record: the hero's cards and the betting). The scene stops at the showdown with the pot still in the middle, and the pot tag's second line reads `WINNER NOT RECORDED` in place of the side pots. No pot moves and no seat is marked as the winner. The table never compares a hand it knows with one it doesn't.
 - **Long content**: names are cut with an ellipsis to fit the plate. Amounts are never cut or squeezed: a seven-figure bet (`6,295,000`) or an eight-figure pot gets its room from the layout. A note wraps to three lines; a word wider than a line, such as a link, starts a line and is broken where the line ends, so the bubble is never wider than the canvas. A note longer than three lines is shown a page of three lines at a time (`pageText`). A page that doesn't hold the rest ends with an ellipsis after the last whole word that fits beside it, and the next page starts with one and carries on from the next word; only a word wider than a line by itself is cut inside it, where its line ends. A word that fits a line by itself but not beside the ellipsis, when it would start a page's last line, isn't cut either: that page ends a line earlier and the word starts the next page. When no line of the page can take the ellipsis without cutting such a word (several of them in a row, or a page of one line), the page keeps the lines it has and ends without an ellipsis, and the next page starts with the word and no ellipsis either. Text is broken and cut only between characters as a reader sees them (grapheme clusters, `graphemes` in `text.ts`), so a Thai letter with its marks, an emoji joined from several, such as a family, or a flag is never split across lines or cut at an ellipsis. Where `Intl.Segmenter` doesn't exist (Chromium before 87, Safari before 14.1, Firefox before 125) it falls back to code points, which keeps a single emoji whole but can split a joined one. Nothing is cut to make room for an ellipsis while the rest fits, so an ellipsis always stands for text on a later page. A note that fits three lines is drawn exactly as before. The pages turn while the step stands still, each held for its share of the note's characters but at least 1 s of the note's reading time (see Motion), so a still step shows the first page, and the replay's log has the whole note. A note of only white space is not drawn and takes no time.
 - **Loading and error** don't exist in a pure draw function. Callers wait for the font before the first draw; the dev route does.
+
+## Run twice
+
+When every player left is all in before the river, they can agree to deal the rest of the board twice and give half of each pot to the winner of each run. The record holds the second run as a second board. The table shows a hand as run twice when it went to a showdown and the second board has all five cards, which is when the engine splits the pots between the runs (`rankShowdown`); any other hand is drawn exactly as before, whatever its record holds.
+
+What the picture has to make obvious: **there are two boards, which cards belong to both, and who won which**.
+
+- **One board until the all-in.** Up to the last bet the hand looks like any other: one row of five slots in the usual place. Only the pot tag differs: it sits 5.4u higher, above the room of the upper row, and stays there for the whole hand, so no card, chip or number ever changes place.
+- **The fork.** On the step that turns the hands over, the empty slots after the cards both runs share part into two rows: the first run's 5.4u up, the second run's 5.4u down. Each row starts with a **run mark**, a square tag of 2.8u with `1` or `2`, 0.8u before the run's first own slot and 1.8u in from the row's outer edge, where it clears the shared cards at mid-height.
+- **Shared cards are drawn once.** The cards dealt before the hand was run twice (the flop, or the flop and the turn) stay where they were dealt, at mid-height between the two rows, so the board reads left to right as a fork: the shared cards, then one run above and the other below. A flop that both runs share is never drawn a second time. When the whole board was run twice (all in before the flop) there are no shared cards, and the two rows are two full boards.
+- **Order of play.** The first run is dealt as any board is, and its share of the pot is pushed to its winners at once. Then the second run is dealt into the lower row, one street a step, and its share is pushed. An award always follows the board it was won on.
+- **Who won which.** A winner's tag carries the mark of the run it was won on, before the words: `1` `WINS $198.88`. A player who wins or shares on both runs has both in one mark, `1+2`, and the amount is what they won in all. The marks on the tags are the marks of the rows.
+- **The pot tag** counts down: the whole pot until the first run is paid, then the half the second run pays, with main and side pots listed as ever. The rake leaves with the first run's chips.
+- **The amounts** are the engine's: each run pays what `awardRuns` gives, which splits every pot as `awardPots` does (after the rake, the first run gets the odd chip) and adds up to `awardPots` for every seat.
+- **Winner not recorded**: both boards are dealt, no pot moves, and the pot tag says so on the last step, as for any hand.
+- A record whose betting goes on after the cards the boards share (which no site writes) has no step that turns the hands over before those cards, so its rows are parted from the first step.
 
 ## Type
 
@@ -60,7 +88,7 @@ States:
 | Amount | 3u | 700 | Stack, pot, stats values |
 | Bet | 2.5u | 700 | Bet marker amount, equity |
 | Name | 2.5u | 500 | Player name, note text (line height 1.3) |
-| Tag | 2u | 700, uppercase, tracking 0.04em | Action tags |
+| Tag | 2u | 700, uppercase, tracking 0.04em | Action tags, run marks |
 | Label | 1.9u | 600, uppercase, tracking 0.06em | Position, "POT", side pots, stats labels |
 
 ## Spacing
@@ -92,7 +120,7 @@ Tokens are named by role, in `packages/table/src/theme.ts`. Ratios are WCAG cont
 | Accent on plate (equity, to-act border) | 9.5 | 5.0 |
 | Text on accent (fresh tag, wins) | 9.8 | 5.0 |
 | White on danger (all-in of the current step) | 5.2 | 5.2 |
-| Text on tag (earlier tags, earlier all-in) | 10.9 | 12.9 |
+| Text on tag (earlier tags, earlier all-in, run marks) | 10.9 | 12.9 |
 | Muted on tag (earlier fold) | 5.7 | 5.0 |
 | Text on background (stats values) | 16.5 | 14.6 |
 | Muted on background (stats labels) | 8.6 | 5.7 |
@@ -115,6 +143,17 @@ Time is an input: the renderer draws whatever time it is given, so motion is the
 | Showdown | Hole cards flip; mucked cards leave. When everyone is all in, the hands flip before the board runs out, and a mucked hand leaves in a second showdown step after it | 600ms | 1200ms |
 | Award | The pot flies to each winner's stack | 900ms | 1800ms |
 
+A hand run twice has the same kinds of step, with these differences:
+
+| Step | Moves | Tween | Hold |
+| --- | --- | --- | --- |
+| Showdown, all in | As the hands flip, the empty slots after the shared cards part into two rows (ease in and out, over the whole tween) and the run marks fade in | 600ms | 1200ms |
+| Award, first run | The first run's share of the pot flies to its winners; the pot tag drops to what is left | 900ms | 1800ms |
+| Street, second run | The second run's cards drop into the lower row, one street a step, at the same moments of the tween as the first run's (the first card at 40%) | 900ms | 800ms |
+| Award, second run | The rest of the pot flies to the second run's winners | 900ms | 1800ms |
+
+Under reduced motion the rows are parted, or not, on a settled step; nothing moves between.
+
 A step with a note stands still for at least the note's **reading time**: 1 s and 50 ms a character (20 characters a second, an ordinary reading pace), no less than 2 s and no more than 15 s, in tenths of a second (`readingTime` in `timeline.ts`). The replay's speed doesn't shorten it: speed is for getting through the hand, and a note is no quicker to read at 4×. So at a speed the hold of a step lasts its own hold divided by the speed, or the reading time if that is longer (`holdLength`), and the moves still play at the speed. Times on the timeline stay in ms at normal speed; `timelineTimeAt` and `realTimeAt` turn real time at a speed into timeline time and back, and both the page's clock and every frame of a video go through them, so the two are the same replay. A 32-character note holds its step 2.6 s at any speed, where an action holds 0.75 s at 1× and 0.19 s at 4×. A note shown a page at a time (see Long content) shares its reading time among its pages by their characters, but every page has at least 1 s of it (`READING.page`), taken from the other pages in proportion to their shares; when there isn't 1 s for each, every page has the same share. A last page of a word or two, which by its characters would be on screen for a fraction of a second, is so on screen for a second, and in a video for 30 frames at 30 fps. This only moves where the pages turn: the step holds for as long as before, and a hand without notes, or with notes that fit one page, plays exactly as before (issue #63). Time goes to a note only where it can be read: a note of only white space has no reading time, and where notes aren't drawn at all, as in a video made with Notes off, the hand plays from `withoutNotes(timeline)`, at the length it has without its notes. The page, `/embed/` and the editor's preview always draw the note of the step on screen, so they always hold it.
 
 Chips ease in and out (cubic); cards ease out. Numbers change when chips leave their source or land at their target, never in between. Under reduced motion the caller draws only settled times, so nothing moves; the dev route does this. While a step with a note waits for it to be read, its time runs through the step's hold, where nothing moves, so a long note still turns its pages, each for its share and at least 1 s of the reading time; only the tweens are dropped.
@@ -124,8 +163,9 @@ Chips ease in and out (cubic); cards ease out. Numbers change when chips leave t
 A canvas has no hover or focus, so the states are game states.
 
 - **Seat plate**: default; to act (accent border 0.4u and an accent bar down the left edge); folded (all text muted, no cards); winner (accent border).
-- **Action tag**: one tag has a solid colour, the action of the current step: accent fill, or danger fill with white text when the action is an all-in. Earlier in the street a tag has the tag fill (muted text for a fold). An earlier all-in has the tag fill with a danger outline of 0.3u and is kept on later streets, so a player who shoved two actions ago never looks like the one who just did. Wins with the amount is accent fill. Tags clear when the next street is dealt.
-- **Card**: face up (rank over suit, in the suit's colour); face down (blue back with an inner frame); empty board slot (outline).
+- **Action tag**: one tag has a solid colour, the action of the current step: accent fill, or danger fill with white text when the action is an all-in. Earlier in the street a tag has the tag fill (muted text for a fold). An earlier all-in has the tag fill with a danger outline of 0.3u and is kept on later streets, so a player who shoved two actions ago never looks like the one who just did. Wins with the amount is accent fill. Tags clear when the next street is dealt. In a hand run twice a Wins tag has its run mark joined to its left edge, and the tags stay while the second run is dealt: the first run's winner is still marked when the second run's is.
+- **Run mark** (a hand run twice): a square of 2.8u in the tag fill with `1` or `2` in the text colour, tag level. One starts each row of the board once the rows have parted; the same mark, `1`, `2` or `1+2` (as wide as its text and 0.6u of padding each side), starts a Wins tag. It is never a solid colour: it names a run, not an action.
+- **Card**: face up (rank over suit, in the suit's colour); face down (blue back with an inner frame); empty board slot (outline). In a hand run twice the slots of both rows are outlined until their cards land.
 - **Chip**: one flat disc with six edge marks. Used in the bet marker, in the pot tag and in flight.
 - **Bet marker**: chip and amount on a tag.
 - **Pot tag**: "POT" label and the total, including bets on the table. A second line lists main and side pots when there are several; they always add up to the total, also while chips are moving. On the last step of a hand whose winner is not recorded, the second line says so instead.
@@ -140,6 +180,6 @@ A canvas has no hover or focus, so the states are game states.
 
 ## Access
 
-- The canvas has `role="img"` and a label that names the step, the player who acted and the pot, and says when the winner is not recorded. The replayer page will carry the numbers in the DOM.
+- The canvas has `role="img"` and a label that names the step, the player who acted and the pot, and says when the winner is not recorded. On a step of a hand run twice that belongs to one run (its cards, its award) the label names the run. The replayer page will carry the numbers in the DOM.
 - Dev route controls are native, labelled, reachable by Tab with a visible focus outline, and 44px tall.
 - Arrow keys on the scrubber move one step.

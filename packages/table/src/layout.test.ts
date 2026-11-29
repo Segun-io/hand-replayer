@@ -142,6 +142,116 @@ describe("layoutTable", () => {
 	});
 });
 
+describe("a hand run twice", () => {
+	const sizes = shapes.flatMap(([name, width, height]) =>
+		seatCounts.flatMap((seats) =>
+			[0, 3, 4].flatMap((shared) =>
+				[false, true].map((bands) => ({
+					name,
+					width,
+					height,
+					seats,
+					shared,
+					bands,
+				})),
+			),
+		),
+	);
+
+	it.each(sizes)(
+		"fits two rows for $seats seats in a $name ($shared shared cards, bands: $bands)",
+		({ width, height, seats, shared, bands }) => {
+			const layout = layoutTable({
+				width,
+				height,
+				seats,
+				statRows: bands ? 1 : 0,
+				note: bands,
+				runs: { shared },
+			});
+			expect(layout.fits).toBe(true);
+			const { u, runs } = layout;
+			if (!runs) throw new Error("No room for the second run");
+			const bet = (i: number): Rect => ({
+				x: layout.seats[i].bet.x - (SIZE.betW * u) / 2,
+				y: layout.seats[i].bet.y - (SIZE.betH * u) / 2,
+				w: SIZE.betW * u,
+				h: SIZE.betH * u,
+			});
+			const potTag: Rect = {
+				x: layout.pot.x - (SIZE.potW * u) / 2,
+				y: layout.pot.y - (SIZE.potH + SIZE.sidePotsH) * u,
+				w: SIZE.potW * u,
+				h: (SIZE.potH + SIZE.sidePotsH) * u,
+			};
+			const own = [...layout.board.slice(shared), ...runs.board.slice(shared)];
+			const parts = [...layout.board.slice(0, shared), ...own, ...runs.marks];
+			// The shared slots are one set, at mid-height between the two rows.
+			for (let i = 0; i < shared; i++) {
+				expect(runs.board[i]).toEqual(layout.board[i]);
+				expect(layout.board[i].y).toBeCloseTo(runs.row);
+			}
+			for (let i = shared; i < 5; i++) {
+				expect(runs.row - layout.board[i].y).toBeCloseTo(5.4 * u);
+				expect(runs.board[i].y - runs.row).toBeCloseTo(5.4 * u);
+				expect(runs.board[i].x).toBe(layout.board[i].x);
+			}
+			// Before the rows part, the board is where a hand with one board has it.
+			const once = layoutTable({ width, height, seats: 2 });
+			expect(runs.row - layout.centre.y).toBeCloseTo(
+				((once.board[0].y - once.centre.y) / once.u) * u,
+			);
+			// No card, slot or mark touches another, the pot tag, a seat or a bet.
+			for (const [i, a] of parts.entries()) {
+				expect(overlaps(a, potTag)).toBe(false);
+				for (const b of parts.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
+				for (const [k, seat] of layout.seats.entries()) {
+					expect(overlaps(a, seat.footprint)).toBe(false);
+					expect(overlaps(a, bet(k))).toBe(false);
+				}
+			}
+			// The seats are placed as in any layout.
+			const top = layout.stats?.h ?? 0;
+			const bottom = height - (layout.note?.h ?? 0);
+			for (const [i, seat] of layout.seats.entries()) {
+				expect(seat.footprint.x).toBeGreaterThanOrEqual(0);
+				expect(seat.footprint.x + seat.footprint.w).toBeLessThanOrEqual(width);
+				expect(seat.footprint.y).toBeGreaterThanOrEqual(top);
+				expect(seat.footprint.y + seat.footprint.h).toBeLessThanOrEqual(bottom);
+				expect(overlaps(bet(i), potTag)).toBe(false);
+				expect(overlaps(bet(i), seat.plate)).toBe(false);
+				for (let j = 0; j < i; j++) {
+					expect(overlaps(seat.footprint, layout.seats[j].footprint)).toBe(
+						false,
+					);
+					expect(overlaps(bet(i), bet(j))).toBe(false);
+					expect(overlaps(bet(i), layout.seats[j].footprint)).toBe(false);
+					expect(overlaps(bet(j), seat.footprint)).toBe(false);
+				}
+			}
+		},
+	);
+
+	it("starts from a unit that fits the taller centre block", () => {
+		// 16:9 video: the table's height, 10.8u more than with one row, fills it.
+		expect(
+			layoutTable({ width: 1920, height: 1080, seats: 6, runs: { shared: 3 } })
+				.u,
+		).toBeCloseTo(1080 / 70.8);
+		// 9:16 video, heads-up: the width still sets the unit, as with one board.
+		expect(
+			layoutTable({ width: 1080, height: 1920, seats: 2, runs: { shared: 0 } })
+				.u,
+		).toBeCloseTo(1080 / 66);
+	});
+
+	it("leaves a hand with one board without the second row", () => {
+		expect(
+			layoutTable({ width: 1920, height: 1080, seats: 6 }),
+		).not.toHaveProperty("runs");
+	});
+});
+
 describe("ringPoint", () => {
 	it("starts at the bottom and goes left, up, right", () => {
 		expect(ringPoint(40, 20, 0)).toMatchObject({ x: -0, y: 20, ny: -1 });

@@ -29,6 +29,7 @@ export {
 export {
 	type Anchor,
 	advance,
+	boardAt,
 	buildTimeline,
 	type ChipFlight,
 	DURATIONS,
@@ -43,6 +44,7 @@ export {
 	type Scene,
 	type SceneBoardCard,
 	type SceneCard,
+	type SceneRuns,
 	type SceneSeat,
 	type StepKind,
 	sceneAt,

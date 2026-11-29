@@ -1,5 +1,6 @@
 import {
 	awardPots,
+	awardRuns,
 	boardCards,
 	type Card,
 	type HandRecord,
@@ -21,6 +22,10 @@ import { clockwiseFrom, positionNames } from "./positions";
  * - `street`: bets go to the pot and the flop, turn or river is dealt.
  * - `showdown`: hands are shown or mucked.
  * - `award`: the pot goes to the winner or winners.
+ *
+ * A hand run twice (see `Timeline.runs`) has the same kinds: after the first
+ * run's `award` come the `street` steps that deal the second run, and then a
+ * second `award`. The steps of one run name it in `Frame.run`.
  */
 export type StepKind =
 	| "deal"
@@ -40,7 +45,13 @@ export type Anchor = { at: "stack" | "bet"; seat: number } | { at: "pot" };
 export type Tween = { begin: number; finish: number } & (
 	| { type: "chips"; from: Anchor; to: Anchor; amount: number }
 	| { type: "dealHole" | "flip" | "muck"; seat: number }
-	| { type: "dealBoard"; index: number }
+	/** `run` is 2 for a card of the second run of a hand run twice. */
+	| { type: "dealBoard"; index: number; run?: 2 }
+	/**
+	 * In a hand run twice: the board's one row parts into a row for each run,
+	 * while the hands are turned over.
+	 */
+	| { type: "fork" }
 );
 
 export interface Frame {
@@ -61,6 +72,13 @@ export interface Frame {
 	state: number;
 	/** Indices into `record.actions` this step shows; several for `posts`. */
 	actions: number[];
+	/**
+	 * In a hand run twice, the run a step belongs to when it belongs to one:
+	 * the `street` steps that deal a run's own cards, and the run's `award`.
+	 * Left out on every other step (the streets both runs share among them),
+	 * and on every step of a hand that was not run twice.
+	 */
+	run?: 1 | 2;
 	/** The note on this step's action, from `record.notes`. */
 	note: string | null;
 	/**
@@ -80,6 +98,11 @@ export interface Tag {
 	amount?: number;
 	/** True when the tag belongs to the action of the current step. */
 	fresh: boolean;
+	/**
+	 * On "Wins" in a hand run twice: the runs the seat won or shared, in
+	 * order. `amount` is then what the seat has won on those runs together.
+	 */
+	runs?: (1 | 2)[];
 }
 
 /** How one seat looks when a step has settled. */
@@ -96,6 +119,13 @@ interface SeatStill {
 interface Still {
 	seats: Record<number, SeatStill>;
 	board: number;
+	/**
+	 * In a hand run twice: how many slots of the second run's board are filled,
+	 * counting the cards it shares with the first; 0 until its first own card.
+	 */
+	second: number;
+	/** In a hand run twice: whether the board has parted into a row for each run. */
+	fork: boolean;
 	pots: Pot[];
 	/** Chips already in the middle: the pot without the bets still in front of seats. */
 	potChips: number;
@@ -107,14 +137,20 @@ interface Still {
  * - `unfinished`: the betting or the board is not complete (the editor's
  *   case). The timeline stops at the last action.
  * - `awarded`: every pot has a winner. `awards` is what each seat collects,
- *   and the last step pushes the pots.
+ *   and the last step pushes the pots. In a hand run twice `runs` is what
+ *   each run pays, first then second; the two add up to `awards`, and each
+ *   run has its own award step.
  * - `undecided`: the hand is over, but the record does not say who won every
  *   pot and the known cards can't settle it. No pot is pushed and nobody is
  *   named winner; the last step's scene has `undecided` set.
  */
 export type Outcome =
 	| { kind: "unfinished" }
-	| { kind: "awarded"; awards: Record<number, number> }
+	| {
+			kind: "awarded";
+			awards: Record<number, number>;
+			runs?: [Record<number, number>, Record<number, number>];
+	  }
 	| { kind: "undecided" };
 
 /**
@@ -138,6 +174,15 @@ export interface Timeline {
 	/** Length of the whole replay in ms at normal speed. */
 	duration: number;
 	outcome: Outcome;
+	/**
+	 * Set when the hand was run twice: it went to a showdown and the record
+	 * has a second board of five cards, which is when the engine splits the
+	 * pots between two runs. `boards` are the five cards of each run and
+	 * `shared` is how many of them, from the flop on, the two have in common:
+	 * the cards dealt before the hand was run twice. Left out for every other
+	 * hand, whose timeline is the same as if the record had no second board.
+	 */
+	runs?: { shared: number; boards: [Card[], Card[]] };
 	amounts: HandAmounts;
 	/** Settled looks, one per frame. Read them through `sceneAt`. */
 	stills: Still[];
@@ -246,6 +291,7 @@ export function buildTimeline(
 		tweens: Tween[],
 		street: Street,
 		actions: number[] = [],
+		run?: 1 | 2,
 	) => {
 		const { tween, hold } = DURATIONS[kind];
 		const notes = actions
@@ -264,6 +310,7 @@ export function buildTimeline(
 			note,
 			read: readingTime(note),
 			tweens,
+			...(run && { run }),
 		});
 		stills.push(still);
 		clock += tween + hold;
@@ -288,6 +335,8 @@ export function buildTimeline(
 		return {
 			seats,
 			board: s.board.length,
+			second: before.second,
+			fork: before.fork,
 			pots: s.pots,
 			potChips: total - sum(s.players.map((p) => p.bet)),
 			toAct: s.toAct,
@@ -349,6 +398,8 @@ export function buildTimeline(
 			]),
 		),
 		board: 0,
+		second: 0,
+		fork: false,
 		pots: [],
 		potChips: 0,
 		toAct: null,
@@ -404,6 +455,20 @@ export function buildTimeline(
 	const isShowdown = ended && contenders.length > 1;
 	const mucked = (seat: number) => mucks(record, seat);
 
+	// A hand run twice: the same test the engine splits the pots by (a second
+	// board of five cards, see `rankShowdown`), at a showdown.
+	const boards: [Card[], Card[]] = [
+		boardCards(record.board),
+		boardCards(record.secondBoard),
+	];
+	const twice = isShowdown && boards[1].length === 5;
+	/** The cards both runs have, dealt before the hand was run twice. */
+	let shared = 0;
+	while (twice && shared < 5 && boards[0][shared] === boards[1][shared])
+		shared++;
+	/** The step on which the board parts into two rows, when there is one. */
+	let forkStep = -1;
+
 	/**
 	 * `allIn` is the showdown before the board runs out, when everyone left is
 	 * all in: known hands turn over, and the bets stay where they are. `end` is
@@ -416,6 +481,12 @@ export function buildTimeline(
 		const before = last();
 		const flipAt = collectBets && collect(before, 1).length ? 0.4 : 0;
 		const tweens: Tween[] = collectBets ? collect(before, 0.4) : [];
+		// Run twice: the rows part as the hands turn over, before any card that
+		// only one run has is dealt.
+		if (twice && when === "allIn" && before.board <= shared) {
+			forkStep = frames.length;
+			tweens.push({ type: "fork", begin: 0, finish: 1 });
+		}
 		const seats: Still["seats"] = {};
 		for (const seat of seatNumbers) {
 			const was = before.seats[seat];
@@ -471,7 +542,15 @@ export function buildTimeline(
 					finish: 0.7 + i * 0.15,
 				}),
 			);
-			push("street", still, [...collect(before, 0.4), ...cards], state.street);
+			push(
+				"street",
+				still,
+				[...collect(before, 0.4), ...cards],
+				state.street,
+				[],
+				// Run twice: a street past the shared cards is the first run's.
+				twice && state.board.length > shared ? 1 : undefined,
+			);
 		} else {
 			const action = record.actions[actionIndex];
 			const still = fromState(state, before);
@@ -501,54 +580,163 @@ export function buildTimeline(
 	}
 	if (isShowdown && (!revealed || contenders.some(mucked))) showdown("end");
 
+	/**
+	 * The step that pushes pots to their winners: the whole pot, or one run's
+	 * share of it, with `left` the pots still in the middle afterwards.
+	 */
+	const award = (
+		awards: Record<number, number>,
+		left: Pot[] = [],
+		run?: 1 | 2,
+	) => {
+		const before = last();
+		const bets = collect(before, 0.35);
+		const seats: Still["seats"] = {};
+		const tweens: Tween[] = [...bets];
+		for (const seat of seatNumbers) {
+			const was = before.seats[seat];
+			const won = awards[seat] ?? 0;
+			// What the seat won on the first run stays on its tag.
+			const earlier = run === 2 && was.tag?.tone === "win" ? was.tag : null;
+			seats[seat] = {
+				...was,
+				stack: was.stack + won,
+				bet: 0,
+				tag: won
+					? {
+							label: "Wins",
+							tone: "win",
+							amount: won + (earlier?.amount ?? 0),
+							fresh: true,
+							...(run && { runs: [...(earlier?.runs ?? []), run] }),
+						}
+					: was.tag && { ...was.tag, fresh: false },
+			};
+			if (won)
+				tweens.push({
+					type: "chips",
+					from: { at: "pot" },
+					to: { at: "stack", seat },
+					amount: won,
+					begin: bets.length ? 0.45 : 0,
+					finish: 1,
+				});
+		}
+		push(
+			"award",
+			{
+				...before,
+				seats,
+				pots: left,
+				potChips: potTotal(left),
+				toAct: null,
+			},
+			tweens,
+			final.street,
+			[],
+			run,
+		);
+	};
+
+	/**
+	 * The steps that deal the second run, one street a step, after the first
+	 * run. No bet is left to collect: the first run's streets took them in.
+	 * The tags stay, so the first run's winner is still marked.
+	 */
+	const dealSecondRun = () => {
+		for (const [street, upTo] of [
+			["flop", 3],
+			["turn", 4],
+			["river", 5],
+		] as const) {
+			if (upTo <= shared) continue;
+			const before = last();
+			const from = Math.max(before.second, shared);
+			push(
+				"street",
+				{
+					...before,
+					seats: Object.fromEntries(
+						seatNumbers.map((seat) => {
+							const was = before.seats[seat];
+							return [
+								seat,
+								{ ...was, tag: was.tag && { ...was.tag, fresh: false } },
+							];
+						}),
+					),
+					second: upTo,
+				},
+				Array.from(
+					{ length: upTo - from },
+					(_, i): Tween => ({
+						type: "dealBoard",
+						index: from + i,
+						run: 2,
+						begin: 0.4 + i * 0.15,
+						finish: 0.7 + i * 0.15,
+					}),
+				),
+				street,
+				[],
+				2,
+			);
+		}
+	};
+
 	let outcome: Outcome = { kind: "unfinished" };
 	if (ended) {
 		// Which hands are ranked, and how, is the engine's `rankShowdown`, the
 		// rule the importers check a history's winners by.
 		const ranks = rankShowdown(record, final.pots);
-		let awards: Record<number, number> | null = null;
-		if (ranks)
-			try {
-				awards = awardPots(final, { ...ranks, rake: record.rake });
-			} catch {
-				// A rake larger than the pot: the record can't be paid out.
-				awards = null;
-			}
-		outcome = awards ? { kind: "awarded", awards } : { kind: "undecided" };
-		if (awards) {
-			const before = last();
-			const bets = collect(before, 0.35);
-			const seats: Still["seats"] = {};
-			const tweens: Tween[] = [...bets];
-			for (const seat of seatNumbers) {
-				const was = before.seats[seat];
-				const won = awards[seat] ?? 0;
-				seats[seat] = {
-					...was,
-					stack: was.stack + won,
-					bet: 0,
-					tag: won
-						? { label: "Wins", tone: "win", amount: won, fresh: true }
-						: was.tag && { ...was.tag, fresh: false },
-				};
-				if (won)
-					tweens.push({
-						type: "chips",
-						from: { at: "pot" },
-						to: { at: "stack", seat },
-						amount: won,
-						begin: bets.length ? 0.45 : 0,
-						finish: 1,
+		if (twice) {
+			// Each run pays its share of the pots when its board is complete.
+			// The shares are the engine's (`awardRuns`) and add up to `awardPots`.
+			let runs: ReturnType<typeof awardRuns> | null = null;
+			if (ranks?.secondRank)
+				try {
+					runs = awardRuns(final, {
+						rank: ranks.rank,
+						secondRank: ranks.secondRank,
+						rake: record.rake,
 					});
-			}
-			push(
-				"award",
-				{ ...before, seats, pots: [], potChips: 0, toAct: null },
-				tweens,
-				final.street,
-			);
+				} catch {
+					// A rake larger than the pot: the record can't be paid out.
+					runs = null;
+				}
+			if (runs) award(runs[0].awards, runs[1].pots, 1);
+			dealSecondRun();
+			if (runs) award(runs[1].awards, [], 2);
+			const paid = runs?.map((run) => run.awards);
+			outcome = paid
+				? {
+						kind: "awarded",
+						awards: Object.fromEntries(
+							Object.entries(paid[0]).map(([seat, won]) => [
+								seat,
+								won + paid[1][+seat],
+							]),
+						),
+						runs: [paid[0], paid[1]],
+					}
+				: { kind: "undecided" };
+		} else {
+			let awards: Record<number, number> | null = null;
+			if (ranks)
+				try {
+					awards = awardPots(final, { ...ranks, rake: record.rake });
+				} catch {
+					// A rake larger than the pot: the record can't be paid out.
+					awards = null;
+				}
+			outcome = awards ? { kind: "awarded", awards } : { kind: "undecided" };
+			if (awards) award(awards);
 		}
 	}
+	// Where no step turned the hands over before a card only one run has, the
+	// rows are apart for the whole hand.
+	if (twice)
+		for (const [step, still] of stills.entries()) still.fork = step >= forkStep;
 
 	const potLists = new Map(
 		stills
@@ -575,6 +763,7 @@ export function buildTimeline(
 		frames,
 		duration: clock,
 		outcome,
+		...(twice && { runs: { shared, boards } }),
 		amounts,
 		stills,
 		known,
@@ -614,6 +803,22 @@ export interface SceneBoardCard {
 	drop: number;
 }
 
+/** The two boards of a hand run twice, for the renderer. */
+export interface SceneRuns {
+	/**
+	 * How many cards both runs share, from the left. They are in `Scene.board`
+	 * and are drawn once.
+	 */
+	shared: number;
+	/**
+	 * 0 while the board is one row, 1 once the slots after the shared cards
+	 * have parted into a row for each run; in between they are parting.
+	 */
+	fork: number;
+	/** The second run's own cards that are down, from slot `shared` on. */
+	board: SceneBoardCard[];
+}
+
 export interface ChipFlight {
 	from: Anchor;
 	to: Anchor;
@@ -643,6 +848,11 @@ export interface Scene {
 	/** Seats in seat-number order. */
 	seats: SceneSeat[];
 	board: SceneBoardCard[];
+	/**
+	 * Set on every scene of a hand run twice. `board` is then the first run's
+	 * board, with the cards both runs share.
+	 */
+	runs?: SceneRuns;
 	/** Main and side pots, as the engine reports them. */
 	pots: Pot[];
 	/**
@@ -674,6 +884,32 @@ const easeInOut = (t: number) =>
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const sameAnchor = (a: Anchor, b: Anchor) =>
 	a.at === b.at && (a.at === "pot" || a.seat === (b as { seat: number }).seat);
+
+/**
+ * The board a step's numbers are about, and the cards besides it that are
+ * out of the deck. For every step of a hand with one board that is the board
+ * as far as it has been dealt. In a hand run twice, the steps of the second
+ * run (`Frame.run` is 2) are about the second board, and the first run's own
+ * cards are out of the deck it is dealt from.
+ */
+export function boardAt(
+	timeline: Timeline,
+	step: number,
+): { board: Card[]; dead: Card[] } {
+	const { runs, stills, frames, record } = timeline;
+	if (runs && frames[step].run === 2)
+		return {
+			board: runs.boards[1].slice(
+				0,
+				Math.max(stills[step].second, runs.shared),
+			),
+			dead: runs.boards[0].slice(runs.shared),
+		};
+	return {
+		board: boardCards(record.board).slice(0, stills[step].board),
+		dead: [],
+	};
+}
 
 /** The step on screen at time `t`: the last frame that has started. */
 export function stepAt(timeline: Timeline, t: number): number {
@@ -853,14 +1089,33 @@ export function sceneAt(timeline: Timeline, t: number): Scene {
 			};
 		});
 
-	const cards = boardCards(record.board);
-	const board: SceneBoardCard[] = [];
-	for (let i = 0; i < next.board; i++) {
-		const tween = frame.tweens.find(
-			(tw) => tw.type === "dealBoard" && tw.index === i,
-		);
-		const q = tween ? easeOut(local(tween)) : 1;
-		if (q > 0) board.push({ card: cards[i], alpha: clamp(q * 2), drop: 1 - q });
+	/** The cards of a board that are down, from slot `from` to before `to`. */
+	const dealt = (cards: Card[], from: number, to: number, run?: 2) => {
+		const down: SceneBoardCard[] = [];
+		for (let i = from; i < to; i++) {
+			const tween = frame.tweens.find(
+				(tw) => tw.type === "dealBoard" && tw.index === i && tw.run === run,
+			);
+			const q = tween ? easeOut(local(tween)) : 1;
+			if (q > 0)
+				down.push({ card: cards[i], alpha: clamp(q * 2), drop: 1 - q });
+		}
+		return down;
+	};
+	const board = dealt(boardCards(record.board), 0, next.board);
+	let runs: SceneRuns | undefined;
+	if (timeline.runs) {
+		const { shared, boards } = timeline.runs;
+		const parting = frame.tweens.find((tw) => tw.type === "fork");
+		runs = {
+			shared,
+			fork: parting
+				? easeInOut(local(parting))
+				: (started ? next : prev).fork
+					? 1
+					: 0,
+			board: dealt(boards[1], shared, next.second, 2),
+		};
 	}
 
 	const flights = chips.flatMap((tw): ChipFlight[] => {
@@ -876,11 +1131,11 @@ export function sceneAt(timeline: Timeline, t: number): Scene {
 				]
 			: [];
 	});
-	// The pot leaves whole for the winners; any rake leaves with it.
-	const potChips = chips.some(
-		(tw) => tw.from.at === "pot" && progress > tw.begin,
-	)
-		? 0
+	// The pot leaves whole for the winners; any rake leaves with it. In a hand
+	// run twice the first run's share leaves, and what is left is the second's.
+	const paid = chips.some((tw) => tw.from.at === "pot" && progress > tw.begin);
+	const potChips = paid
+		? next.potChips
 		: amountAt({ at: "pot" }, prev.potChips, next.potChips);
 	// The pots change once, when the chips that make the new pots have landed:
 	// chips from a stack count when they reach the bet, and the pots empty as
@@ -889,7 +1144,9 @@ export function sceneAt(timeline: Timeline, t: number): Scene {
 	// its way back.
 	const potsChange =
 		frame.kind === "award"
-			? potChips === 0
+			? frame.run === 1
+				? paid
+				: potChips === 0
 			: progress >=
 				Math.max(
 					0,
@@ -912,6 +1169,7 @@ export function sceneAt(timeline: Timeline, t: number): Scene {
 		amounts: timeline.amounts,
 		seats,
 		board,
+		...(runs && { runs }),
 		pots,
 		potTotal: potTotal(pots),
 		potChips,

@@ -8,6 +8,7 @@ import {
 import {
 	fixtures,
 	headsUpCash,
+	runTwice,
 	sidePotShowdown,
 } from "@hand-replayer/table/fixtures";
 import { describe, expect, it } from "vitest";
@@ -15,6 +16,7 @@ import { leavesOutHands } from "../equity";
 import { namesOf } from "../hand-text";
 import {
 	drawFrame,
+	equityRunCaption,
 	FPS,
 	frameTime,
 	KNOWN_HANDS_CAPTION,
@@ -134,15 +136,54 @@ describe("the caption band", () => {
 		// Equity at every step, as if the worker had answered them all.
 		const equity = timeline.frames.map(() => ({ 1: 0.5, 2: 0.5 }));
 		const plan = planOf(sidePotShowdown, 1, equity);
-		const caption = plan.captions.find((c) => c.text === KNOWN_HANDS_CAPTION);
+		const caption = plan.captions.find((c) => c.includes(KNOWN_HANDS_CAPTION));
 		const expected = timeline.frames.map((f) =>
-			leavesOutHands(timeline, f.step),
+			leavesOutHands(timeline, f.step) ? KNOWN_HANDS_CAPTION : null,
 		);
 		if (!expected.some(Boolean)) expect(caption).toBeUndefined();
-		else expect(caption?.at).toEqual(expected);
+		else expect(caption).toEqual(expected);
 		expect(KNOWN_HANDS_CAPTION).toBe(
 			"EQUITY COUNTS ONLY THE HANDS THAT ARE KNOWN",
 		);
+	});
+
+	it("says which run equity is for in a hand run twice, in one row", () => {
+		const timeline = buildTimeline(runTwice, { showCards: "known" });
+		const equity = timeline.frames.map(() => ({ 4: 0.5, 6: 0.5 }));
+		const plan = planOf(runTwice, 1, equity);
+		// The row is the first of two: the other is for the steps before the
+		// flop, while players whose cards aren't known are still in.
+		expect(plan.captions).toHaveLength(2);
+		expect(plan.captions[0]).toEqual(
+			timeline.frames.map((f) => (f.run ? equityRunCaption(f.run) : null)),
+		);
+		expect(plan.captions[0].filter(Boolean)).toEqual([
+			...Array(3).fill("EQUITY IS FOR RUN 1"),
+			...Array(3).fill("EQUITY IS FOR RUN 2"),
+		]);
+		// Nothing says a board is missing: the video draws both.
+		expect(plan.captions.flat().join(" ")).not.toMatch(/BOARD/);
+		expect(planOf(runTwice, 1).captions).toEqual([]);
+	});
+
+	it("is as long as the timeline of both runs", () => {
+		// The second run's steps are steps like any other: the video's length
+		// and its frames come from the timeline, at every speed.
+		const timeline = buildTimeline(runTwice, { showCards: "known" });
+		const second = timeline.frames.filter((f) => f.run === 2);
+		expect(second.map((f) => f.kind)).toEqual(["street", "street", "award"]);
+		for (const speed of SPEEDS) {
+			const plan = planOf(runTwice, speed);
+			expect(plan.duration).toBe(playLength(timeline, speed));
+			expect(plan.frameCount).toBe(Math.ceil((plan.duration * FPS) / 1000));
+			// Every step of the second run is on screen, settled, in some frame.
+			const shown = new Set<number>();
+			for (let i = 0; i < plan.frameCount; i++) {
+				const scene = sceneAt(plan.timeline, frameTime(plan, i));
+				if (scene.progress === 1) shown.add(scene.step);
+			}
+			for (const frame of second) expect(shown).toContain(frame.step);
+		}
 	});
 
 	it("has no equity line with stats off or without equity", () => {

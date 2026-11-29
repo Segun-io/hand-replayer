@@ -5,6 +5,8 @@ import {
 	fixtures,
 	headsUpCash,
 	nineHanded,
+	runTwice,
+	runTwicePreflop,
 	sidePotShowdown,
 	winnerNotRecorded,
 } from "./fixtures";
@@ -455,5 +457,107 @@ describe("overlay", () => {
 		expect(fills(0).slice(0, 8)).toEqual(
 			fills(shove?.settled ?? 0).slice(0, 8),
 		);
+	});
+});
+
+describe("a hand run twice", () => {
+	const hand = buildTimeline(runTwice, { showCards: "known" });
+	const stepOf = (kind: string, run?: 1 | 2) => {
+		const frame = hand.frames.find((f) => f.kind === kind && f.run === run);
+		if (!frame) throw new Error(`No ${kind} step`);
+		return frame;
+	};
+	const count = (texts: string[], text: string) =>
+		texts.filter((t) => t === text).length;
+
+	it("draws both boards, with the cards they share once", () => {
+		const texts = draw(sceneAt(hand, hand.duration)).texts();
+		// The board cards that are in nobody's hand: the first run's 8, the
+		// second run's jack, and a 5 on the flop and on the second turn.
+		expect(count(texts, "8")).toBe(1);
+		expect(count(texts, "J")).toBe(1);
+		expect(count(texts, "5")).toBe(2);
+		// The flop's king once, beside the one in the villain's hand, and its
+		// queen once, beside the hero's two.
+		expect(count(texts, "K")).toBe(2);
+		expect(count(texts, "Q")).toBe(3);
+	});
+
+	it("marks each row with its run, and each winner with the run they won", () => {
+		const { texts } = draw(sceneAt(hand, hand.duration));
+		// One mark at each row and one on each winner's tag; the third "2" is
+		// the first run's river.
+		expect(count(texts(), "1")).toBe(2);
+		expect(count(texts(), "2")).toBe(3);
+		expect(texts()).toContain("WINS $198.88");
+		expect(texts()).toContain("WINS $198.87");
+		// On a tag the mark is the text drawn just before the words.
+		const drawn = texts();
+		expect(drawn[drawn.indexOf("WINS $198.88") - 1]).toBe("1");
+		expect(drawn[drawn.indexOf("WINS $198.87") - 1]).toBe("2");
+	});
+
+	it("puts both runs in one mark when a player won on both", () => {
+		const all = buildTimeline(runTwicePreflop);
+		const texts = draw(sceneAt(all, all.duration)).texts();
+		expect(texts).toContain("1+2");
+		expect(texts).toContain("WINS $1,023.62");
+		expect(texts).toContain("WINS $61.13");
+	});
+
+	it("shows one row of five slots and no marks until the hands are turned over", () => {
+		// A slot's outline is stroked in the felt's line colour, as is the one
+		// line inside the felt's edge.
+		const outlines = (t: number) =>
+			draw(sceneAt(hand, t)).log.filter(
+				(l) => l === `strokeStyle=${JSON.stringify(themes.dark.feltLine)}`,
+			).length - 1;
+		const call = hand.frames.find((f) => f.actions.includes(12));
+		const before = draw(sceneAt(hand, call?.settled ?? 0));
+		expect(before.texts()).not.toContain("1");
+		expect(before.texts()).not.toContain("2");
+		expect(outlines(call?.settled ?? 0)).toBe(2);
+		// Once they part, the two empty slots are four, and the marks are there.
+		const showdown = stepOf("showdown");
+		const after = draw(sceneAt(hand, showdown.settled));
+		expect(count(after.texts(), "1")).toBe(1);
+		expect(count(after.texts(), "2")).toBe(1);
+		expect(outlines(showdown.settled)).toBe(4);
+	});
+
+	it("counts the pot down as each run is paid", () => {
+		const pot = (kind: string, run?: 1 | 2) => {
+			const texts = draw(sceneAt(hand, stepOf(kind, run).settled)).texts();
+			return texts[texts.indexOf("POT") + 1];
+		};
+		expect(pot("showdown")).toBe("$401.00");
+		expect(pot("award", 1)).toBe("$198.87");
+		expect(draw(sceneAt(hand, hand.duration)).texts()).not.toContain("POT");
+	});
+
+	it("keeps room for both rows on every step, so nothing is laid out twice", () => {
+		for (const record of [runTwice, runTwicePreflop])
+			for (const size of [video, { width: 1080, height: 1920 }]) {
+				const timeline = buildTimeline(record);
+				const first = layoutFor(sceneAt(timeline, 0), size);
+				expect(first.fits).toBe(true);
+				expect(first.runs?.board).toHaveLength(5);
+				for (const frame of timeline.frames)
+					expect(layoutFor(sceneAt(timeline, frame.settled), size)).toEqual(
+						first,
+					);
+			}
+	});
+
+	it("draws a hand that was not run twice as if it had no second board", () => {
+		// The hand ends on the turn with a fold, so the second board is not a run.
+		const kept = buildTimeline({
+			...headsUpCash,
+			secondBoard: { flop: ["Qh", "8d", "3c"], turn: "9s" },
+		});
+		const plain = buildTimeline(headsUpCash);
+		for (const frame of plain.frames)
+			for (const t of [frame.settled, (frame.start + frame.settled) / 2])
+				expect(draw(sceneAt(kept, t)).log).toEqual(draw(sceneAt(plain, t)).log);
 	});
 });
