@@ -97,6 +97,9 @@ function cloudflareBuildHasProductionBackend(): Plugin {
 }
 
 export default defineConfig({
+	...(process.env.E2E_VITE_CACHE_DIR
+		? { cacheDir: process.env.E2E_VITE_CACHE_DIR }
+		: {}),
 	resolve: {
 		tsconfigPaths: true,
 	},

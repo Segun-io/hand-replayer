@@ -24,6 +24,9 @@ export default defineConfig({
 			name: "turnstile-refused",
 			testMatch: /turnstile-refused\.spec\.ts/,
 			dependencies: ["chromium"],
+			// The project changes its run's single backend secret. Repeats must
+			// share one worker so one repeat cannot restore it during another.
+			workers: 1,
 		},
 	],
 });
