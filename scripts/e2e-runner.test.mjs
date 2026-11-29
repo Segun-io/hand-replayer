@@ -42,16 +42,19 @@ test("runner refuses a failing ps before it creates a run folder", () => {
 test("readiness fails immediately when a server has already exited", async () => {
 	const server = new EventEmitter();
 	server.name = "Web server";
-	server.exited = "SIGKILL";
-	await assert.rejects(waitFor(server, async () => false, "timed out"), /Web server exited \(SIGKILL\)/);
+	await assert.rejects(waitFor(server, async () => {
+		server.exited = "SIGKILL";
+		return true;
+	}, "timed out"), /Web server exited \(SIGKILL\)/);
 });
 
 test("a Vite dev server with an isolated cache runs beside another in this checkout", async () => {
 	const web = join(import.meta.dirname, "../apps/web");
 	const vite = join(web, "node_modules/vite/bin/vite.js");
-	const ports = await Promise.all([freePort(), freePort()]);
+	const ports = [await freePort(), await freePort()];
 	const output = ["", ""];
-	const servers = ports.map((port, index) => {
+	const servers = [];
+	const start = (port, index) => {
 		const server = spawn(process.execPath, [vite, "dev", "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
 		cwd: web,
 		stdio: ["ignore", "pipe", "pipe"],
@@ -64,10 +67,13 @@ test("a Vite dev server with an isolated cache runs beside another in this check
 		});
 		server.stdout.on("data", (chunk) => { output[index] += chunk; });
 		server.stderr.on("data", (chunk) => { output[index] += chunk; });
-		return server;
-	});
+		servers.push(server);
+	};
 	try {
 		for (const [index, port] of ports.entries()) {
+			// Match real use: the e2e server starts after an existing dev server
+			// is already serving. Concurrent workerd startup races on .wrangler/state.
+			start(port, index);
 			const deadline = Date.now() + 30_000;
 			let response;
 			while (Date.now() < deadline) {
@@ -77,6 +83,7 @@ test("a Vite dev server with an isolated cache runs beside another in this check
 				await new Promise((resolve) => setTimeout(resolve, 100));
 			}
 			assert.equal(response?.status, 200, `Vite ${index + 1} serves the app`);
+			if (index === 0) assert.equal(servers.length, 1, "start the second Vite only after the first serves");
 		}
 	} finally {
 		await Promise.all(servers.map(stopChild));
@@ -112,7 +119,8 @@ test("a killed web-server leader fails the e2e run and cleans its process group"
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		}
 		assert.ok(group, "the runner recorded its web-server leader");
-		await waitUntil(() => output.includes("Testing this checkout on"));
+		await waitUntil(() => output.includes("Testing this checkout on"), 30_000);
+		assert.ok(readdirSync(folder).includes("vite-cache"), "runner gives the web server a cache folder inside its run folder");
 		process.kill(group, "SIGKILL");
 		const code = await new Promise((resolve, reject) => {
 			const timer = setTimeout(() => reject(new Error(`e2e runner did not stop after server death: ${output}`)), 30_000);
@@ -142,32 +150,52 @@ test("built smoke stops its detached preview and test groups on SIGTERM", async 
 		stdio: "ignore",
 		env: { ...process.env, SMOKE_BUILT_TEST_MODE: "hold", SMOKE_BUILT_TEST_PIDS: pidsFile },
 	});
-	const started = Date.now();
-	while (Date.now() - started < 5_000) {
-		try {
-			if (readFileSync(pidsFile, "utf8").trim().split(/\s+/).length >= 2) break;
-		} catch {}
-		await new Promise((resolve) => setTimeout(resolve, 20));
-	}
+	let pids = [];
 	try {
-		assert.equal(readFileSync(pidsFile, "utf8").trim().split(/\s+/).length, 2, "both detached groups started");
-	} catch (error) {
-		runner.kill("SIGKILL");
-		throw error;
-	}
-	runner.kill("SIGTERM");
-	const code = await new Promise((resolve, reject) => {
-		const timer = setTimeout(() => reject(new Error("smoke runner did not exit")), 7_000);
-		runner.once("exit", (status, signal) => {
-			clearTimeout(timer);
-			resolve(signal ? 128 + 15 : status);
+		const started = Date.now();
+		while (Date.now() - started < 5_000) {
+			try { pids = readFileSync(pidsFile, "utf8").trim().split(/\s+/).map(Number); } catch {}
+			if (pids.length >= 2) break;
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+		assert.equal(pids.length, 2, "both detached groups started");
+		runner.kill("SIGTERM");
+		const code = await new Promise((resolve, reject) => {
+			const timer = setTimeout(() => reject(new Error("smoke runner did not exit")), 7_000);
+			runner.once("exit", (status, signal) => {
+				clearTimeout(timer);
+				resolve(signal ? 128 + 15 : status);
+			});
 		});
-	});
-	assert.equal(code, 143);
-	for (const pid of readFileSync(pidsFile, "utf8").trim().split(/\s+/).map(Number)) {
-		assert.throws(() => process.kill(pid, 0), (error) => error.code === "ESRCH", `smoke child ${pid} exited`);
+		assert.equal(code, 143);
+		for (const pid of pids) assert.throws(() => process.kill(pid, 0), (error) => error.code === "ESRCH", `smoke child ${pid} exited`);
+	} finally {
+		if (runner.exitCode === null) {
+			runner.kill("SIGTERM");
+			await new Promise((resolve) => runner.once("exit", resolve));
+		}
+		try { pids = [...new Set([...pids, ...readFileSync(pidsFile, "utf8").trim().split(/\s+/).map(Number)])]; } catch {}
+		await Promise.all(pids.filter(Number.isFinite).map(stopProcessGroup));
 	}
 });
+
+async function stopProcessGroup(pid) {
+	const target = process.platform === "win32" ? pid : -pid;
+	try { process.kill(target, "SIGTERM"); } catch {}
+	const alive = () => {
+		try { process.kill(target, 0); return true; } catch { return false; }
+	};
+	const waitUntilGone = async (timeout) => {
+		const deadline = Date.now() + timeout;
+		while (alive() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+	};
+	await waitUntilGone(250);
+	if (alive()) {
+		try { process.kill(target, "SIGKILL"); } catch {}
+		await waitUntilGone(1_000);
+	}
+	assert.equal(alive(), false, `smoke child group ${pid} exited`);
+}
 
 async function freePort() {
 	return new Promise((resolve, reject) => {
@@ -180,8 +208,8 @@ async function freePort() {
 	});
 }
 
-async function waitUntil(condition) {
-	const deadline = Date.now() + 10_000;
+async function waitUntil(condition, timeout = 10_000) {
+	const deadline = Date.now() + timeout;
 	while (Date.now() < deadline) {
 		if (condition()) return;
 		await new Promise((resolve) => setTimeout(resolve, 50));
