@@ -46,6 +46,9 @@ export function superlinear<T>(
 		if (t === 0 || best[1] < SURE_MS) time(1, large);
 		// Under the floor there is nothing to judge.
 		if (best[1] <= FLOOR_MS) break;
+		// A larger input that won't run again and already looks slow stays
+		// slow: more runs of the smaller one can only lower its best time.
+		if (best[1] >= SURE_MS && slow()) break;
 	}
 	return slow()
 		? `${label}: ${best[0].toFixed(1)} ms, then ${best[1].toFixed(0)} ms at 4 times the size`
