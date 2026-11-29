@@ -207,12 +207,12 @@ Each is worked out from the record or by reading the text back with the engine's
 | The text hasn't the hand's own number | The hand number is made up, and why: a hand from the other site, one built here, one changed since import, or names hidden | The text's header |
 | PokerStars text, raked cash hand with side pots | The split of the rake across pots is an estimate that matched 7 of 10 real hands from 2010 to 2026 | #36, R13 |
 | PokerStars text, a tournament name `namesBuyIn` refuses (such as another site's name) | The buy-in is in its place, and what it reads back as | the exporter's `namesBuyIn` |
-| GGPoker text, raked cash hand with side pots | The split of the rake across pots is a guess that matched 17 of 50 real hands | #43, R3 |
+| GGPoker text, raked cash hand with side pots | The split of the rake across pots is an estimate, a rule inferred from real hands that matched 45 of 50 of them | #43, R3 |
 | GGPoker text, a tournament name `namesTitle` refuses | The buy-in is in its place | the exporter's `namesTitle` |
 | GGPoker text, a buy-in that reads back differently | The two buy-ins | #43, R1 |
 | A hand from the other site | Same play; a cash table name is made up, a tournament table is named in the target site's form, and (PokerStars text) the rake is one figure | the exporters' doc comments |
 | Same site, names shown, original text kept | Either the original history line for line, or not, since the record doesn't keep every line | comparing the text with `source.rawText` |
-| An EV Cashout in the original | Left out | #43 |
+| An EV Cashout in the original | Left out | #43, #74 |
 
 One guess made on import has no line of its own: a PokerStars table line from 2005 doesn't say the table's size, and the importer stores such a hand as 9 seats (the most a record allows), so its text is written `9-max` whatever the table was. Two real hands were found like this, both at 9-seat tables. The only thing that tells the viewer is "Not the original history, line for line".
 

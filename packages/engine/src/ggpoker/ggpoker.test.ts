@@ -14,6 +14,7 @@ import psReal2009 from "../pokerstars/fixtures/real_2009_mtt_three_allins.txt?ra
 import psSidePots from "../pokerstars/fixtures/side_pots_3way_allin.txt?raw";
 import psSplitPot from "../pokerstars/fixtures/split_pot.txt?raw";
 import { awardPots, replay, validate } from "../rules";
+import { splitRake } from "./export";
 import evCashout from "./fixtures/ev_cashout.txt?raw";
 import bbAnte from "./fixtures/mtt_bb_ante.txt?raw";
 import multiway from "./fixtures/multiway_allin.txt?raw";
@@ -957,13 +958,53 @@ describe("exportGGPoker", () => {
 		expect(exportGGPoker(withoutRaw(parseOne(text)))).toBe(text);
 	});
 
-	it("takes the rake from each side pot in proportion, rounded down", () => {
+	it("takes the Jackpot fee from the largest pot and 5% of each pot as rake", () => {
 		// The amounts are those of a real raked GGPoker side-pot hand: $0.54
 		// taken from pots of $11.58 and $0.24 leaves $11.05 and $0.23.
 		const text = exportGGPoker(parseOne(sidePotRake));
 		expect(text).toContain(
 			"Hero collected $11.05 from pot\nHero collected $0.23 from pot",
 		);
+	});
+
+	it.each([
+		// #43, R3: the review's two real hands that splitting in proportion
+		// missed, given as pots, Rake and Jackpot, and what each pot paid out.
+		["HD1141773192", [56, 93], 6, 0, [54, 89]],
+		["HD1141714708", [318, 866], 49, 5, [305, 825]],
+		// No cap: 5% of $1.07 after the fee is 5 cents, of $0.62 3 cents.
+		["the fee from a main pot", [107, 62], 8, 5, [97, 59]],
+		// A capped rake scaled down: 15 and 43 cents become 13 and 36.
+		["a capped rake", [318, 866], 49, 0, [305, 830]],
+	] as const)(
+		"splits the rake across pots as in %s",
+		(_, pots, rake, jackpot, paid) => {
+			const shares = splitRake(
+				pots.map((amount) => ({ amount, eligible: [] })),
+				rake + jackpot,
+				[
+					{ kind: "rake", amount: rake },
+					{ kind: "jackpot", amount: jackpot },
+				],
+			);
+			expect(pots.map((p, k) => p - shares[k])).toEqual(paid);
+		},
+	);
+
+	it("counts the whole rake as Rake when its parts don't add up to it", () => {
+		const pots = [
+			{ amount: 400, eligible: [] },
+			{ amount: 200, eligible: [] },
+		];
+		// 5% is 20 and 10 cents, so the largest pot takes the other 5.
+		expect(splitRake(pots, 35, undefined)).toEqual([25, 10]);
+		expect(splitRake(pots, 35, [{ kind: "rake", amount: 30 }])).toEqual([
+			25, 10,
+		]);
+		// A pot never gives more than it holds.
+		expect(
+			splitRake([{ amount: 3, eligible: [] }, ...pots], 600, undefined),
+		).toEqual([3, 400, 197]);
 	});
 
 	it("writes the level without the ante", () => {

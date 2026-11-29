@@ -270,8 +270,8 @@ describe("exportCaveats", () => {
 		expect(exportPokerStars(hand)).toContain("Main pot");
 		const gg = exportCaveats(hand, "ggpoker");
 		expect(kinds(gg)).toEqual(["rakeSplit", "original"]);
-		expect(gg[0].issue).toBe(43);
-		expect(gg[0].detail).toContain("17 of 50");
+		expect(gg[0].issue).toBeUndefined();
+		expect(gg[0].detail).toContain("45 of 50");
 	});
 
 	it("notes a hand written as the other site's text", () => {
@@ -317,7 +317,7 @@ describe("exportCaveats", () => {
 		const caveats = exportCaveats(named, "ggpoker");
 		expect(kinds(caveats)).toEqual(["handNumber", "buyInFee", "crossSite"]);
 		const caveat = caveats[1];
-		expect(caveat.issue).toBe(43);
+		expect(caveat.issue).toBeUndefined();
 		expect(caveat.detail).toBe(
 			"Read back, this text gives a buy-in of $0.00 where the hand has $11.00.",
 		);

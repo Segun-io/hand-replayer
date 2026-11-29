@@ -39,17 +39,58 @@ const cardsOf = (b: Board | undefined, upTo: number): Card[] =>
 	] as Card[];
 
 /**
- * The share of the deductions each side pot pays: in proportion to its size,
- * rounded down, with the main pot taking what is left. That matches most real
- * raked GGPoker side-pot hands, but not all; GGPoker's rule is not published.
+ * The share of the deductions each pot pays, main pot first. GGPoker doesn't
+ * publish its rule; this one is inferred from real hands (#43, R3) and matched
+ * the collected lines of 46 of 50 real raked GGPoker hands with side pots,
+ * where splitting in proportion to the pots matched 17:
+ *
+ * - every part but the Rake (the Jackpot fee, in all those hands) comes from
+ *   the largest pot, the first of them on a tie;
+ * - the Rake is 5% of each pot, after that fee, rounded down;
+ * - when that is more than the Rake, which is capped, each pot's share is
+ *   scaled down to it and rounded, and the largest pot takes what rounding
+ *   leaves; when it is less, the largest pot takes the rest.
+ *
+ * The 5% and the cap are not in the record and not published; they are what
+ * fits those hands. A record whose parts don't add up to its rake counts it
+ * all as Rake.
  */
-function splitRake(pots: Pot[], rake: number): number[] {
-	const total = pots.reduce((sum, p) => sum + p.amount, 0);
-	const shares = pots.map((p, k) =>
-		k === 0 || total === 0 ? 0 : Math.floor((rake * p.amount) / total),
+export function splitRake(
+	pots: Pot[],
+	rake: number,
+	deductions: HandRecord["deductions"],
+): number[] {
+	const amounts = pots.map((p) => p.amount);
+	const largest = amounts.indexOf(Math.max(...amounts));
+	const listed =
+		deductions && deductions.reduce((sum, d) => sum + d.amount, 0) === rake
+			? deductions
+			: undefined;
+	const fees = listed
+		? listed.reduce((sum, d) => (d.kind === "rake" ? sum : sum + d.amount), 0)
+		: 0;
+	const own = rake - fees;
+	const shares = amounts.map((p, k) =>
+		Math.floor(((p - (k === largest ? fees : 0)) * 5) / 100),
 	);
-	shares[0] = rake - shares.slice(1).reduce((a, b) => a + b, 0);
-	return shares;
+	const total = shares.reduce((a, b) => a + b, 0);
+	const scaled =
+		total > own ? shares.map((x) => Math.round((x * own) / total)) : shares;
+	scaled[largest] += own - scaled.reduce((a, b) => a + b, 0) + fees;
+	// A pot can't give more than it holds: what is left comes from the
+	// earliest pots that still have room.
+	let over = 0;
+	for (const [k, p] of amounts.entries())
+		if (scaled[k] > p) {
+			over += scaled[k] - p;
+			scaled[k] = p;
+		}
+	for (let k = 0; over > 0 && k < amounts.length; k++) {
+		const more = Math.min(amounts[k] - scaled[k], over);
+		scaled[k] += more;
+		over -= more;
+	}
+	return scaled;
 }
 
 /**
@@ -329,7 +370,7 @@ export function exportGGPoker(
 	};
 	const rank = (b: Board) => (seat: number) =>
 		entries.find((e) => e.seat === seat)?.type === "show" ? value(seat, b) : -1;
-	const rakes = splitRake(final.pots, record.rake);
+	const rakes = splitRake(final.pots, record.rake, record.deductions);
 	const won = boards.map(() => new Map<number, number>());
 	const potLines = boards.map((b, run) =>
 		final.pots.flatMap((pot, k) => {

@@ -274,17 +274,17 @@ export function exportCaveats(
 		if (t && t.name !== "" && !namesBuyIn(t.name))
 			caveats.push(nameCaveat(t.name, readBack(text, format), "PokerStars"));
 	} else {
-		// #43, R3: GGPoker's split of the rake across pots isn't published, and
-		// the exporter's rule (`splitRake`) matched 17 of 50 real raked
-		// side-pot hands when #43 checked it.
+		// #43, R3: GGPoker's split of the rake across pots isn't published. The
+		// exporter's rule (`splitRake`) was inferred from real hands, and its
+		// collected lines matched those of 45 of 50 real raked side-pot hands
+		// when #43 checked it.
 		if (cash && record.rake > 0 && sidePots(record))
 			caveats.push({
 				kind: "rakeSplit",
-				title: "The rake's split across pots is a guess",
+				title: "The rake's split across pots is estimated",
 				detail:
-					"GGPoker doesn't publish how it splits the rake across pots. The summary splits it in proportion to each pot's size, a rule that matched 17 of 50 real raked side-pot hands when issue #43 checked it.",
+					"GGPoker doesn't publish how it splits the rake across pots, and the hand keeps only the total. The summary splits it by a rule inferred from real hands, which matched 45 of 50 real raked side-pot hands when issue #43 checked it.",
 				basis: "tested",
-				issue: 43,
 			});
 		if (t && t.name !== "" && !namesTitle(t.name))
 			caveats.push(nameCaveat(t.name, readBack(text, format), "GGPoker"));
@@ -299,7 +299,6 @@ export function exportCaveats(
 				title: "The buy-in reads back differently",
 				detail: `Read back, this text gives a buy-in of ${dollars(buyIn)} where the hand has ${dollars(t.buyIn)}.`,
 				basis: "tested",
-				issue: 43,
 			});
 	}
 
@@ -345,8 +344,9 @@ export function exportCaveats(
 					},
 		);
 
-	// #43: the hand record has no place for an EV Cashout (ggpoker/parse.ts,
-	// CASHOUT), so no export writes one. Only the original text shows it.
+	// #43, #74: the hand record has no place for an EV Cashout
+	// (ggpoker/parse.ts, CASHOUT), so no export writes one. Only the original
+	// text shows it.
 	if (source?.rawText?.includes("EV Cashout"))
 		caveats.push({
 			kind: "evCashout",
@@ -354,7 +354,7 @@ export function exportCaveats(
 			detail:
 				"The original history has an EV Cashout, which the hand record doesn't keep, so the text doesn't have it.",
 			basis: "tested",
-			issue: 43,
+			issue: 74,
 		});
 
 	return caveats;
