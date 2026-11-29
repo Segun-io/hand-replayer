@@ -230,7 +230,6 @@ export function exportCaveats(
 	if (text === null) return [];
 	const caveats: ExportWarning[] = [];
 	const cash = !record.tournament;
-	const money = cash && ["USD", "EUR", "GBP"].includes(record.currency);
 	const site = SITES[format];
 	const source = record.source;
 	const from = source?.site;
@@ -258,32 +257,22 @@ export function exportCaveats(
 		});
 
 	if (format === "pokerstars") {
-		// #36, R9: the exporter always writes stakes with cents.
-		if (money && record.sb % 100 === 0 && record.bb % 100 === 0)
-			caveats.push({
-				kind: "wholeStakes",
-				title: "Stakes written with cents",
-				detail:
-					"The stakes are written as, for example, $1.00/$2.00, where PokerStars writes $1/$2.",
-				basis: "tested",
-				issue: 36,
-			});
-		// #36, R13: the exporter takes all the rake from the main pot.
+		// #36, R13: PokerStars rakes each pot, and the record keeps only the
+		// total, so the exporter's split (`potRakes`) is an estimate; it matched
+		// 7 of 10 real raked side-pot hands from 2010 to 2026 when #36 checked it.
 		if (cash && record.rake > 0 && sidePots(record))
 			caveats.push({
-				kind: "rakeMainPot",
-				title: "Rake taken from the main pot",
+				kind: "rakeSplit",
+				title: "The rake's split across pots is estimated",
 				detail:
-					"The summary takes all of the rake from the main pot, where PokerStars takes some from each pot.",
+					"PokerStars takes rake from each pot, but the hand keeps only the total. The summary splits it by an estimate of PokerStars' rule that matched 7 of 10 real raked side-pot hands from 2010 to 2026 when issue #36 checked it.",
 				basis: "tested",
-				issue: 36,
 			});
-		// #36, R10: a name that isn't buy-in text, such as "1FPP", gives way to
-		// the buy-in. What it reads back as is read from the text.
+		// A name that isn't buy-in text PokerStars writes, such as another
+		// site's tournament name, gives way to the buy-in. What it reads back
+		// as is read from the text.
 		if (t && t.name !== "" && !namesBuyIn(t.name))
-			caveats.push(
-				nameCaveat(t.name, readBack(text, format), "PokerStars", 36),
-			);
+			caveats.push(nameCaveat(t.name, readBack(text, format), "PokerStars"));
 	} else {
 		// #43, R3: GGPoker's split of the rake across pots isn't published, and
 		// the exporter's rule (`splitRake`) matched 17 of 50 real raked
@@ -396,7 +385,6 @@ function nameCaveat(
 	name: string,
 	back: HandRecord | undefined,
 	site: string,
-	issue?: number,
 ): ExportWarning {
 	const as = back?.tournament?.name;
 	return {
@@ -404,7 +392,6 @@ function nameCaveat(
 		title: "The tournament name gives way to the buy-in",
 		detail: `A ${site} header can't carry the name “${name}”, so the text has the buy-in in its place${as ? `, which reads back as “${as}”` : ""}.`,
 		basis: "tested",
-		...(issue ? { issue } : {}),
 	};
 }
 

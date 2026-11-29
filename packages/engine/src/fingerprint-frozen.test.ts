@@ -6,8 +6,8 @@ import { exportPokerStars, parsePokerStars } from "./pokerstars";
 
 // The exporters' rules for when a tournament's name is written, changed as a
 // later fix might change them: under its flag each mock gives the opposite of
-// the real rule, so the export changes whatever the real rule says (#36 will
-// widen `namesBuyIn` to rupees). Stored fingerprints must not move with them
+// the real rule, so the export changes whatever the real rule says (#36
+// widened `namesBuyIn` to rupees). Stored fingerprints must not move with them
 // (#54), so `contentKey` keeps its own copy of these rules.
 const flipped = vi.hoisted(() => ({ buyIn: false, title: false }));
 vi.mock("./pokerstars/format", async (original) => {
@@ -39,6 +39,10 @@ describe("the fingerprint", () => {
 	it("doesn't change when the PokerStars exporter's rule for names does", () => {
 		const rupees = named("₹136.50+₹13.50 INR");
 		const before = exportPokerStars(rupees);
+		// The real rule writes this name as it is (#36), and the fingerprint is
+		// the one pinned from before that change.
+		expect(before).toContain("₹136.50+₹13.50 INR Hold'em");
+		expect(fingerprint(rupees)).toBe("92bad592ca970c01");
 		flipped.buyIn = true;
 		try {
 			expect(exportPokerStars(rupees)).not.toBe(before);

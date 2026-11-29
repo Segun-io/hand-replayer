@@ -577,7 +577,7 @@ Seat 6: HRfix_Jay folded on the Flop
 `;
 
 exports[`records built in code > export with a synthetic numeric id and table name 1`] = `
-"PokerStars Hand #931331646533:  Hold'em No Limit (€1.00/€2.00 EUR) - 2026/11/28 12:00:00 UTC [2026/11/28 07:00:00 ET]
+"PokerStars Hand #931331646533:  Hold'em No Limit (€1/€2 EUR) - 2026/11/28 12:00:00 UTC [2026/11/28 07:00:00 ET]
 Table 'Replayer' 6-max Seat #1 is the button
 Seat 1: Hero (€200 in chips) 
 Seat 3: Villain One (€150.50 in chips) 
