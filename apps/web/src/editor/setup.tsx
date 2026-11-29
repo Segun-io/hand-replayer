@@ -1,9 +1,11 @@
 import { type Card, formatAmount } from "@hand-replayer/engine";
 import { Button } from "@hand-replayer/ui/components/button";
+import { useEffect, useState } from "react";
 import { cardText } from "@/replayer/hand-text";
 import { CardFace, field, label } from "@/replayer/ui";
 import type { PickerRequest } from "./card-picker";
 import {
+	MoreSettings,
 	ProblemText,
 	placeId,
 	Section,
@@ -13,6 +15,7 @@ import {
 } from "./fields";
 import {
 	addSeat,
+	blindMark,
 	type Compiled,
 	cardsInUse,
 	type Draft,
@@ -20,6 +23,7 @@ import {
 	removeSeat,
 	repost,
 	restorePosts,
+	setBlind,
 	setButton,
 	setCards,
 	setField,
@@ -33,6 +37,7 @@ import {
 	stackText,
 	stackWaits,
 } from "./model";
+import { type More, moreHolds, moreNames, moreSet } from "./more-settings";
 
 const CURRENCIES = [
 	{ value: "USD", label: "$ US dollars" },
@@ -69,7 +74,12 @@ export function handRequest(
 	};
 }
 
-/** The setup form: the game, the tournament, and the players. */
+/**
+ * The setup form, in the order a hand is asked for: the kind of game, a
+ * tournament's name, the players, then the blinds. What most hands don't
+ * need is behind "More settings" (`docs/design/editor.md`, "Setup: what is
+ * asked first").
+ */
 export function Setup(props: {
 	draft: Draft;
 	compiled: Compiled;
@@ -89,6 +99,37 @@ export function Setup(props: {
 		label: `Seat ${s.seat} · ${s.name.trim() || "no name"}`,
 	}));
 	const { posts } = compiled;
+	// Which "More settings" are open: the page's to know, and no part of the
+	// hand, so opening one changes no draft.
+	const [more, setMore] = useState<Record<More, boolean>>({
+		blinds: false,
+		tournament: false,
+	});
+	// A problem is shown at the place it points to, so its section is open.
+	const held = (which: More) =>
+		compiled.problems.some(
+			(p) => p.at.tab === "setup" && moreHolds(which, p.at.id),
+		);
+	const heldBlinds = held("blinds");
+	const heldTournament = held("tournament");
+	// Opened by a problem, a section stays open once the problem is fixed, so
+	// that it doesn't close under the field the fix is typed into.
+	useEffect(() => {
+		if (heldBlinds || heldTournament)
+			setMore((was) => ({
+				blinds: was.blinds || heldBlinds,
+				tournament: was.tournament || heldTournament,
+			}));
+	}, [heldBlinds, heldTournament]);
+	const moreProps = (which: More) => ({
+		open: more[which],
+		onOpen: (open: boolean) => setMore((was) => ({ ...was, [which]: open })),
+		held: which === "blinds" ? heldBlinds : heldTournament,
+		names: moreNames(draft, which),
+		set: moreSet(draft, which),
+	});
+	// A blind that was filled in from the other one says so.
+	const filled = { sb: blindMark(draft, "sb"), bb: blindMark(draft, "bb") };
 	const exactly = (amount: number) =>
 		`${formatAmount(amount, { currency: cash ? draft.currency : "chips", bb: 1 })}${money ? "" : " chips"}`;
 
@@ -111,173 +152,6 @@ export function Setup(props: {
 						{ value: "tournament", label: "Tournament" },
 					]}
 				/>
-				<div className="grid grid-cols-2 gap-x-2 gap-y-3">
-					<SelectField
-						place="tableSize"
-						label="Seats at the table"
-						value={String(draft.tableSize)}
-						onValue={(value) => change((d) => setTableSize(d, Number(value)))}
-						options={[2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
-							value: String(n),
-							label: n === 2 ? "2 (heads-up)" : `${n}`,
-						}))}
-						problem={problem("tableSize")}
-						className={cash ? "" : "col-span-2 sm:col-span-1"}
-					/>
-					{cash && (
-						<SelectField
-							place="currency"
-							label="Currency"
-							value={draft.currency}
-							onValue={(value) => change((d) => setField(d, "currency", value))}
-							options={
-								CURRENCIES.some((c) => c.value === draft.currency)
-									? CURRENCIES
-									: [
-											...CURRENCIES,
-											{ value: draft.currency, label: draft.currency },
-										]
-							}
-							problem={problem("currency")}
-						/>
-					)}
-					<TextField
-						place="sb"
-						label="Small blind"
-						amount
-						value={draft.sb}
-						onValue={(value) => change((d) => setField(d, "sb", value))}
-						problem={problem("sb")}
-						className={cash ? "" : "col-start-1"}
-					/>
-					<TextField
-						place="bb"
-						label="Big blind"
-						amount
-						value={draft.bb}
-						onValue={(value) => change((d) => setField(d, "bb", value))}
-						problem={problem("bb")}
-					/>
-					<SelectField
-						place="anteType"
-						label="Ante"
-						value={draft.anteType}
-						onValue={(value) => change((d) => setField(d, "anteType", value))}
-						options={[
-							{ value: "none", label: "No ante" },
-							{ value: "bb", label: "Big blind ante" },
-							{ value: "each", label: "Everyone antes" },
-						]}
-						problem={problem("anteType")}
-					/>
-					<TextField
-						place="ante"
-						label="Ante amount"
-						amount
-						disabled={draft.anteType === "none"}
-						value={draft.anteType === "none" ? "" : draft.ante}
-						onValue={(value) => change((d) => setField(d, "ante", value))}
-						problem={problem("ante")}
-					/>
-					<TextField
-						place="straddle"
-						label="Straddle"
-						amount
-						placeholder="None"
-						disabled={headsUp && !draft.straddle}
-						value={draft.straddle}
-						onValue={(value) => change((d) => setField(d, "straddle", value))}
-						problem={problem("straddle")}
-						hint={
-							headsUp ? "Not heads-up." : "From the seat after the big blind."
-						}
-					/>
-					{cash && (
-						<TextField
-							place="rake"
-							label="Rake"
-							amount
-							placeholder="None"
-							value={draft.rake}
-							onValue={(value) => change((d) => setField(d, "rake", value))}
-							problem={problem("rake")}
-							hint="Taken from the pot at the end."
-						/>
-					)}
-				</div>
-				{money && (
-					<p className="text-[15px] leading-[1.4] text-muted-foreground">
-						Amounts are in {draft.currency}, with cents after a point: 0.50. A
-						comma only separates thousands: 1,500.
-					</p>
-				)}
-				{(posts.kind !== "usual" || problem("posts")) && (
-					<div
-						id={placeId("posts")}
-						tabIndex={-1}
-						className="flex flex-col gap-2 outline-none"
-					>
-						{problem("posts") && (
-							<ProblemText>
-								<span className="font-bold">Blinds and antes.</span>{" "}
-								{problem("posts")}
-							</ProblemText>
-						)}
-						{posts.kind === "kept" && (
-							<>
-								<p className="text-[15px] leading-[1.4] text-muted-foreground">
-									<span className="font-bold text-foreground">
-										Blinds and antes are kept as they were posted,
-									</span>{" "}
-									which is not the usual way (a dead blind, say, or a straddle
-									from another seat). A changed stack leaves them as they are.
-									Changing the blinds, the ante, the straddle, the button or the
-									players at the table posts them the usual way, and they can be
-									put back.
-								</p>
-								{problem("posts") && (
-									<Button
-										type="button"
-										variant="outline"
-										size="touch"
-										className="self-start"
-										onClick={() => change(repost)}
-									>
-										Post them the usual way
-									</Button>
-								)}
-							</>
-						)}
-						{posts.kind === "replaced" && (
-							<>
-								<p
-									role="status"
-									className="text-[15px] leading-[1.4] text-muted-foreground"
-								>
-									<span className="font-bold text-foreground">
-										Blinds and antes are now posted the usual way,
-									</span>{" "}
-									{posts.by.length
-										? `because ${list(posts.by)} changed.`
-										: "as you asked."}{" "}
-									This hand had them posted another way (a dead blind, say, or a
-									straddle from another seat).
-									{posts.by.length > 0 &&
-										` Putting them back also puts ${list(posts.by)} back.`}
-								</p>
-								<Button
-									type="button"
-									variant="outline"
-									size="touch"
-									className="self-start"
-									onClick={() => change(restorePosts)}
-								>
-									Put them back as they were
-								</Button>
-							</>
-						)}
-					</div>
-				)}
 			</Section>
 
 			{!cash && (
@@ -295,7 +169,11 @@ export function Setup(props: {
 						}}
 						problem={problem("tournament-name")}
 					/>
-					<div className="grid grid-cols-2 gap-x-2 gap-y-3">
+					<MoreSettings
+						id="editor-more-tournament"
+						of="for the tournament"
+						{...moreProps("tournament")}
+					>
 						<TextField
 							place="tournament-buyIn"
 							label="Buy-in"
@@ -338,13 +216,25 @@ export function Setup(props: {
 							}
 							problem={problem("tournament-payouts")}
 						/>
-					</div>
+					</MoreSettings>
 				</Section>
 			)}
 
 			<Section title="Players" place="players">
 				{problem("players") && <ProblemText>{problem("players")}</ProblemText>}
 				<div className="grid grid-cols-2 gap-x-2 gap-y-3">
+					<SelectField
+						place="tableSize"
+						label="Seats at the table"
+						value={String(draft.tableSize)}
+						onValue={(value) => change((d) => setTableSize(d, Number(value)))}
+						options={[2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
+							value: String(n),
+							label: n === 2 ? "2 (heads-up)" : `${n}`,
+						}))}
+						problem={problem("tableSize")}
+						className="col-span-2"
+					/>
 					<SelectField
 						place="button"
 						label="Button"
@@ -577,6 +467,188 @@ export function Setup(props: {
 						)}
 					</ul>
 				</div>
+			</Section>
+
+			<Section title="Blinds">
+				<div className="grid grid-cols-2 gap-x-2 gap-y-3">
+					{cash && (
+						<SelectField
+							place="currency"
+							label="Currency"
+							value={draft.currency}
+							onValue={(value) => change((d) => setField(d, "currency", value))}
+							options={
+								CURRENCIES.some((c) => c.value === draft.currency)
+									? CURRENCIES
+									: [
+											...CURRENCIES,
+											{ value: draft.currency, label: draft.currency },
+										]
+							}
+							problem={problem("currency")}
+							className="col-span-2"
+						/>
+					)}
+					<TextField
+						place="sb"
+						label="Small blind"
+						amount
+						value={draft.sb}
+						onValue={(value) => change((d) => setBlind(d, "sb", value))}
+						problem={
+							filled.sb === "none" && problem("sb")
+								? `The big blind is too small to halve, so the small blind wasn't filled in. ${problem("sb")}`
+								: problem("sb")
+						}
+						filled={filled.sb === "half" || filled.sb === "rounded"}
+						hint={
+							filled.sb === "half"
+								? "Filled in: half the big blind."
+								: filled.sb === "rounded"
+									? "Filled in: half the big blind, rounded down."
+									: undefined
+						}
+					/>
+					<TextField
+						place="bb"
+						label="Big blind"
+						amount
+						value={draft.bb}
+						onValue={(value) => change((d) => setBlind(d, "bb", value))}
+						problem={problem("bb")}
+						filled={filled.bb === "twice"}
+						hint={
+							filled.bb === "twice"
+								? "Filled in: twice the small blind."
+								: undefined
+						}
+					/>
+				</div>
+				{money && (
+					<p className="text-[15px] leading-[1.4] text-muted-foreground">
+						Amounts are in {draft.currency}, with cents after a point: 0.50. A
+						comma only separates thousands: 1,500.
+					</p>
+				)}
+				<MoreSettings
+					id="editor-more-blinds"
+					of="for the blinds"
+					{...moreProps("blinds")}
+				>
+					<SelectField
+						place="anteType"
+						label="Ante"
+						value={draft.anteType}
+						onValue={(value) => change((d) => setField(d, "anteType", value))}
+						options={[
+							{ value: "none", label: "No ante" },
+							{ value: "bb", label: "Big blind ante" },
+							{ value: "each", label: "Everyone antes" },
+						]}
+						problem={problem("anteType")}
+					/>
+					<TextField
+						place="ante"
+						label="Ante amount"
+						amount
+						disabled={draft.anteType === "none"}
+						value={draft.anteType === "none" ? "" : draft.ante}
+						onValue={(value) => change((d) => setField(d, "ante", value))}
+						problem={problem("ante")}
+					/>
+					<TextField
+						place="straddle"
+						label="Straddle"
+						amount
+						placeholder="None"
+						disabled={headsUp && !draft.straddle}
+						value={draft.straddle}
+						onValue={(value) => change((d) => setField(d, "straddle", value))}
+						problem={problem("straddle")}
+						hint={
+							headsUp ? "Not heads-up." : "From the seat after the big blind."
+						}
+					/>
+					{cash && (
+						<TextField
+							place="rake"
+							label="Rake"
+							amount
+							placeholder="None"
+							value={draft.rake}
+							onValue={(value) => change((d) => setField(d, "rake", value))}
+							problem={problem("rake")}
+							hint="Taken from the pot at the end."
+						/>
+					)}
+				</MoreSettings>
+				{(posts.kind !== "usual" || problem("posts")) && (
+					<div
+						id={placeId("posts")}
+						tabIndex={-1}
+						className="flex flex-col gap-2 outline-none"
+					>
+						{problem("posts") && (
+							<ProblemText>
+								<span className="font-bold">Blinds and antes.</span>{" "}
+								{problem("posts")}
+							</ProblemText>
+						)}
+						{posts.kind === "kept" && (
+							<>
+								<p className="text-[15px] leading-[1.4] text-muted-foreground">
+									<span className="font-bold text-foreground">
+										Blinds and antes are kept as they were posted,
+									</span>{" "}
+									which is not the usual way (a dead blind, say, or a straddle
+									from another seat). A changed stack leaves them as they are.
+									Changing the blinds, the ante, the straddle, the button or the
+									players at the table posts them the usual way, and they can be
+									put back.
+								</p>
+								{problem("posts") && (
+									<Button
+										type="button"
+										variant="outline"
+										size="touch"
+										className="self-start"
+										onClick={() => change(repost)}
+									>
+										Post them the usual way
+									</Button>
+								)}
+							</>
+						)}
+						{posts.kind === "replaced" && (
+							<>
+								<p
+									role="status"
+									className="text-[15px] leading-[1.4] text-muted-foreground"
+								>
+									<span className="font-bold text-foreground">
+										Blinds and antes are now posted the usual way,
+									</span>{" "}
+									{posts.by.length
+										? `because ${list(posts.by)} changed.`
+										: "as you asked."}{" "}
+									This hand had them posted another way (a dead blind, say, or a
+									straddle from another seat).
+									{posts.by.length > 0 &&
+										` Putting them back also puts ${list(posts.by)} back.`}
+								</p>
+								<Button
+									type="button"
+									variant="outline"
+									size="touch"
+									className="self-start"
+									onClick={() => change(restorePosts)}
+								>
+									Put them back as they were
+								</Button>
+							</>
+						)}
+					</div>
+				)}
 			</Section>
 
 			<Button
