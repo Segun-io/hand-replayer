@@ -613,7 +613,8 @@ test("a long paste shows its progress, can be stopped, and gives up to 2,000 han
 	);
 
 	// At full speed a fast machine reads the paste before an assertion has
-	// had its first look, so the page notes the first reading line it draws.
+	// had its first look, so an observer this test puts in the page keeps the
+	// first reading line that is drawn. Nothing in the app does this.
 	await page.evaluate(() => {
 		const seen = window as Window & { readingSeen?: string };
 		new MutationObserver(() => {
