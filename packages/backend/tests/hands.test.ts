@@ -29,6 +29,7 @@ import {
 	MAX_TOTAL_BYTES,
 	MAX_TURNSTILE_TOKEN_LENGTH,
 	SITEVERIFY_TIMEOUT_MS,
+	STALE,
 	sha256,
 	UNVERIFIED,
 } from "../convex/hands";
@@ -339,6 +340,148 @@ describe("hands", () => {
 		// The cash hand has no tournament: the copied field goes with it.
 		expect(doc.tournamentId).toBeUndefined();
 		expect(doc.stakes).toBe(`${cash.sb}/${cash.bb}`);
+	});
+
+	describe("an update from an editor opened on an older version", () => {
+		/** A hand saved, opened in two places, and saved from the first. */
+		async function savedTwice(t: ReturnType<typeof setup>) {
+			const saved = await t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record: mtt,
+			});
+			const opened = await t.query(api.hands.get, { publicId: saved.publicId });
+			if (!opened) throw new Error("The hand was saved");
+			await t.action(api.hands.update, {
+				...saved,
+				record: cash,
+				updatedAt: opened.updatedAt,
+			});
+			const now = await t.query(api.hands.get, { publicId: saved.publicId });
+			if (!now) throw new Error("The hand was saved");
+			return { saved, opened, now };
+		}
+		const docs = (t: ReturnType<typeof setup>) =>
+			t.run(async (ctx) => ({
+				hands: await ctx.db.query("hands").collect(),
+				usage: await ctx.db.query("usage").unique(),
+			}));
+
+		it("is refused with its own code and changes nothing", async () => {
+			const t = setup();
+			const { saved, opened, now } = await savedTwice(t);
+			expect(now.updatedAt).toBeGreaterThan(opened.updatedAt);
+			const before = await docs(t);
+			expect(
+				await failure(
+					t.action(api.hands.update, {
+						...saved,
+						record: mtt,
+						updatedAt: opened.updatedAt,
+					}),
+				),
+			).toEqual({ ...STALE, updatedAt: now.updatedAt });
+			// Not the hand, its size, the bytes counted or the hour's count.
+			expect(await docs(t)).toEqual(before);
+			expect(before.usage?.savesThisHour).toBe(2);
+		});
+
+		it("is refused before the record is looked at", async () => {
+			const t = setup();
+			const { saved, opened } = await savedTwice(t);
+			const before = await docs(t);
+			for (const record of [{}, "x".repeat(MAX_RECORD_BYTES + 1)])
+				expect(
+					await failure(
+						t.action(api.hands.update, {
+							...saved,
+							record,
+							updatedAt: opened.updatedAt,
+						}),
+					),
+				).toMatchObject({ code: "stale" });
+			expect(await docs(t)).toEqual(before);
+		});
+
+		it("saves with the updatedAt now stored", async () => {
+			const t = setup();
+			const { saved, now } = await savedTwice(t);
+			await t.action(api.hands.update, {
+				...saved,
+				record: mtt,
+				updatedAt: now.updatedAt,
+			});
+			const hand = await t.query(api.hands.get, { publicId: saved.publicId });
+			expect(hand?.record).toEqual(mtt);
+			expect(hand?.updatedAt).toBeGreaterThan(now.updatedAt);
+			expect(await usage(t)).toMatchObject({
+				savesThisHour: 3,
+				bytes: bytes(mtt),
+			});
+		});
+
+		it("saves without an updatedAt, as before", async () => {
+			const t = setup();
+			const { saved } = await savedTwice(t);
+			await t.action(api.hands.update, { ...saved, record: mtt });
+			expect(
+				(await t.query(api.hands.get, { publicId: saved.publicId }))?.record,
+			).toEqual(mtt);
+			expect(await usage(t)).toMatchObject({
+				savesThisHour: 3,
+				bytes: bytes(mtt),
+			});
+		});
+
+		it("gets not_found with a wrong token, whatever the updatedAt", async () => {
+			const t = setup();
+			const { saved, opened, now } = await savedTwice(t);
+			const other = await t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record: mtt,
+			});
+			const before = await docs(t);
+			const seen: unknown[] = [];
+			for (const editToken of [other.editToken, "A".repeat(43), "junk"])
+				for (const updatedAt of [opened.updatedAt, now.updatedAt, 0, undefined])
+					seen.push(
+						await failure(
+							t.action(api.hands.update, {
+								publicId: saved.publicId,
+								editToken,
+								record: mtt,
+								updatedAt,
+							}),
+						),
+					);
+			expect(seen[0]).toMatchObject({ code: "not_found" });
+			for (const data of seen) expect(data).toEqual(seen[0]);
+			expect(await docs(t)).toEqual(before);
+		});
+
+		it("gives two saves in one millisecond different updatedAts", async () => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			onTestFinished(() => {
+				vi.useRealTimers();
+			});
+			const t = setup();
+			const saved = await t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record: mtt,
+			});
+			const first = await t.query(api.hands.get, { publicId: saved.publicId });
+			await t.action(api.hands.update, { ...saved, record: cash });
+			const second = await t.query(api.hands.get, { publicId: saved.publicId });
+			expect(second?.updatedAt).toBe((first?.updatedAt ?? 0) + 1);
+			expect(
+				await failure(
+					t.action(api.hands.update, {
+						...saved,
+						record: mtt,
+						updatedAt: first?.updatedAt,
+					}),
+				),
+			).toMatchObject({ code: "stale" });
+		});
 	});
 
 	it("removes with the right token and refuses a wrong one", async () => {
