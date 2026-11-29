@@ -8,6 +8,10 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { copyBackend, serverExitMessage, waitFor } from "./e2e.mjs";
 
+// What scripts/e2e.mjs allows a server to start (TIMEOUT there): a Vite with an
+// empty cache can take most of it while another checkout's run starts beside it.
+const START = 120_000;
+
 const scratch = mkdtempSync(join(tmpdir(), "hand-replayer-e2e-tests-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -74,7 +78,7 @@ test("a Vite dev server with an isolated cache runs beside another in this check
 			// Match real use: the e2e server starts after an existing dev server
 			// is already serving. Concurrent workerd startup races on .wrangler/state.
 			start(port, index);
-			const deadline = Date.now() + 30_000;
+			const deadline = Date.now() + START;
 			let response;
 			while (Date.now() < deadline) {
 				if (servers[index].exitCode !== null) throw new Error(`Vite ${index + 1} exited before it served the app: ${output[index]}`);
@@ -102,7 +106,7 @@ test("a killed web-server leader fails the e2e run and cleans its process group"
 	let folder;
 	let group;
 	try {
-		const deadline = Date.now() + 30_000;
+		const deadline = Date.now() + START;
 		while (Date.now() < deadline) {
 			const name = readdirSync(tmpdir()).find((entry) => entry.startsWith("hand-replayer-e2e-") && !before.has(entry));
 			if (name) {
@@ -119,7 +123,7 @@ test("a killed web-server leader fails the e2e run and cleans its process group"
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		}
 		assert.ok(group, "the runner recorded its web-server leader");
-		await waitUntil(() => output.includes("Testing this checkout on"), 30_000);
+		await waitUntil(() => output.includes("Testing this checkout on"), START);
 		assert.ok(readdirSync(folder).includes("vite-cache"), "runner gives the web server a cache folder inside its run folder");
 		process.kill(group, "SIGKILL");
 		const code = await new Promise((resolve, reject) => {
@@ -133,7 +137,9 @@ test("a killed web-server leader fails the e2e run and cleans its process group"
 		assert.equal(ps.status, 0);
 		assert.equal(ps.stdout.split("\n").some((line) => Number(line.trim().split(/\s+/)[1]) === group), false, "no process remains in the killed leader's group");
 	} finally {
-		if (runner.exitCode === null) {
+		// Killed by a signal, the runner has a signalCode and no exitCode, and its
+		// exit event has already fired: waiting for it again would hang here.
+		if (runner.exitCode === null && runner.signalCode === null) {
 			runner.kill("SIGTERM");
 			await new Promise((resolve) => runner.once("exit", resolve));
 		}
@@ -170,7 +176,9 @@ test("built smoke stops its detached preview and test groups on SIGTERM", async 
 		assert.equal(code, 143);
 		for (const pid of pids) assert.throws(() => process.kill(pid, 0), (error) => error.code === "ESRCH", `smoke child ${pid} exited`);
 	} finally {
-		if (runner.exitCode === null) {
+		// Killed by a signal, the runner has a signalCode and no exitCode, and its
+		// exit event has already fired: waiting for it again would hang here.
+		if (runner.exitCode === null && runner.signalCode === null) {
 			runner.kill("SIGTERM");
 			await new Promise((resolve) => runner.once("exit", resolve));
 		}
@@ -214,7 +222,7 @@ async function waitUntil(condition, timeout = 10_000) {
 		if (condition()) return;
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
-	assert.fail("condition did not become true within 10 seconds");
+	assert.fail(`condition did not become true within ${timeout / 1000} seconds`);
 }
 
 async function stopChild(child) {
