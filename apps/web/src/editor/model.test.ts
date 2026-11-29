@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import {
+	CASH_CURRENCIES,
 	type Card,
 	contentKey,
 	fingerprint,
@@ -984,6 +985,22 @@ describe("the unit a stack is shown in never changes the stack (review R1)", () 
 		const tournament = setGame(d, "tournament");
 		expect(compile(tournament).record?.seats[1].stack).toBe(8750);
 		expect(compile(setGame(tournament, "cash")).record).toEqual(before);
+	});
+
+	test("a change between any two currencies offered keeps every amount and every typed text (#106)", () => {
+		let d = newDraft();
+		d = setField(d, "rake", "0.25");
+		d = setSeat(setStackUnit(d, "chips"), 2, { stack: "12345.67" });
+		d = act(d, "raise", 300);
+		const before = compile(d).record as HandRecord;
+		for (const { code } of CASH_CURRENCIES) {
+			const other = setField(d, "currency", code);
+			// The same text in every field, so nothing is rounded on the way.
+			expect([other.sb, other.bb, other.rake]).toEqual([d.sb, d.bb, d.rake]);
+			expect(other.seats).toEqual(d.seats);
+			expect(compile(other).problems).toEqual([]);
+			expect(compile(other).record).toEqual({ ...before, currency: code });
+		}
 	});
 
 	test("a percent of the pot is rounded to a whole chip where it is typed", () => {

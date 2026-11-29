@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { Action, HandRecord, Street } from "./hand";
 import { replay } from "./rules";
-import { antesPerOrbit, formatAmount, formatRatio, stats } from "./stats";
+import {
+	antesPerOrbit,
+	CASH_CURRENCIES,
+	currencyMark,
+	formatAmount,
+	formatRatio,
+	stats,
+} from "./stats";
 
 const post = (
 	seat: number,
@@ -493,5 +500,50 @@ describe("formatRatio", () => {
 		expect(formatRatio(1234.56)).toBe("1,234.6");
 		expect(formatRatio(-0.01)).toBe("0");
 		expect(formatRatio(null)).toBe("–");
+	});
+});
+
+describe("formatAmount in each currency a cash game offers (#106)", () => {
+	// How each is written: the sign before the amount, or the code after it.
+	const written: Record<string, [string, string]> = {
+		USD: ["$", ""],
+		EUR: ["€", ""],
+		GBP: ["£", ""],
+		AUD: ["A$", ""],
+		BRL: ["R$", ""],
+		CAD: ["C$", ""],
+		INR: ["", " INR"],
+		MXN: ["MX$", ""],
+		CHF: ["", " CHF"],
+	};
+	it("offers these currencies, in this order", () => {
+		expect(CASH_CURRENCIES.map((c) => c.code)).toEqual(Object.keys(written));
+	});
+	it.each(Object.entries(written))("writes %s", (currency, [before, after]) => {
+		const record = { currency, bb: 250 };
+		const money = (text: string) => `${before}${text}${after}`;
+		// Whole and fractional amounts, with grouping.
+		expect(formatAmount(100000, record)).toBe(money("1,000.00"));
+		expect(formatAmount(1234550, record)).toBe(money("12,345.50"));
+		expect(formatAmount(5, record)).toBe(money("0.05"));
+		// Zero, and a negative amount, whose sign comes first.
+		expect(formatAmount(0, record)).toBe(money("0.00"));
+		expect(formatAmount(-0, record)).toBe(money("0.00"));
+		expect(formatAmount(-125, record)).toBe(`-${money("1.25")}`);
+		// In big blinds the currency is not written at all.
+		expect(formatAmount(1250, record, "bb")).toBe("5 BB");
+		expect(formatAmount(375, record, "bb")).toBe("1.5 BB");
+		expect(formatAmount(0, record, "bb")).toBe("0 BB");
+		expect(formatAmount(-250, record, "bb")).toBe("-1 BB");
+		// The mark the editor names it with is the one its amounts carry.
+		expect(currencyMark(currency)).toEqual(
+			before
+				? { text: before, before: true }
+				: { text: currency, before: false },
+		);
+	});
+	it("writes a code it has no sign for after the amount, as before", () => {
+		expect(formatAmount(340, { currency: "SEK", bb: 2 })).toBe("3.40 SEK");
+		expect(formatAmount(-340, { currency: "SEK", bb: 2 })).toBe("-3.40 SEK");
 	});
 });

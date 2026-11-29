@@ -329,3 +329,42 @@ describe("a note of several pages in a video", () => {
 		// check: it took 5.2 s on CI's runner, past vitest's default 5 s.
 	}, 60_000);
 });
+
+describe("a video of a cash hand in each currency (#106)", () => {
+	/** A stand-in 2D context that keeps the texts drawn. */
+	const texts = () => {
+		const drawn: string[] = [];
+		const ctx = new Proxy(
+			{},
+			{
+				get(_, name: string) {
+					if (name === "letterSpacing") return "0px";
+					if (name === "measureText")
+						return (text: string) => ({ width: text.length * 5 });
+					if (name === "fillText") return (text: string) => drawn.push(text);
+					return () => {};
+				},
+				set: () => true,
+				has: () => true,
+			},
+		) as unknown as Parameters<typeof drawFrame>[0];
+		return { ctx, drawn };
+	};
+	it.each([
+		["MXN", /(^| )MX\$\d/],
+		["BRL", /(^| )R\$\d/],
+		["AUD", /(^| )A\$\d/],
+		["CAD", /(^| )C\$\d/],
+		["CHF", /(^| )\d[\d,]*\.\d\d CHF$/],
+		["INR", /(^| )\d[\d,]*\.\d\d INR$/],
+	])("writes %s on the table and in the stats strip", (currency, mark) => {
+		const record = { ...headsUpCash, currency };
+		const timeline = buildTimeline(record, { showCards: "known" });
+		const plan = videoPlan(timeline, options(1), namesOf(timeline, true), []);
+		const { ctx, drawn } = texts();
+		drawFrame(ctx, plan, plan.frameCount - 1);
+		const amounts = drawn.filter((t) => /\d\.\d\d/.test(t));
+		expect(amounts.length).toBeGreaterThan(2);
+		for (const text of amounts) expect(text).toMatch(mark);
+	});
+});

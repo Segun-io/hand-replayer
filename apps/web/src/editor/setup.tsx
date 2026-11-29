@@ -1,4 +1,9 @@
-import { type Card, formatAmount } from "@hand-replayer/engine";
+import {
+	CASH_CURRENCIES,
+	type Card,
+	currencyMark,
+	formatAmount,
+} from "@hand-replayer/engine";
 import { Button } from "@hand-replayer/ui/components/button";
 import { useEffect, useRef, useState } from "react";
 import { cardText } from "@/replayer/hand-text";
@@ -44,10 +49,16 @@ import {
 } from "./model";
 import { type More, moreHolds, moreNames, moreSet } from "./more-settings";
 
-const CURRENCIES = [
-	{ value: "USD", label: "$ US dollars" },
-	{ value: "EUR", label: "€ Euros" },
-	{ value: "GBP", label: "£ Pounds" },
+/**
+ * The currency select's options: each currency the engine offers, named with
+ * the sign or code its amounts are written with (`MX$ Mexican pesos`), then
+ * chips.
+ */
+export const CURRENCIES = [
+	...CASH_CURRENCIES.map(({ code, name }) => ({
+		value: code,
+		label: `${currencyMark(code).text} ${name}`,
+	})),
 	{ value: "chips", label: "Chips" },
 ];
 

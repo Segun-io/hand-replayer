@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import {
+	CASH_CURRENCIES,
 	fingerprint,
 	type HandRecord,
 	migrate,
@@ -256,6 +257,23 @@ describe("hands", () => {
 		]);
 		expect(JSON.stringify(hand)).not.toContain(await sha256(editToken));
 	});
+
+	it.each(CASH_CURRENCIES.map((c) => c.code))(
+		"saves a cash hand in %s and gets back the same record (#106)",
+		async (currency) => {
+			const t = setup();
+			// A hand as the editor builds it: no source, in this currency.
+			const { source: _source, ...built } = cash;
+			const record: HandRecord = { ...built, currency };
+			const { publicId } = await t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record,
+			});
+			const hand = await t.query(api.hands.get, { publicId });
+			expect(hand?.record).toEqual(record);
+			expect(fingerprint(hand?.record as HandRecord)).toBe(fingerprint(record));
+		},
+	);
 
 	it("stores the query fields", async () => {
 		const t = setup();

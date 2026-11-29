@@ -257,11 +257,23 @@ Added for issue #14. The code is in `apps/web/src/replayer/export-text.tsx`; the
   - **In this text**: the same blocks for where this text is known to differ from the hand or the site's own (each with a link to its open issue, where there is one), and a sentence when the hand has notes, which hand-history text can't hold.
 - **Can't export**: when the exporter refuses the hand in the chosen format (a hand run twice as PokerStars text, a currency it can't write), a danger bar says "This hand can't be written as PokerStars text." and the exporter's reason, in place of the text, and both buttons are disabled. The other format may still work.
 
+### What each currency exports as
+
+The currencies added for issue #106 export as nothing new: PokerStars text still writes only `$`, `€` and `£` (before amounts, with the code after the stakes) and GGPoker text only `$`, because no PokerStars or GGPoker text in another currency has been seen here, so how those sites would write one isn't known. Any other currency is refused with the exporter's message, "PokerStars export does not support the currency MXN", in the "Can't export" bar. Importing is as before: the PokerStars importer reads `$`, `€` and `£` from the stakes and any three-letter code after them, and the GGPoker importer reads dollars.
+
+| Currency | PokerStars text | GGPoker text |
+|---|---|---|
+| USD | written (`($25/$50 USD)`) | written (`($25/$50)`) |
+| EUR, GBP | written (`(€25/€50 EUR)`, `(£25/£50 GBP)`) | refused |
+| AUD, BRL, CAD, INR, MXN, CHF | refused | refused |
+| Chips (a play-money cash hand) | written (`(25/50)`) | refused |
+
 ### What the GTO Wizard section says, and what it rests on
 
 | When | Says | Tag | Rests on |
 |---|---|---|---|
 | Always, with text | Of hands of this site and game type, GTO Wizard imported one (a 6-max PokerStars cash hand at $0.50/$1 USD; an 8-max PokerStars tournament hand at 600/1200 with a 1200 big blind ante; an 8-max GGPoker tournament hand at 600/1,200 with a 150 ante from every player), or none has been uploaded (GGPoker cash) | — | `docs/research/gtow/README.md`, "Result" and the file descriptions |
+| A cash hand in a currency other than US dollars, with text (PokerStars text in euros or pounds: no other gets text) | The one cash hand uploaded was in USD, none in this currency has been, so how GTO Wizard reads these amounts isn't known (said after the sentence above, issue #106) | — | README, "The files": the cash file is at $0.50/$1 USD |
 | No hero, or a hero without cards | GTO Wizard read the hero from the `Dealt to` line in every uploaded hand; no hand like this was uploaded | Not checked | README, "Read correctly" |
 | Ante from every player, GGPoker text | One GGPoker hand like it imported with the hero's ante counted; analysis not confirmed | Known | README, the win/loss figures |
 | Ante from every player, PokerStars text | No PokerStars text like it has been uploaded | Not checked | README, "Not shown by this test" |

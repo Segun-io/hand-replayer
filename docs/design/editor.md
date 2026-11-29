@@ -61,6 +61,25 @@ Three rules, which the model (`model.ts`) keeps and the form shows:
 - **Rounding happens where the number is typed, in sight.** Big blinds or a percent of the pot that don't come to a whole chip are rounded to the nearest one as they are typed, and the form shows the amount they came to (`Exactly 12,349 chips.` under the seat, `· EXACTLY 1,283` on the composer's range line). The same line shows when a field's big blinds are a rounded view of the stack (`20.58` for 12,345). A field that shows a rounded number stands for the exact amount: typing the same number into it again changes nothing.
 - **A comma is a thousands separator only where one can stand**: `1,500` and `12,345.50` are read, and `1,50` or `0,50` are not an amount, with the reason under the field ("A comma only separates thousands, as in 1,500. Write decimals after a point, as in 1.50."). Read as a separator a decimal comma would be a hundred times the amount, so it is refused, not guessed.
 
+### Currencies
+
+A cash game is in one of these, in the select's order (issue #106), or in chips. Every currency is held in cents (two decimals), so switching between two of them changes no amount and no typed text: only the mark written beside it. A switch to chips and back changes no amount either, but the text comes back written anew, with no thousands mark and with two decimals unless the amount is whole (`14.5` as `14.50`, `1,000.5` as `1000.50`, `29.00` as `29`), as it did before this list grew. The list and the marks are the engine's (`CASH_CURRENCIES` and `currencyMark` beside `formatAmount` in `packages/engine/src/stats.ts`), so the table, the stats, the log, the video and this select write each currency the same way.
+
+| Option | Code | An amount is written |
+|---|---|---|
+| $ US dollars | USD | `$1,234.50` |
+| € Euros | EUR | `€1,234.50` |
+| £ Pounds | GBP | `£1,234.50` |
+| A$ Australian dollars | AUD | `A$1,234.50` |
+| R$ Brazilian reais | BRL | `R$1,234.50` |
+| C$ Canadian dollars | CAD | `C$1,234.50` |
+| INR Indian rupees | INR | `1,234.50 INR` |
+| MX$ Mexican pesos | MXN | `MX$1,234.50` |
+| CHF Swiss francs | CHF | `1,234.50 CHF` |
+| Chips | chips | `1,234` |
+
+The first three are the ones the editor offered before; the others follow by name. Every dollar but the US one says whose it is, so none reads as US dollars beside it. A currency with no sign of its own is written with its code after the amount, as an imported hand in any other code always was (`3.40 SEK`). The rupee is one of them: the table's bundled font has no `₹`, and a sign from another font would look different on every system. Currencies with no minor unit (yen, won) are left out: an amount is held with two decimals, and `¥100.00` is not how yen are written. A negative amount puts its minus first (`-MX$1.25`, `-1.25 CHF`); in big blinds no currency is written.
+
 ## Setup: what is asked first
 
 The setup asks first for what every hand needs and keeps the rest one press away (issue #104). The owner's words: "building a hand should start with players section", with the ante, the straddle, the rake and a tournament's details "hidden in 'more settings'".
