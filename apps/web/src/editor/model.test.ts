@@ -778,6 +778,76 @@ describe("a saved hand opened in the editor", () => {
 		expect(cleared.showdown.some((e) => e.seat === seat?.seat)).toBe(false);
 	});
 
+	test("a showdown that lists a hand's cards in another order than the deal compiles to the identical record (issue #95, N20)", () => {
+		// The repo's GGPoker tournament sample (invented players), with the
+		// hero's shown cards written in the other order, as some GGPoker
+		// tournament hands have them.
+		const text = read("docs/research/samples/ggpoker_mtt_synthetic.txt");
+		expect(text).toContain("Hero showed [Ah Kd]");
+		const [record] = parseGGPoker(
+			text.replace("Hero showed [Ah Kd]", "Hero showed [Kd Ah]"),
+		).hands;
+		const hero = record.seats.find((s) => s.name === "Hero");
+		expect(hero?.cards).toEqual(["Ah", "Kd"]);
+		expect(record.showdown?.find((e) => e.seat === hero?.seat)?.cards).toEqual([
+			"Kd",
+			"Ah",
+		]);
+		const c = compile(draftFromRecord(record));
+		expect(c.problems).toEqual([]);
+		expect(c.record).toEqual({
+			...record,
+			seats: [...record.seats].sort((a, b) => a.seat - b.seat),
+		});
+		expect(fingerprint(c.record as HandRecord)).toBe(
+			record.source?.fingerprint,
+		);
+		expect(recordToSave(c.record as HandRecord)).toBe(c.record);
+		// New cards for the seat are what the showdown then shows.
+		const changed = compile(
+			setCards(draftFromRecord(record), hero?.seat ?? 0, ["2h", "3h"]),
+		);
+		expect(
+			changed.record?.showdown?.find((e) => e.seat === hero?.seat)?.cards,
+		).toEqual(["2h", "3h"]);
+	});
+
+	test.each(imported)(
+		"$name: its posts are the usual ones or not whatever the order of their keys (issue #95, N22)",
+		({ record }) => {
+			// The backend gives a stored record back with its keys sorted.
+			const sorted = (value: unknown): unknown =>
+				Array.isArray(value)
+					? value.map(sorted)
+					: typeof value === "object" && value !== null
+						? Object.fromEntries(
+								Object.entries(value)
+									.sort(([a], [b]) => (a < b ? -1 : 1))
+									.map(([k, v]) => [k, sorted(v)]),
+							)
+						: value;
+			const stored = sorted(record) as HandRecord;
+			expect(JSON.stringify(stored.actions[0])).not.toBe(
+				JSON.stringify(record.actions[0]),
+			);
+			expect(compile(draftFromRecord(stored)).posts).toEqual(
+				compile(draftFromRecord(record)).posts,
+			);
+			// And it is the same hand: no stored fingerprint moves.
+			const again = compile(draftFromRecord(stored)).record as HandRecord;
+			expect(fingerprint(again)).toBe(record.source?.fingerprint);
+			expect(recordToSave(again).source?.rawText).toBe(record.source?.rawText);
+		},
+	);
+
+	test("most imported hands have the usual posts, so the check above has both kinds", () => {
+		const kinds = imported.map(
+			({ record }) => compile(draftFromRecord(record)).posts.kind,
+		);
+		expect(kinds.filter((k) => k === "usual").length).toBeGreaterThan(20);
+		expect(kinds).toContain("kept");
+	});
+
 	test("the cards of a hand are found wherever they are", async () => {
 		const { cardsInUse } = await import("./model");
 		const d = tournamentHand();

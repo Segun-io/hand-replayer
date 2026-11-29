@@ -3,6 +3,7 @@ export * from "./evaluator";
 export * from "./ggpoker";
 export * from "./gtow";
 export * from "./hand";
+export * from "./known";
 export * from "./pokerstars";
 export * from "./rules";
 export * from "./showdown";

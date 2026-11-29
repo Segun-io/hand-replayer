@@ -597,3 +597,51 @@ test("a player removed by mistake can be put back at 360px by keyboard, with wha
 		...before.slice(1, 5).map((row) => row.name),
 	]);
 });
+
+test("a smaller table says who left it and offers them back, until something else changes (issue #95, N24)", async ({
+	page,
+}) => {
+	await page.goto("/new");
+	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+	const left = setup(page).locator("[data-left]");
+	const seats = field(page, "Seats at the table");
+	await seats.selectOption("9");
+	const nine = await shown(page);
+	expect(nine.map((row) => row.name)).toEqual(
+		[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `Player ${n}`),
+	);
+	await expect(left).toHaveCount(0);
+
+	// Three seats fewer: the three players in them leave, and the page says so.
+	await seats.selectOption("6");
+	expect((await shown(page)).map((row) => row.name)).toEqual(
+		nine.slice(0, 6).map((row) => row.name),
+	);
+	await expect(left).toHaveText(
+		"Player 7, Player 8 and Player 9 left the table.Put them back",
+	);
+	const putBack = left.getByRole("button", { name: "Put them back" });
+	await press(page, putBack);
+	expect(await shown(page)).toEqual(nine);
+	await expect(seats).toHaveValue("9");
+	await expect(seats).toBeFocused();
+	await expect(left).toHaveCount(0);
+
+	// One seat at a time, as the arrow keys change a select: still one way
+	// back, to the table before the first.
+	await seats.selectOption("8");
+	await expect(left).toHaveText("Player 9 left the table.Put Player 9 back");
+	await seats.selectOption("7");
+	await expect(left).toHaveText(
+		"Player 8 and Player 9 left the table.Put them back",
+	);
+	await press(page, left.getByRole("button", { name: "Put them back" }));
+	expect(await shown(page)).toEqual(nine);
+
+	// Any other change takes the offer away.
+	await seats.selectOption("8");
+	await expect(left).toBeVisible();
+	await field(page, "Name of the hero").fill("Hero");
+	await expect(left).toHaveCount(0);
+	expect(await tooWide(page)).toEqual([]);
+});

@@ -147,16 +147,50 @@ export function Setup(props: {
 	const buttonOn = draft.seats.find((s) => s.seat === draft.buttonSeat);
 	const button = buttonPlace(draft, compiled.positions);
 	const empty = draft.tableSize - draft.seats.length;
-	// The player a row's remove button just took from the table, with the hand
-	// as it was before. They can be put back while nothing has changed since:
-	// the hand is then exactly the one before, whatever the removal moved.
+	// The players a row's remove button, or a smaller table, just took from
+	// the table, with the hand as it was before. They can be put back while
+	// nothing has changed since: the hand is then exactly the one before,
+	// whatever the removal moved. `back` is where the focus goes then.
 	const [removed, setRemoved] = useState<{
 		before: Draft;
 		after: Draft;
-		who: string;
-		seat: number;
+		who: readonly string[];
+		back: string;
+		/** Made by a smaller table: another one goes on from the same hand. */
+		smaller?: boolean;
 	} | null>(null);
 	const left = removed?.after === draft ? removed : null;
+	/**
+	 * "Seats at the table": a smaller table names who left it, with the way
+	 * back (issue #95, N24). Made smaller again straight after, it is one
+	 * change from the hand before the first, so every one of them comes back.
+	 */
+	const tableSize = (size: number) => {
+		const after = setTableSize(draft, size);
+		if (after === draft) return;
+		change(() => after);
+		if (size > draft.tableSize) return setRemoved(null);
+		const had = new Set(Object.keys(draft.kept.unseated ?? {}));
+		const who = Object.entries(after.kept.unseated ?? {})
+			.filter(([ghost]) => !had.has(ghost))
+			.map(([, player]) => player.name.trim() || "a player with no name")
+			// The highest seats leave first: named the other way round, in the
+			// order they sat in.
+			.reverse();
+		const going = left?.smaller ? left : null;
+		const all = [...who, ...(going?.who ?? [])];
+		setRemoved(
+			all.length
+				? {
+						before: going?.before ?? draft,
+						after,
+						who: all,
+						back: placeId("tableSize"),
+						smaller: true,
+					}
+				: null,
+		);
+	};
 	// Where the focus goes once the page has what was asked for: the row's
 	// remove button and "Put … back" are each gone when they are pressed.
 	const [focus, setFocus] = useState<string | null>(null);
@@ -298,7 +332,7 @@ export function Setup(props: {
 						place="tableSize"
 						label="Seats at the table"
 						value={String(draft.tableSize)}
-						onValue={(value) => change((d) => setTableSize(d, Number(value)))}
+						onValue={(value) => tableSize(Number(value))}
 						options={[2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
 							value: String(n),
 							label: n === 2 ? "2 (heads-up)" : `${n}`,
@@ -509,7 +543,12 @@ export function Setup(props: {
 										onClick={() => {
 											const after = removePlayer(draft, number);
 											if (after === draft) return;
-											setRemoved({ before: draft, after, who, seat: number });
+											setRemoved({
+												before: draft,
+												after,
+												who: [who],
+												back: placeId(`seat-${number}-name`),
+											});
 											change(() => after);
 											setFocus("put-back");
 										}}
@@ -566,7 +605,7 @@ export function Setup(props: {
 							className="flex flex-wrap items-center gap-x-2 border-t border-border py-1"
 						>
 							<span className="min-w-0 flex-1 basis-40 text-[15px] leading-[1.4] break-words text-muted-foreground">
-								{sentence(left.who)} left the table.
+								{sentence(list(left.who))} left the table.
 							</span>
 							<Button
 								ref={putBack}
@@ -577,10 +616,12 @@ export function Setup(props: {
 								onClick={() => {
 									change((d) => (d === left.after ? left.before : d));
 									setRemoved(null);
-									setFocus(placeId(`seat-${left.seat}-name`));
+									setFocus(left.back);
 								}}
 							>
-								<span className="min-w-0 break-words">Put {left.who} back</span>
+								<span className="min-w-0 break-words">
+									Put {left.who.length === 1 ? left.who[0] : "them"} back
+								</span>
 							</Button>
 						</div>
 					)}

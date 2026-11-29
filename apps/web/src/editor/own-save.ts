@@ -1,4 +1,4 @@
-import { type HandRecord, migrate } from "@hand-replayer/engine";
+import { type HandRecord, known, migrate } from "@hand-replayer/engine";
 
 /**
  * A record as text that is the same for two records exactly when they hold
@@ -23,22 +23,20 @@ function canonical(value: unknown): string {
 /**
  * What `hands:get` gives back for a record this page sent with a save, as
  * `sameAsStored` compares it. The backend stores what the record is as JSON,
- * after `migrate()`, so the same is done here. It then keeps only the fields
- * the engine's types know (`known()` in `packages/backend/convex/hands.ts`),
- * which is not done here. The records the editor builds itself have no other
- * fields, but one opened from a hand stored before the backend did that may:
- * `draftFromRecord` keeps its actions, board, showdown entries and source as
- * they are, and `compile` sends them back. Such a save never compares equal,
- * and if its answer is lost it is taken for someone else's, as before #77
- * ("Save anyway" gets out of it). Nothing worse can come of a miss.
+ * after `migrate()`, holding only the fields the engine's types know
+ * (`known()`, which the engine holds for both), so the same is done here. A
+ * hand stored before the backend dropped other fields may still carry some
+ * (`draftFromRecord` keeps its actions, board, showdown entries and source as
+ * they are, and `compile` sends them back); they are dropped on both sides,
+ * so its save compares equal too (issue #95).
  */
 export function sentKey(record: HandRecord): string {
 	return canonical(asStored(record));
 }
 
-/** The record as the backend stores it, but for `known()` (see `sentKey`). */
+/** The record as the backend stores it (see `sentKey`). */
 export function asStored(record: HandRecord): HandRecord {
-	return migrate(JSON.parse(JSON.stringify(record)));
+	return known(migrate(JSON.parse(JSON.stringify(record))));
 }
 
 /** Whether a record from `hands:get` is the one sent, given its `sentKey`. */
