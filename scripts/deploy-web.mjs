@@ -1,8 +1,14 @@
 // Builds the web app against production Convex and deploys it to Cloudflare
-// Workers with wrangler's own login. The owner runs this by hand; CI does not.
+// Workers with wrangler's own login. Cloudflare's Git integration (Workers
+// Builds) deploys the web app on every push to main, so this is the fallback
+// the owner runs by hand when that can't; `--dry-run` builds and bundles
+// without deploying, and is the only form agents run.
 import { spawnSync } from "node:child_process";
+// The one place the production Convex URL is kept; the web app's Vite config
+// reads it too, to refuse a Cloudflare build without it.
+import production from "../apps/web/production.json" with { type: "json" };
 
-const PRODUCTION_CONVEX_URL = "https://accurate-gerbil-318.convex.cloud";
+const PRODUCTION_CONVEX_URL = production.convexUrl;
 
 const args = process.argv.slice(2);
 if (args.some((argument) => argument !== "--dry-run") || args.length > 1) {
@@ -29,8 +35,9 @@ function git(...gitArgs) {
 	return result.stdout.trim();
 }
 
-// A real deploy ships exactly what is on origin/main, so the live web app
-// always matches the backend that CI deployed from the same commit.
+// A real deploy ships exactly what is on origin/main, the commit Cloudflare
+// and GitHub Actions deploy from too, so the live web app matches the backend
+// deployed from the same commit.
 if (!dryRun) {
 	const problems = [];
 	if (git("rev-parse", "--abbrev-ref", "HEAD") !== "main") {

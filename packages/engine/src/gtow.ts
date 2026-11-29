@@ -62,10 +62,12 @@ export const DEEP_STACK_BB = 200;
  */
 const UPLOADED_KINDS: Record<ExportFormat, { cash?: string; mtt?: string }> = {
 	pokerstars: {
-		cash: "a PokerStars cash hand",
-		mtt: "a PokerStars tournament hand with a big blind ante",
+		cash: "a 6-max PokerStars cash hand at $0.50/$1 USD",
+		mtt: "an 8-max PokerStars tournament hand at 600/1200 with a 1200 big blind ante",
 	},
-	ggpoker: { mtt: "a GGPoker tournament hand with an ante from every player" },
+	ggpoker: {
+		mtt: "an 8-max GGPoker tournament hand at 600/1,200 with a 150 ante from every player",
+	},
 };
 
 /**
@@ -236,9 +238,12 @@ export function exportCaveats(
 	const sameSite = from === site;
 	const t = record.tournament;
 
-	// The exporters keep a hand's number only while the hand is unedited and
-	// written to its own site (their doc comments); read from the text, so no
-	// rule is copied here.
+	// The hand number comes from the exported header. For a hand with no source,
+	// the exporters use options.playedAt (or the current time), a synthetic
+	// tournament id when its id is nonnumeric, and "Replayer" or a generated
+	// tournament table number when no table name is supplied; see their header
+	// construction below the doc comments in pokerstars/export.ts and
+	// ggpoker/export.ts.
 	const header = text.slice(0, text.indexOf("\n"));
 	const kept =
 		source?.originalHandId && header.includes(`#${source.originalHandId}:`);
@@ -249,7 +254,7 @@ export function exportCaveats(
 			detail: options.namesHidden
 				? "With screen names hidden, the text has a made-up hand number, so the hand can't be looked up by it."
 				: !source
-					? `A hand built here has no ${site} hand number, so the text has a made-up one.`
+					? `A hand built here has no ${site} hand number, so the text has a made-up one, a made-up time${t ? ", a made-up tournament number and table name" : " and table name"}.`
 					: !sameSite
 						? `A ${from} hand has no ${site} hand number, so the text has a made-up one.`
 						: "The hand has been changed since it was imported, so it is no longer the hand its number names, and the text has a made-up one.",
@@ -272,7 +277,9 @@ export function exportCaveats(
 		// site's tournament name, gives way to the buy-in. What it reads back
 		// as is read from the text.
 		if (t && t.name !== "" && !namesBuyIn(t.name))
-			caveats.push(nameCaveat(t.name, readBack(text, format), "PokerStars"));
+			caveats.push(
+				nameCaveat(t.name, t.buyIn, readBack(text, format), "PokerStars"),
+			);
 	} else {
 		// #43, R3: GGPoker's split of the rake across pots isn't published. The
 		// exporter's rule (`splitRake`) was inferred from real hands, and its
@@ -287,7 +294,9 @@ export function exportCaveats(
 				basis: "tested",
 			});
 		if (t && t.name !== "" && !namesTitle(t.name))
-			caveats.push(nameCaveat(t.name, readBack(text, format), "GGPoker"));
+			caveats.push(
+				nameCaveat(t.name, t.buyIn, readBack(text, format), "GGPoker"),
+			);
 		// #43, R1: a buy-in can read back differently from GGPoker text, such
 		// as one whose name has no dollar amount (PokerStars' "$10.00+$1.00
 		// USD" reads back whole since R1). Found by reading the text back, so
@@ -305,7 +314,8 @@ export function exportCaveats(
 	// The exporters' doc comments: a hand from the other site keeps its play;
 	// a cash table name is made up and a tournament table is named in the
 	// target site's form; PokerStars text has one rake figure where GGPoker
-	// lists parts.
+	// lists parts. GGPoker text lists five rake parts; when a PokerStars cash
+	// hand is read back, its rake is all under Rake.
 	if (from && !sameSite) {
 		const changes = [
 			cash
@@ -314,6 +324,10 @@ export function exportCaveats(
 		];
 		if (format === "pokerstars" && record.rake > 0)
 			changes.push("the rake is one figure");
+		if (format === "ggpoker" && cash && record.rake > 0)
+			changes.push(
+				"the summary lists Jackpot, Bingo, Fortune and Tax at $0 beside the Rake; read back, these add four empty parts to the hand",
+			);
 		caveats.push({
 			kind: "crossSite",
 			title: `A ${from} hand written as ${site} text`,
@@ -339,7 +353,7 @@ export function exportCaveats(
 						kind: "notOriginal",
 						title: "Not the original history, line for line",
 						detail:
-							"The text is written from the hand as the replayer holds it, which doesn't keep every line of the original history, such as players sitting out or joining, or bounty and finishing-place lines.",
+							"The text is written from the hand as the replayer holds it, so it can leave out lines the record doesn't keep, write other lines in its own form, or add lines.",
 						basis: "tested",
 					},
 		);
@@ -384,14 +398,18 @@ function readBack(text: string, format: ExportFormat): HandRecord | undefined {
 /** A tournament name the header can't carry, and what the text has instead. */
 function nameCaveat(
 	name: string,
+	buyIn: number,
 	back: HandRecord | undefined,
 	site: string,
 ): ExportWarning {
 	const as = back?.tournament?.name;
+	// With no buy-in the header has a word in its place ("Freeroll" in
+	// PokerStars text, "Tournament" in GGPoker text): the one read back.
+	const inPlace = buyIn > 0 || !as ? "the buy-in" : `“${as}”`;
 	return {
 		kind: "tournamentName",
 		title: "The tournament name gives way to the buy-in",
-		detail: `A ${site} header can't carry the name “${name}”, so the text has the buy-in in its place${as ? `, which reads back as “${as}”` : ""}.`,
+		detail: `A ${site} header can't carry the name “${name}”, so the text has ${inPlace} in its place${as ? `, which reads back as “${as}”` : ""}.`,
 		basis: "tested",
 	};
 }
