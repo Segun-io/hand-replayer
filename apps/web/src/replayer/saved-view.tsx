@@ -116,7 +116,6 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 				problems={0}
 				onReview={() => {}}
 				embed={embed}
-				home
 				hideNames
 				actions={
 					<>
@@ -169,12 +168,12 @@ export function Message(props: {
 	embed?: boolean;
 	title: string;
 	text?: string;
-	/** Offers the replayer's home page, outside an iframe. */
+	/** Offers the replayer's paste view, outside an iframe. */
 	home?: boolean;
 }) {
 	return (
 		<div className="flex min-h-dvh flex-col">
-			{!props.embed && <TopBar home />}
+			{!props.embed && <TopBar />}
 			<main className="mx-auto flex w-full max-w-[720px] flex-col gap-6 px-4 pt-8 pb-12 sm:px-6">
 				<div className="flex flex-col gap-3">
 					<h1
@@ -194,7 +193,7 @@ export function Message(props: {
 				</div>
 				{props.home && !props.embed && (
 					<Link
-						to="/"
+						to="/replay"
 						className="inline-flex h-11 w-fit items-center bg-primary px-4 text-sm font-semibold text-primary-foreground outline-none hover:bg-primary/85 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 					>
 						Replay a hand

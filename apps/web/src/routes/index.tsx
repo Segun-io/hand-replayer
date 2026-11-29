@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import ReplayerPage from "@/replayer/page";
+import StartPage from "@/replayer/start";
 
-// The home page is the replayer: it opens on the paste box.
-export const Route = createFileRoute("/")({ component: ReplayerPage });
+// The home page is the start screen: the two ways to get a hand.
+export const Route = createFileRoute("/")({ component: StartPage });

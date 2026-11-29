@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as NewRouteImport } from './routes/new'
+import { Route as ReplayRouteImport } from './routes/replay'
 import { Route as DevTableRouteImport } from './routes/dev.table'
 import { Route as EmbedPublicIdRouteImport } from './routes/embed.$publicId'
 import { Route as HPublicIdRouteImport } from './routes/h.$publicId'
@@ -24,6 +25,11 @@ const IndexRoute = IndexRouteImport.update({
 const NewRoute = NewRouteImport.update({
   id: '/new',
   path: '/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReplayRoute = ReplayRouteImport.update({
+  id: '/replay',
+  path: '/replay',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DevTableRoute = DevTableRouteImport.update({
@@ -50,6 +56,7 @@ const HPublicIdEditRoute = HPublicIdEditRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/new': typeof NewRoute
+  '/replay': typeof ReplayRoute
   '/dev/table': typeof DevTableRoute
   '/embed/$publicId': typeof EmbedPublicIdRoute
   '/h/$publicId': typeof HPublicIdRoute
@@ -58,6 +65,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/new': typeof NewRoute
+  '/replay': typeof ReplayRoute
   '/dev/table': typeof DevTableRoute
   '/embed/$publicId': typeof EmbedPublicIdRoute
   '/h/$publicId': typeof HPublicIdRoute
@@ -67,6 +75,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/new': typeof NewRoute
+  '/replay': typeof ReplayRoute
   '/dev/table': typeof DevTableRoute
   '/embed/$publicId': typeof EmbedPublicIdRoute
   '/h/$publicId': typeof HPublicIdRoute
@@ -77,6 +86,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/new'
+    | '/replay'
     | '/dev/table'
     | '/embed/$publicId'
     | '/h/$publicId'
@@ -85,6 +95,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/new'
+    | '/replay'
     | '/dev/table'
     | '/embed/$publicId'
     | '/h/$publicId'
@@ -93,6 +104,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/new'
+    | '/replay'
     | '/dev/table'
     | '/embed/$publicId'
     | '/h/$publicId'
@@ -102,6 +114,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   NewRoute: typeof NewRoute
+  ReplayRoute: typeof ReplayRoute
   DevTableRoute: typeof DevTableRoute
   EmbedPublicIdRoute: typeof EmbedPublicIdRoute
   HPublicIdRoute: typeof HPublicIdRoute
@@ -122,6 +135,13 @@ declare module '@tanstack/react-router' {
       path: '/new'
       fullPath: '/new'
       preLoaderRoute: typeof NewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/replay': {
+      id: '/replay'
+      path: '/replay'
+      fullPath: '/replay'
+      preLoaderRoute: typeof ReplayRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dev/table': {
@@ -158,6 +178,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   NewRoute: NewRoute,
+  ReplayRoute: ReplayRoute,
   DevTableRoute: DevTableRoute,
   EmbedPublicIdRoute: EmbedPublicIdRoute,
   HPublicIdRoute: HPublicIdRoute,

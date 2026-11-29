@@ -10,6 +10,7 @@ export {
 } from "./layout";
 export { positionNames } from "./positions";
 export {
+	equityDecimals,
 	layoutFor,
 	type Overlay,
 	type RenderOptions,
