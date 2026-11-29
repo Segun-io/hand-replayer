@@ -39,10 +39,12 @@ export function seenAt(timeline: Timeline, step: number, seat: number) {
 /**
  * The equity spot a step shows, or null when fewer than two hands that have
  * been seen (`seenAt`) are still in. Equity is between those hands only; the
- * seen cards of players who folded are out of the deck, and a hand that is
- * face down is used for nothing. The spot changes when a street is dealt,
- * when a hand is turned over and when a seen hand folds, so those are the
- * moments it is worked out again, and an all-in keeps the spot it happens in.
+ * seen cards of players who folded are out of the deck from the step they
+ * were seen (for a player who folded and showed after the betting, that step
+ * and not the fold), and a hand that is face down is used for nothing. The
+ * spot changes when a street is dealt, when a hand is turned over and when a
+ * seen hand folds, so those are the moments it is worked out again, and an
+ * all-in keeps the spot it happens in.
  *
  * In a hand run twice equity follows the run on the table. Up to the first
  * run's award it is on the first board. On the steps of the second run it is
@@ -98,17 +100,24 @@ export function leavesOutHands(timeline: Timeline, step: number): boolean {
 /**
  * With cards hidden until they were shown: whether `step` has no equity
  * while a player still in has cards that haven't been turned over. The page
- * then says once, under the players, why the equity column is empty. It
- * holds whether or not the record knows those cards, so the line doesn't say
- * who gets to a showdown.
+ * then says once, under the players, why the equity column is empty and how
+ * to turn the cards up. It holds whether or not the record knows those
+ * cards, so the line doesn't say who gets to a showdown.
  */
 export function awaitsHands(timeline: Timeline, step: number): boolean {
 	return !spotAt(timeline, step) && unseenHandIn(timeline, step);
 }
 
-/** What the page says when `awaitsHands`. */
+/**
+ * What the page says when `awaitsHands`: why the column is empty, then the
+ * way out. The words `SHOW_ALL_CARDS` in it are a button that turns the
+ * switch of that name on, since on a phone the switch is a screen above the
+ * line. Nothing in it says whether anyone shows later.
+ */
 export const NEEDS_TWO_HANDS =
 	"Equity needs two hands face up, and cards stay face down until they were shown.";
+export const SHOW_ALL_CARDS = "Show all cards";
+export const TURNS_UP_KNOWN_HANDS = "turns up every known hand from the deal.";
 
 /**
  * Whether the seat plates carry equity at `step`. They don't on the step

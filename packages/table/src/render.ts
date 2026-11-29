@@ -2,12 +2,14 @@ import { formatAmount } from "@hand-replayer/engine";
 import {
 	type Ctx,
 	drawCard,
+	drawCardFace,
 	drawChip,
 	drawText,
 	fillLeftBar,
 	fillRect,
 	fitText,
 	inset,
+	mutedCard,
 	pageAt,
 	pageText,
 	roundRect,
@@ -342,16 +344,25 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 		for (const [j, card] of seat.cards.entries()) {
 			const home = slot.cards[j];
 			const at = lerp(centreOf(home), layout.centre, card.travel);
+			const box = { ...home, x: at.x - home.w / 2, y: at.y - home.h / 2 };
+			const visible = SIZE.holeShow / SIZE.holeH;
 			ctx.globalAlpha = card.alpha;
-			drawCard(
-				ctx,
-				{ ...home, x: at.x - home.w / 2, y: at.y - home.h / 2 },
-				card.card,
-				card.face,
-				theme,
-				u,
-				SIZE.holeShow / SIZE.holeH,
-			);
+			drawCard(ctx, box, card.card, card.face, theme, u, visible);
+			// The shown cards of a player who has folded: the same face over the
+			// card in the fold tag's colours, so the hand never reads as live.
+			if (card.muted) {
+				ctx.globalAlpha = card.alpha * card.muted;
+				drawCardFace(
+					ctx,
+					box,
+					card.card,
+					card.face,
+					theme,
+					u,
+					visible,
+					mutedCard(theme),
+				);
+			}
 			ctx.globalAlpha = 1;
 		}
 	}

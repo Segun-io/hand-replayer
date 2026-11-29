@@ -486,6 +486,26 @@ export const foldShows: HandRecord = {
 	rake: 300,
 };
 
+/**
+ * `foldShows` as a hand imported from GGPoker, whose text lists a folded
+ * player's `shows` line after the betting, with the showdown's, where
+ * PokerStars writes the cards on the fold. The small blind's cards turn up
+ * on the showdown step, not on the turn. The id and the time are made up.
+ */
+export const foldShowsLate: HandRecord = {
+	...foldShows,
+	showdown: [
+		{ seat: 1, type: "show", cards: ["9h", "9c"] },
+		{ seat: 3, type: "muck" },
+		{ seat: 2, type: "show", cards: ["As", "Ks"] },
+	],
+	source: {
+		site: "GGPoker",
+		originalHandId: "HD4600000046",
+		playedAt: "2026-11-29T12:00:00.000Z",
+	},
+};
+
 export interface Fixture {
 	id: string;
 	title: string;
@@ -518,6 +538,11 @@ export const fixtures: Fixture[] = [
 		id: "fold-shows",
 		title: "Four-handed cash, a fold that shows and a muck",
 		record: foldShows,
+	},
+	{
+		id: "fold-shows-late",
+		title: "Four-handed cash from GGPoker, a folded player shows at the end",
+		record: foldShowsLate,
 	},
 	{
 		id: "run-twice",

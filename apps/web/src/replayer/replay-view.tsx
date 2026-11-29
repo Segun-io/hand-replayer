@@ -21,6 +21,8 @@ import {
 	type CSSProperties,
 	memo,
 	type ReactNode,
+	type Ref,
+	useCallback,
 	useEffect,
 	useId,
 	useMemo,
@@ -36,8 +38,10 @@ import {
 	leavesOutHands,
 	NEEDS_TWO_HANDS,
 	platesShowEquity,
+	SHOW_ALL_CARDS,
 	type StepEquity,
 	seenAt,
+	TURNS_UP_KNOWN_HANDS,
 	useEquity,
 } from "./equity";
 import { ExportTextButton } from "./export-text";
@@ -292,6 +296,16 @@ function Replay(props: {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [stepForward, stepBack, toggle, onUnits, units]);
 
+	// The button in the line under the players does what the switch does. The
+	// focus then goes to the switch, whose state it changed, without taking
+	// the page to it: on a phone the switch is a screen above the line.
+	const showAllSwitch = useRef<HTMLElement>(null);
+	const { onShowAll } = props;
+	const showAllFromLine = useCallback(() => {
+		onShowAll(true);
+		showAllSwitch.current?.focus({ preventScroll: true });
+	}, [onShowAll]);
+
 	const streetSteps = useMemo(
 		() =>
 			Object.fromEntries(
@@ -311,9 +325,7 @@ function Replay(props: {
 	const run = frame.run ? `run ${frame.run}` : null;
 	const description = [
 		`Poker table, ${[STREET_NAMES[frame.street].toLowerCase(), run].filter(Boolean).join(", ")}, step ${step + 1} of ${frames.length}.`,
-		frame.kind === "action" ||
-		frame.kind === "award" ||
-		(frame.kind === "showdown" && rows[step].hands)
+		frame.kind === "action" || frame.kind === "award" || rows[step].hands
 			? `${rowWords(rows[step])}.`
 			: null,
 		settled.potTotal > 0 ? `Pot ${amount(settled.potTotal)}.` : null,
@@ -452,9 +464,10 @@ function Replay(props: {
 								onChange={props.onAnonymize}
 							/>
 							<Toggle
-								label="Show all cards"
+								label={SHOW_ALL_CARDS}
 								checked={props.showAll}
 								onChange={props.onShowAll}
+								switchRef={showAllSwitch}
 							/>
 							{props.exportable && (
 								<>
@@ -484,6 +497,7 @@ function Replay(props: {
 					units={units}
 					equity={equity}
 					showAll={props.showAll}
+					onShowAll={showAllFromLine}
 				/>
 				<Log rows={rows} step={step} onGoTo={goTo} />
 			</aside>
@@ -514,11 +528,16 @@ function Toggle(props: {
 	label: string;
 	checked: boolean;
 	onChange: (checked: boolean) => void;
+	switchRef?: Ref<HTMLElement>;
 }) {
 	return (
 		// biome-ignore lint/a11y/noLabelWithoutControl: the switch is the control.
 		<label className="flex h-11 cursor-pointer items-center gap-2 text-sm font-semibold">
-			<Switch checked={props.checked} onCheckedChange={props.onChange} />
+			<Switch
+				ref={props.switchRef}
+				checked={props.checked}
+				onCheckedChange={props.onChange}
+			/>
 			{props.label}
 		</label>
 	);
@@ -641,6 +660,8 @@ const Panel = memo(function Panel(props: {
 	equity: StepEquity;
 	/** Every known hand is face up from the deal. */
 	showAll: boolean;
+	/** Turns every known hand face up, from the line under the players. */
+	onShowAll: () => void;
 }) {
 	const { timeline, settled, names, units, equity } = props;
 	const { record, states, frames } = timeline;
@@ -842,6 +863,25 @@ const Panel = memo(function Panel(props: {
 						]
 							.filter(Boolean)
 							.join(" ")}
+						{waiting && (
+							<>
+								{" "}
+								{/* The padding makes the words a 44px target; the margin
+								    gives the room back, so the line keeps its height. The
+								    focus outline is drawn around the words, not the target. */}
+								<button
+									type="button"
+									data-show-all
+									className="group/way -my-3 inline-block cursor-pointer py-3 font-semibold text-foreground outline-none hover:text-primary"
+									onClick={props.onShowAll}
+								>
+									<span className="underline underline-offset-2 group-focus-visible/way:outline-solid group-focus-visible/way:outline-2 group-focus-visible/way:outline-offset-2 group-focus-visible/way:outline-ring">
+										{SHOW_ALL_CARDS}
+									</span>
+								</button>{" "}
+								{TURNS_UP_KNOWN_HANDS}
+							</>
+						)}
 					</p>
 				)}
 			</section>
@@ -902,10 +942,13 @@ const Log = memo(function Log(props: {
 								onClick={() => props.onGoTo(row.step)}
 							>
 								{row.hands ? (
-									// A showdown: who shows what and who mucks, each kept
-									// together where the row wraps.
+									// Who shows what and who mucks, after the row's words,
+									// each kept together where the row wraps.
 									<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-										<span>{row.text}</span>
+										<span className="min-w-0 break-words">
+											{row.text}
+											{row.note && <Note text={row.note} />}
+										</span>
 										{row.hands.map((hand) => (
 											<span
 												key={hand.text}

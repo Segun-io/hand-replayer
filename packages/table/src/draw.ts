@@ -235,11 +235,7 @@ export function drawCard(
 	u: number,
 	visible = 1,
 ) {
-	const turn = Math.abs(Math.cos(face * Math.PI));
-	const w = Math.max(r.w * turn, 0.5);
-	const box = { x: r.x + (r.w - w) / 2, y: r.y, w, h: r.h };
-	const radius = r.w * 0.11;
-	const line = Math.max(1, 0.1 * u);
+	const { box, radius, line } = cardBox(r, face, u);
 	fillRect(ctx, { ...box, y: box.y + 0.3 * u }, radius, theme.shadow);
 	if (face < 0.5 || !card) {
 		fillRect(ctx, box, radius, theme.cardBack);
@@ -253,9 +249,47 @@ export function drawCard(
 		strokeRect(ctx, box, radius, theme.cardBorder, line);
 		return;
 	}
-	fillRect(ctx, box, radius, theme.cardFace);
+	drawCardFace(ctx, r, card, face, theme, u, visible, {
+		surface: theme.cardFace,
+		ink: theme.suits[card[1] as keyof TableTheme["suits"]],
+	});
+}
+
+/** The box a card fills while it is `face` of the way through turning. */
+function cardBox(r: Rect, face: number, u: number) {
+	const turn = Math.abs(Math.cos(face * Math.PI));
+	const w = Math.max(r.w * turn, 0.5);
+	return {
+		turn,
+		box: { x: r.x + (r.w - w) / 2, y: r.y, w, h: r.h },
+		radius: r.w * 0.11,
+		line: Math.max(1, 0.1 * u),
+	};
+}
+
+/**
+ * Draws the face of a card over `r`, with no shadow under it: the surface,
+ * the border, and the rank and suit in one ink. `drawCard` draws a card's
+ * face with it, in the card's own colours. Drawn over a card in other
+ * colours, at the caller's alpha, it mutes that card: the shown cards of a
+ * player who has folded take the fold tag's colours (`mutedCard`), so the
+ * suit is then told by its shape alone. It draws nothing while the card
+ * shows its back.
+ */
+export function drawCardFace(
+	ctx: Ctx,
+	r: Rect,
+	card: Card | null,
+	face: number,
+	theme: TableTheme,
+	u: number,
+	visible: number,
+	colours: { surface: string; ink: string },
+) {
+	if (face < 0.5 || !card) return;
+	const { turn, box, radius, line } = cardBox(r, face, u);
+	fillRect(ctx, box, radius, colours.surface);
 	strokeRect(ctx, box, radius, theme.cardBorder, line);
-	const color = theme.suits[card[1] as keyof TableTheme["suits"]];
 	const cx = r.x + r.w / 2;
 	ctx.save();
 	ctx.translate(cx, 0);
@@ -264,7 +298,7 @@ export function drawCard(
 	drawText(ctx, card[0] === "T" ? "10" : card[0], 0, r.y + shown * 0.3, {
 		size: Math.min(r.w * 0.6, shown * 0.6),
 		weight: 700,
-		color,
+		color: colours.ink,
 		align: "center",
 	});
 	suitPath(
@@ -274,10 +308,16 @@ export function drawCard(
 		r.y + shown * 0.73,
 		Math.min(r.w * 0.42, shown * 0.36),
 	);
-	ctx.fillStyle = color;
+	ctx.fillStyle = colours.ink;
 	ctx.fill();
 	ctx.restore();
 }
+
+/** The colours of a muted card: the fold tag's, muted ink on the tag surface. */
+export const mutedCard = (theme: TableTheme) => ({
+	surface: theme.tag,
+	ink: theme.muted,
+});
 
 /** Draws a flat chip seen from above, with six marks around its edge. */
 export function drawChip(

@@ -76,8 +76,10 @@ export interface LogRow {
 	 */
 	cards: Card[];
 	/**
-	 * On a showdown's row: who shows which cards and who mucks, in the
-	 * record's order, each as words and the cards after them.
+	 * Who shows which cards on the step, each as words and the cards after
+	 * them, in the record's order. On a showdown's row, with who mucks. On any
+	 * other row (the award of a hand that had no showdown, most often), the
+	 * players who had folded and showed once the betting was over.
 	 */
 	hands?: { text: string; cards: Card[] }[];
 	/** The note on the step's action. */
@@ -92,9 +94,10 @@ export interface LogRow {
  * the action, so a raise reads as the total it was raised to.
  *
  * A row names hole cards only on the step where the hand showed them
- * (`Timeline.shownAt`): a showdown, or the fold of a player who folds and
- * shows. That is what the hand showed and when, so the rows are the same
- * whichever cards the table has face up.
+ * (`Timeline.shownAt`): a showdown, the fold of a player who folds and
+ * shows, or the step after the betting on which a player who had folded
+ * shows (the table's `showsLate`). That is what the hand showed and when, so
+ * the rows are the same whichever cards the table has face up.
  */
 export function logRows(
 	timeline: Timeline,
@@ -102,13 +105,35 @@ export function logRows(
 	amount: (n: number) => string,
 ): LogRow[] {
 	const { record, states, frames, outcome } = timeline;
+	const entries = record.showdown ?? [];
+	/** A showdown entry as a row's hand, when it shows cards on `step`. */
+	const shows = (e: (typeof entries)[number], step: number) => {
+		const cards = timeline.known[e.seat];
+		return e.type === "show" && cards && timeline.shownAt[e.seat] === step
+			? [{ text: `${names.full[e.seat]} shows`, cards: [...cards] }]
+			: [];
+	};
 	return frames.map((frame): LogRow => {
+		// Players who had folded and show on this step, after the betting. A
+		// showdown lists its own hands, and a seat's own fold has the cards in
+		// its words ("folds and shows").
+		const acting =
+			frame.kind === "action" ? record.actions[frame.actions[0]] : null;
+		const hands =
+			frame.kind === "showdown"
+				? []
+				: entries.flatMap((e) =>
+						acting?.type === "fold" && acting.seat === e.seat
+							? []
+							: shows(e, frame.step),
+					);
 		const row = (text: string, cards: Card[] = []): LogRow => ({
 			step: frame.step,
 			kind: frame.kind,
 			street: frame.street,
 			text,
 			cards,
+			...(hands.length && { hands }),
 			note: frame.note,
 			...(frame.run && { run: frame.run }),
 		});
@@ -172,15 +197,12 @@ export function logRows(
 				const mucked = new Set(
 					frame.tweens.flatMap((tw) => (tw.type === "muck" ? [tw.seat] : [])),
 				);
-				const hands = (record.showdown ?? []).flatMap((e) => {
-					const cards = timeline.known[e.seat];
+				const hands = entries.flatMap((e) => {
 					if (e.type === "muck")
 						return mucked.has(e.seat)
 							? [{ text: `${names.full[e.seat]} mucks`, cards: [] }]
 							: [];
-					return cards && timeline.shownAt[e.seat] === frame.step
-						? [{ text: `${names.full[e.seat]} shows`, cards: [...cards] }]
-						: [];
+					return shows(e, frame.step);
 				});
 				return { ...row("Showdown"), ...(hands.length && { hands }) };
 			}
@@ -207,7 +229,8 @@ export const cardText = (card: Card) =>
 /**
  * A row as one line of words, for a label: the canvas's, the scrubber's.
  * Hole cards a row names are in it, as text ("Okafor folds and shows A♠ K♠";
- * "Showdown: Brannigan shows 9♥ 9♣, Lindqvist mucks"). A street's row stays
+ * "Showdown: Brannigan shows 9♥ 9♣, Lindqvist mucks"; "Brannigan wins $9.50.
+ * Okafor shows A♠ K♠"). A street's row stays
  * its name: its cards are the board's, which the canvas's label doesn't list.
  */
 export function rowWords(row: LogRow): string {
@@ -217,7 +240,9 @@ export function rowWords(row: LogRow): string {
 			? row.text
 			: `${row.text} ${cards(row.cards)}`;
 	if (!row.hands) return own;
-	return `${own}: ${row.hands
+	// A showdown's hands follow a colon; on any other row they are a sentence
+	// of their own ("Brannigan wins $9.50. Okafor shows A♠ K♠").
+	return `${own}${row.kind === "showdown" ? ":" : "."} ${row.hands
 		.map((h) => (h.cards.length ? `${h.text} ${cards(h.cards)}` : h.text))
 		.join(", ")}`;
 }

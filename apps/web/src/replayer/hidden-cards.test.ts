@@ -3,6 +3,7 @@ import { buildTimeline, type Timeline } from "@hand-replayer/table";
 import {
 	fixtures,
 	foldShows,
+	foldShowsLate,
 	runTwice,
 	sidePotShowdown,
 } from "@hand-replayer/table/fixtures";
@@ -13,8 +14,10 @@ import {
 	leavesOutHands,
 	NEEDS_TWO_HANDS,
 	platesShowEquity,
+	SHOW_ALL_CARDS,
 	seenAt,
 	spotAt,
+	TURNS_UP_KNOWN_HANDS,
 } from "./equity";
 import { type LogRow, logRows, namesOf, rowWords } from "./hand-text";
 import { type VideoOptions, videoPlan } from "./video/frames";
@@ -28,6 +31,17 @@ const all = (record: HandRecord) =>
 	buildTimeline(record, { showCards: "known" });
 const stepOfKind = (timeline: Timeline, kind: string) =>
 	timeline.frames.findIndex((f) => f.kind === kind);
+const lastOfKind = (timeline: Timeline, kind: string) =>
+	timeline.frames.map((f) => f.kind as string).lastIndexOf(kind);
+/** A record as a hand imported from GGPoker; the id and the time are made up. */
+const fromGGPoker = (record: HandRecord): HandRecord => ({
+	...record,
+	source: {
+		site: "GGPoker",
+		originalHandId: "HD4600000048",
+		playedAt: "2026-11-29T12:00:00.000Z",
+	},
+});
 const foldStep = (timeline: Timeline, seat: number) =>
 	timeline.frames.findIndex((f) => {
 		const action = timeline.record.actions[f.actions[0]];
@@ -137,6 +151,49 @@ describe("equity with cards hidden until they were shown", () => {
 		).toMatchObject({ seats: [1, 3], dead: ["As", "Ks"] });
 	});
 
+	it("counts the cards of a folded player who shows after the betting only from the step they turn up", () => {
+		// All in on the turn three ways. The small blind folded before the flop
+		// and shows: in a hand from GGPoker after the last card, on the step
+		// that pays; in the same hand with no source, on the fold.
+		const record: HandRecord = {
+			...sidePotShowdown,
+			seats: sidePotShowdown.seats.map((s) =>
+				s.seat === 5 ? { ...s, cards: ["Qh", "Jh"] as const } : s,
+			),
+			showdown: [
+				...(sidePotShowdown.showdown ?? []),
+				{ seat: 5, type: "show", cards: ["Qh", "Jh"] },
+			],
+		};
+		const late = shown(fromGGPoker(record));
+		const turned = stepOfKind(late, "showdown");
+		const award = lastOfKind(late, "award");
+		expect(late.shownAt[5]).toBe(award);
+		expect(award).toBeGreaterThan(turned + 1);
+		// While the board runs out the folded hand is face down: equity is
+		// between the three hands that are up, with no card out of the deck.
+		for (let step = turned; step < award; step++) {
+			expect(seenAt(late, step, 5)).toBe(false);
+			expect(spotAt(late, step)).toMatchObject({ seats: [3, 4, 6], dead: [] });
+		}
+		expect(spotAt(late, award)).toMatchObject({
+			seats: [3, 4, 6],
+			dead: ["Qh", "Jh"],
+		});
+		// Shown at the fold, they are out of the deck as soon as there is equity.
+		const atFold = shown(record);
+		expect(atFold.shownAt[5]).toBe(foldStep(atFold, 5));
+		expect(spotAt(atFold, turned)).toMatchObject({
+			seats: [3, 4, 6],
+			dead: ["Qh", "Jh"],
+		});
+		// With every known hand shown the two are the same hand.
+		for (const frame of late.frames)
+			expect(spotAt(all(fromGGPoker(record)), frame.step)).toEqual(
+				spotAt(all(record), frame.step),
+			);
+	});
+
 	it("has no equity at all in a hand where no second hand is ever face up", () => {
 		// The fixture as it is: one hand folds and shows, the other mucks.
 		const timeline = shown(foldShows);
@@ -147,8 +204,9 @@ describe("equity with cards hidden until they were shown", () => {
 		}
 		// With every known hand shown the same hand has equity from the deal.
 		expect(spotAt(all(foldShows), 0)?.seats).toEqual([1, 2, 3]);
-		expect(NEEDS_TWO_HANDS).toBe(
-			"Equity needs two hands face up, and cards stay face down until they were shown.",
+		// The line says why, then the way out, and nothing about who shows.
+		expect(`${NEEDS_TWO_HANDS} ${SHOW_ALL_CARDS} ${TURNS_UP_KNOWN_HANDS}`).toBe(
+			"Equity needs two hands face up, and cards stay face down until they were shown. Show all cards turns up every known hand from the deal.",
 		);
 	});
 
@@ -261,6 +319,57 @@ describe("the log's hole cards", () => {
 			"Hero shows",
 			"Villain BB mucks",
 		]);
+	});
+
+	it("in a hand from GGPoker, says a folded player's show on the showdown's row, not on the fold's", () => {
+		const timeline = shown(foldShowsLate);
+		const rows = rowsOf(timeline);
+		expect(rows[foldStep(timeline, 2)]).toMatchObject({
+			text: "Okafor folds",
+			cards: [],
+		});
+		expect(rows[foldStep(timeline, 2)].hands).toBeUndefined();
+		const row = rows[stepOfKind(timeline, "showdown")];
+		expect(row.hands).toEqual([
+			{ text: "Brannigan shows", cards: ["9h", "9c"] },
+			{ text: "Lindqvist mucks", cards: [] },
+			{ text: "Okafor shows", cards: ["As", "Ks"] },
+		]);
+		expect(rowWords(row)).toBe(
+			"Showdown: Brannigan shows 9♥︎ 9♣︎, Lindqvist mucks, Okafor shows A♠︎ K♠︎",
+		);
+	});
+
+	it("in a GGPoker hand with no showdown, says the folded player's show on the row that pays the pot", () => {
+		// The big blind folds the turn too, so the hero wins without showing.
+		const record = fromGGPoker({
+			...foldShows,
+			actions: [
+				...foldShows.actions.slice(0, 14),
+				{ seat: 3, street: "turn", type: "fold" },
+			],
+			board: { flop: ["9d", "7s", "2s"], turn: "Qc" },
+			showdown: [{ seat: 2, type: "show", cards: ["As", "Ks"] }],
+		});
+		const timeline = shown(record);
+		const rows = rowsOf(timeline);
+		const award = rows[rows.length - 1];
+		expect(award.kind).toBe("award");
+		expect(award.text).toMatch(/^Brannigan wins \$[\d.,]+$/);
+		expect(award.hands).toEqual([
+			{ text: "Okafor shows", cards: ["As", "Ks"] },
+		]);
+		expect(rowWords(award)).toBe(`${award.text}. Okafor shows A♠︎ K♠︎`);
+		// No earlier row names the cards, and the fold's row says only "folds".
+		for (const row of rows.slice(0, -1)) expect(named(row)).not.toContain("As");
+		expect(rows[foldStep(timeline, 2)].text).toBe("Okafor folds");
+		// The same hand with no source says it on the fold.
+		const plain = shown({ ...record, source: undefined });
+		expect(rowsOf(plain)[foldStep(plain, 2)]).toMatchObject({
+			text: "Okafor folds and shows",
+			cards: ["As", "Ks"],
+		});
+		expect(rowsOf(plain)[rows.length - 1].hands).toBeUndefined();
 	});
 
 	it("names a hand's cards on no row before the step that shows it", () => {

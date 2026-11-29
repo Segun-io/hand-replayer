@@ -3,6 +3,8 @@ import type { Ctx } from "./draw";
 import {
 	finalTable,
 	fixtures,
+	foldShows,
+	foldShowsLate,
 	headsUpCash,
 	nineHanded,
 	runTwice,
@@ -189,6 +191,81 @@ describe("render", () => {
 		expect(texts).not.toContain("TheMightyQuinnOfKent");
 		expect(texts.some((t) => /^TheMighty.*…$/.test(t))).toBe(true);
 		expect(texts).toContain("Lucía M.");
+	});
+});
+
+describe("the shown cards of a player who has folded", () => {
+	const theme = themes.dark;
+	const drawn = (scene: ReturnType<typeof sceneAt>) =>
+		draw(scene, { theme: "dark" });
+	/** The scene with its muted cards drawn as any face-up card. */
+	const unmuted = (scene: ReturnType<typeof sceneAt>) => ({
+		...scene,
+		seats: scene.seats.map((seat) => ({
+			...seat,
+			cards: seat.cards.map(({ muted: _, ...card }) => card),
+		})),
+	});
+
+	it.each([
+		["shown on the fold", foldShows],
+		["shown after the betting", foldShowsLate],
+	])("are drawn over in the fold tag's colours: %s", (_, record) => {
+		const hand = buildTimeline(record);
+		const scene = sceneAt(hand, hand.duration);
+		const seat = scene.seats.find((s) => s.seat === 2);
+		expect(seat?.cards.map((c) => [c.card, c.face, c.muted])).toEqual([
+			["As", 1, 1],
+			["Ks", 1, 1],
+		]);
+		const muted = drawn(scene);
+		const plain = drawn(unmuted(scene));
+		// Everything the unmuted drawing has is there, in the same order.
+		let at = 0;
+		for (const line of muted.log) if (line === plain.log[at]) at++;
+		expect(at).toBe(plain.log.length);
+		// What is added: each card's face again, on the tag surface, with the
+		// rank and the suit in the muted ink.
+		const count = (list: string[], value: string) =>
+			list.filter((v) => v === value).length;
+		for (const rank of ["A", "K"])
+			expect(count(muted.texts(), rank) - count(plain.texts(), rank)).toBe(1);
+		expect(
+			count(muted.fills(), theme.tag) - count(plain.fills(), theme.tag),
+		).toBe(2);
+		// The rank's ink and the suit's fill, for each of the two cards.
+		expect(
+			count(muted.fills(), theme.muted) - count(plain.fills(), theme.muted),
+		).toBe(4);
+		expect(muted.log.length - plain.log.length).toBeGreaterThan(0);
+		// The seat keeps a fold tag on the last step, where a fold's own tag
+		// has long been cleared.
+		expect(seat?.tag).toEqual({ label: "Fold", tone: "muted", fresh: false });
+		expect(count(muted.texts(), "FOLD")).toBe(1);
+	});
+
+	// Some 800 drawings, like the flips below: its own limit for a slow runner.
+	it("leaves every other drawing as it was: no scene without them has a muted card", {
+		timeout: 60_000,
+	}, () => {
+		for (const { record } of fixtures)
+			for (const showCards of ["shown", "known"] as const) {
+				const hand = buildTimeline(record, { showCards });
+				for (const frame of hand.frames) {
+					const scene = sceneAt(hand, frame.settled);
+					const kept = scene.seats.some((s) => s.cards.some((c) => c.muted));
+					// Only a folded seat's cards are muted, and never with every
+					// known hand shown, where a folded hand has left.
+					expect(
+						scene.seats.every(
+							(s) => s.folded || s.cards.every((c) => c.muted === undefined),
+						),
+					).toBe(true);
+					if (showCards === "known") expect(kept).toBe(false);
+					if (!kept)
+						expect(drawn(scene).log).toEqual(drawn(unmuted(scene)).log);
+				}
+			}
 	});
 });
 

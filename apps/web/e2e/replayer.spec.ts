@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import {
 	equity,
+	exportGGPoker,
 	exportPokerStars,
 	formatAmount,
 	formatRatio,
@@ -12,7 +13,7 @@ import {
 	stats,
 } from "@hand-replayer/engine";
 import { buildTimeline, themes } from "@hand-replayer/table";
-import { foldShows } from "@hand-replayer/table/fixtures";
+import { foldShows, foldShowsLate } from "@hand-replayer/table/fixtures";
 import { expect, type Page, test } from "@playwright/test";
 
 const read = (path: string) =>
@@ -53,6 +54,29 @@ const runTwice = only(runTwiceText, parseGGPoker);
  */
 const foldShowsText = exportPokerStars(foldShows);
 expect(only(foldShowsText).showdown).toEqual(foldShows.showdown);
+/**
+ * The same hand as GGPoker's text, where the player who folded shows after
+ * the betting ("Okafor: shows [As Ks]" with the showdown's lines), and the
+ * hand again with the big blind folding the turn too, so that it ends
+ * without a showdown and the only `shows` line is the folded player's.
+ */
+const foldShowsLateText = exportGGPoker(foldShowsLate);
+const foldShowsNoShowdown: HandRecord = {
+	...foldShowsLate,
+	actions: [
+		...foldShowsLate.actions.slice(0, 14),
+		{ seat: 3, street: "turn", type: "fold" },
+	],
+	board: { flop: ["9d", "7s", "2s"], turn: "Qc" },
+	showdown: [{ seat: 2, type: "show", cards: ["As", "Ks"] }],
+};
+const foldShowsNoShowdownText = exportGGPoker(foldShowsNoShowdown);
+expect(only(foldShowsLateText, parseGGPoker).showdown).toEqual(
+	foldShowsLate.showdown,
+);
+expect(only(foldShowsNoShowdownText, parseGGPoker).showdown).toEqual(
+	foldShowsNoShowdown.showdown,
+);
 
 const table = (page: Page) => page.locator('canvas[data-ready="true"]');
 /** The seats whose cards are face up in the table's picture, in seat order. */
@@ -66,9 +90,9 @@ const faceUp = (page: Page) =>
 /** The switch that shows every hand the record knows from the deal. */
 const showAllCards = (page: Page) =>
 	page.getByRole("switch", { name: "Show all cards" });
-/** What the page says while no two hands are face up. */
+/** What the page says while no two hands are face up, with the way out. */
 const NEEDS_TWO_HANDS =
-	"Equity needs two hands face up, and cards stay face down until they were shown.";
+	"Equity needs two hands face up, and cards stay face down until they were shown. Show all cards turns up every known hand from the deal.";
 /** The table's picture, as the PNG of its canvas. */
 const picture = (page: Page) =>
 	table(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
@@ -293,6 +317,48 @@ for (const [name, viewport] of [
 			await faceUp(page).toEqual([2]);
 			await expect(cell(page, 3, "equity")).toHaveText("");
 			await expect(equities.filter({ hasText: "%" })).toHaveCount(0);
+
+			// The line under the players says the way out, and its "Show all
+			// cards" is a button that does it there: on a phone the switch is
+			// out of sight above the line. It is a 44px target inside the line,
+			// and pressing it moves the focus to the switch without taking the
+			// page there: the players stay in view.
+			const line = players.locator("[data-equity-line]");
+			await expect(line).toHaveText(NEEDS_TWO_HANDS);
+			const way = line.getByRole("button", { name: "Show all cards" });
+			await way.scrollIntoViewIfNeeded();
+			const box = await way.boundingBox();
+			expect(box?.height).toBeGreaterThanOrEqual(44);
+			const lineBox = await line.boundingBox();
+			if (!box || !lineBox) throw new Error("The line is not on the page");
+			expect(box.x).toBeGreaterThanOrEqual(lineBox.x);
+			expect(box.x + box.width).toBeLessThanOrEqual(
+				lineBox.x + lineBox.width + 0.5,
+			);
+			if (viewport.width < 1024)
+				await expect(showAllCards(page)).not.toBeInViewport();
+			await way.click();
+			await expect(showAllCards(page)).toHaveAttribute("aria-checked", "true");
+			await expect(showAllCards(page)).toBeFocused();
+			// The page may move by the lines the sentence loses, where it was
+			// scrolled to its end, but not to the switch.
+			await expect(cell(page, 3, "equity")).toBeInViewport();
+			if (viewport.width < 1024)
+				await expect(showAllCards(page)).not.toBeInViewport();
+			await faceUp(page).toEqual([2, 3, 6]);
+			await expect(cell(page, 3, "equity")).toHaveText(/^\d+(\.\d)?%$/);
+			await expect(line).toHaveText(
+				"Equity counts only the hands that are known.",
+			);
+			await expect(way).toHaveCount(0);
+			expect(await tooWide(page)).toEqual([]);
+			// Reached with the keyboard too: Space on it presses it.
+			await showAllCards(page).click();
+			await expect(line).toHaveText(NEEDS_TWO_HANDS);
+			await way.focus();
+			await page.keyboard.press("Space");
+			await expect(showAllCards(page)).toHaveAttribute("aria-checked", "true");
+			await expect(table(page)).toHaveAttribute("data-step", "0");
 		});
 
 		test("the stats of a step are the engine's, and M is shown in a tournament", async ({
@@ -880,6 +946,102 @@ test("a fold that shows turns the cards over at the fold; a mucked hand the text
 	await faceUp(page).toEqual([1, 3]);
 	await expect(log.getByRole("button").last()).toHaveText(
 		/^Okafor folds and shows/,
+	);
+});
+
+test("in a GGPoker hand a folded player's cards turn up after the betting, where the text shows them, not at the fold", async ({
+	page,
+}) => {
+	const late = only(foldShowsLateText, parseGGPoker);
+	const noShowdown = only(foldShowsNoShowdownText, parseGGPoker);
+	const stepOfFold = (record: HandRecord, seat: number) =>
+		buildTimeline(record).frames.findIndex((f) => {
+			const action = record.actions[f.actions[0]];
+			return (
+				f.kind === "action" && action.type === "fold" && action.seat === seat
+			);
+		});
+	const goTo = async (step: number) => {
+		await page.getByRole("slider", { name: "Step" }).fill(String(step));
+		await expect(table(page)).toHaveAttribute("data-step", String(step));
+	};
+	const log = page.getByRole("region", { name: "Action log" });
+	const aceOfSpades = log.getByRole("img", { name: "Ace of spades" });
+	const noEquity = () =>
+		expect(
+			page.locator('[data-col="equity"]').filter({ hasText: /%|unknown|…/ }),
+		).toHaveCount(0);
+
+	// The hero is seat 1. Seat 2 folds on the turn, and its `shows` line is
+	// with the showdown's, after the river.
+	await replayHand(page, `${foldShowsLateText}\n\n${foldShowsNoShowdownText}`);
+	const timeline = buildTimeline(late);
+	const fold = stepOfFold(late, 2);
+	const showdown = timeline.frames.findIndex((f) => f.kind === "showdown");
+	const last = timeline.frames.length - 1;
+	expect(timeline.frames[fold].street).toBe("turn");
+	expect(showdown).toBeGreaterThan(fold + 1);
+	// From the deal to the step before the showdown, through the fold and the
+	// river: the cards are never up and no row names them.
+	for (let step = 0; step < showdown; step++) {
+		await goTo(step);
+		await faceUp(page).toEqual([1]);
+		await expect(aceOfSpades).toHaveCount(0);
+		await noEquity();
+	}
+	await expect(log.getByRole("button").nth(fold)).toHaveText("Okafor folds");
+	// The showdown turns them up with the hero's, on a seat that has folded,
+	// and its row says so after the hands still in. They stay to the end.
+	await goTo(showdown);
+	await faceUp(page).toEqual([1, 2]);
+	const row = log.getByRole("button").last();
+	await expect(row).toHaveText(
+		/^Showdown\s*Brannigan shows.*Lindqvist mucks\s*Okafor shows/,
+	);
+	await expect(row.locator("[data-hand]").nth(2).getByRole("img")).toHaveText([
+		"A♠︎",
+		"K♠︎",
+	]);
+	await expect(table(page)).toHaveAccessibleName(
+		/Showdown: Brannigan shows 9♥︎ 9♣︎, Lindqvist mucks, Okafor shows A♠︎ K♠︎\./,
+	);
+	await expect(page.locator('tr[data-seat="2"]')).toContainText("Fold");
+	await goTo(last);
+	await faceUp(page).toEqual([1, 2]);
+	await noEquity();
+
+	// The second hand ends on the turn without a showdown: the folded
+	// player's cards turn up on the step that pays the pot, and its row says
+	// so after the winner.
+	await page.getByLabel("Hand 1 of 2").selectOption("1");
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	const award = buildTimeline(noShowdown).frames.length - 1;
+	expect(buildTimeline(noShowdown).frames[award].kind).toBe("award");
+	for (const step of [stepOfFold(noShowdown, 2), award - 1]) {
+		await goTo(step);
+		await faceUp(page).toEqual([1]);
+		await expect(aceOfSpades).toHaveCount(0);
+	}
+	await goTo(award);
+	await faceUp(page).toEqual([1, 2]);
+	const paid = log.getByRole("button").last();
+	await expect(paid).toHaveText(/^Brannigan wins \$63\.00\s*Okafor shows/);
+	await expect(paid.locator("[data-hand]").getByRole("img")).toHaveText([
+		"A♠︎",
+		"K♠︎",
+	]);
+	await expect(table(page)).toHaveAccessibleName(
+		/Brannigan wins \$63\.00\. Okafor shows A♠︎ K♠︎\./,
+	);
+	expect(await tooWide(page)).toEqual([]);
+
+	// With every known hand shown the cards leave at the fold, as before, and
+	// the rows still say when they were shown.
+	await showAllCards(page).click();
+	await goTo(award);
+	await faceUp(page).toEqual([1]);
+	await expect(log.getByRole("button").last()).toHaveText(
+		/^Brannigan wins \$63\.00\s*Okafor shows/,
 	);
 });
 
