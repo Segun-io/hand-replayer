@@ -422,7 +422,7 @@ async function main(args) {
 	// done. The backend's leader removes the run's folder; this does too, for
 	// a run that stopped before its backend started.
 	const stop = async (code) => {
-		if (code !== 0 || stopCode === undefined) stopCode = code;
+		if (stopCode === undefined || (stopCode === 0 && code !== 0)) stopCode = code;
 		if (stopping) return;
 		stopping = true;
 		for (const group of groups) group.child.stdin.end();
