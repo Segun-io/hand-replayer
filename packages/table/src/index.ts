@@ -20,6 +20,7 @@ export {
 	statsPerRow,
 	type Units,
 } from "./render";
+export { type Cue, SOUNDS, type Sound, soundCues } from "./sounds";
 export { graphemes } from "./text";
 export {
 	contrast,
