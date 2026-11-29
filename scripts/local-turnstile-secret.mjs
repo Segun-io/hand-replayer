@@ -14,6 +14,9 @@
 // start. Playwright uses this; start-local-convex.sh runs it with `--wait`.
 // `--after-pid` waits until that process is gone, then sets `pass`: the
 // always-fail test starts it, so a killed run doesn't leave saving refused.
+// It waits at most `RESTORE_LIMIT` (or `--limit-ms`), so a pid that never
+// ends (one reused by another process) can't keep it running; it sets
+// `pass` then too.
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -60,6 +63,8 @@ export async function setLocalTurnstileSecret(
 				body: JSON.stringify({
 					changes: [{ name: "TURNSTILE_SECRET_KEY", value }],
 				}),
+				// A backend on this machine answers at once; one that doesn't is stuck.
+				signal: AbortSignal.timeout(10_000),
 			});
 			if (response.ok) return;
 			throw new Error(
@@ -97,18 +102,62 @@ const alive = (pid) => {
 	}
 };
 
+/**
+ * The longest the restore process waits. The always-fail project runs last
+ * and takes well under a minute; the whole e2e run takes a few minutes.
+ */
+export const RESTORE_LIMIT = 30 * 60_000;
+
+/**
+ * Waits until `pid` is gone, for at most `limit` ms, then runs `restore`.
+ * Gives `"gone"`, or `"limit"` when it stopped waiting. A pid that can't be
+ * one run's process (0 is the process group, 1 never ends) is not waited
+ * for. `alive`, `now` and `sleep` are there for the test.
+ */
+export async function restoreAfter(
+	pid,
+	{
+		limit = RESTORE_LIMIT,
+		restore = () => setLocalTurnstileSecret("pass").catch(() => {}),
+		alive: isAlive = alive,
+		now = Date.now,
+		sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
+	} = {},
+) {
+	// A limit that isn't a number of ms would never be reached.
+	const deadline =
+		now() + (Number.isFinite(limit) && limit >= 0 ? limit : RESTORE_LIMIT);
+	let outcome = "gone";
+	if (Number.isInteger(pid) && pid > 1)
+		while (isAlive(pid)) {
+			const left = deadline - now();
+			if (left <= 0) {
+				outcome = "limit";
+				break;
+			}
+			await sleep(Math.min(500, left));
+		}
+	// The run may have stopped its backend too; then there is nothing to fix.
+	await restore();
+	return outcome;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const args = process.argv.slice(2);
 	const after = args.indexOf("--after-pid");
+	// The values of `--after-pid` and `--limit-ms` are not the secret's name.
+	const values = new Set(
+		["--after-pid", "--limit-ms"]
+			.filter((flag) => args.includes(flag))
+			.map((flag) => args.indexOf(flag) + 1),
+	);
 	const which =
-		args.find(
-			(a, i) => !a.startsWith("--") && (after < 0 || i !== after + 1),
-		) ?? "pass";
+		args.find((a, i) => !a.startsWith("--") && !values.has(i)) ?? "pass";
 	if (after >= 0) {
-		const pid = Number(args[after + 1]);
-		while (alive(pid)) await new Promise((done) => setTimeout(done, 500));
-		// The run may have stopped its backend too; then there is nothing to fix.
-		await setLocalTurnstileSecret("pass").catch(() => {});
+		const limitAt = args.indexOf("--limit-ms");
+		await restoreAfter(Number(args[after + 1]), {
+			limit: limitAt >= 0 ? Number(args[limitAt + 1]) : RESTORE_LIMIT,
+		});
 		process.exit(0);
 	}
 	try {

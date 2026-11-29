@@ -36,7 +36,15 @@ export const SIZE = {
 	sidePotsH: 2.4,
 	statsRow: 6.4,
 	noteBand: 14,
+	/** The side of a run mark, the square tag that names a run. */
+	mark: 2.8,
 } as const;
+
+/**
+ * How much taller the centre block of a hand run twice is: a second row of
+ * board cards and the gap above it.
+ */
+const SECOND_ROW = SIZE.boardH + SIZE.boardGap;
 
 export interface SeatSlot {
 	plate: Rect;
@@ -62,8 +70,24 @@ export interface TableLayout {
 	railWidth: number;
 	/** Seat slots, clockwise from the bottom centre. */
 	seats: SeatSlot[];
-	/** The five board slots, left to right. */
+	/**
+	 * The five board slots, left to right. In a hand run twice these are the
+	 * first run's: the slots both runs share at mid-height, the rest in the
+	 * upper row.
+	 */
 	board: Rect[];
+	/** Only for a hand run twice (see `LayoutInput.runs`). */
+	runs?: {
+		/**
+		 * The second run's five slots: the shared ones are the first run's, the
+		 * rest are in the lower row.
+		 */
+		board: Rect[];
+		/** Top of the one row the board is before it parts into two. */
+		row: number;
+		/** The run marks of the upper and the lower row. */
+		marks: [Rect, Rect];
+	};
 	/** Centre of the bottom edge of the pot tag; the tag grows upwards. */
 	pot: Point;
 	/** Band above the table for the stats strip, when stats are shown. */
@@ -90,6 +114,12 @@ export interface LayoutInput {
 	betW?: number;
 	/** The same for the pot tag, when it needs more than `SIZE.potW`. */
 	potW?: number;
+	/**
+	 * Set for a hand run twice, with how many board cards both runs share.
+	 * The centre block then has room for a row of cards for each run, and for
+	 * the run marks beside the rows when the runs share no card.
+	 */
+	runs?: { shared: number };
 }
 
 const rect = (cx: number, cy: number, w: number, h: number): Rect => ({
@@ -212,8 +242,35 @@ function place(input: LayoutInput, u: number): TableLayout {
 		w: S.boardW * u,
 		h: S.boardH * u,
 	}));
-	const pot = { x: centre.x, y: boardTop - 1.1 * u };
-	const boardBlock = { x: board[0].x, y: boardTop, w: boardW, h: S.boardH * u };
+	// A hand run twice: the one row is where it always is, and the rows it
+	// parts into are half a row above and below it. The pot tag stays above
+	// the upper row for the whole hand.
+	const { runs } = input;
+	const rowStep = SECOND_ROW * u;
+	const blockTop = runs ? boardTop - rowStep / 2 : boardTop;
+	if (runs)
+		for (const [i, slot] of board.entries())
+			if (i >= runs.shared) slot.y = blockTop;
+	// A run mark stands before its run's first own card, towards the row's
+	// outer edge, where it clears the shared cards at mid-height. With no
+	// shared card it is outside the rows, which then need room at their sides.
+	const markRoom = runs?.shared === 0 ? (S.boardGap + S.mark) * u : 0;
+	const markAt = (y: number): Rect => ({
+		x: board[Math.min(runs?.shared ?? 0, 4)].x - (S.boardGap + S.mark) * u,
+		y,
+		w: S.mark * u,
+		h: S.mark * u,
+	});
+	const markInset = 1.8 * u;
+	const pot = { x: centre.x, y: blockTop - 1.1 * u };
+	const boardBlock = runs
+		? {
+				x: board[0].x - markRoom,
+				y: blockTop,
+				w: boardW + 2 * markRoom,
+				h: rowStep + S.boardH * u,
+			}
+		: { x: board[0].x, y: boardTop, w: boardW, h: S.boardH * u };
 	const potBlock = rect(
 		centre.x,
 		pot.y - ((S.potH + S.sidePotsH) * u) / 2,
@@ -302,6 +359,18 @@ function place(input: LayoutInput, u: number): TableLayout {
 		railWidth: 2 * u,
 		seats,
 		board,
+		...(runs && {
+			runs: {
+				board: board.map((slot, i) =>
+					i < runs.shared ? slot : { ...slot, y: blockTop + rowStep },
+				),
+				row: boardTop,
+				marks: [
+					markAt(blockTop + markInset),
+					markAt(blockTop + rowStep + (S.boardH - S.mark) * u - markInset),
+				],
+			},
+		}),
 		pot,
 		stats: top ? { x: 0, y: 0, w: width, h: top } : null,
 		note: bottom ? { x: 0, y: height - bottom, w: width, h: bottom } : null,
@@ -312,7 +381,7 @@ function place(input: LayoutInput, u: number): TableLayout {
 /**
  * The largest unit worth trying for a canvas of this size: the table's height
  * (60u and the bands) fills the canvas, or two facing seats with their bets
- * (66u) fill its width.
+ * (66u) fill its width. The second row of a hand run twice counts as a band.
  */
 export function baseUnit(width: number, height: number, bands = 0): number {
 	return Math.min(width / 66, height / (60 + bands));
@@ -328,7 +397,11 @@ export function baseUnit(width: number, height: number, bands = 0): number {
 export function layoutTable(input: LayoutInput): TableLayout {
 	const bands =
 		(input.statRows ?? 0) * SIZE.statsRow + (input.note ? SIZE.noteBand : 0);
-	const u = baseUnit(input.width, input.height, bands);
+	const u = baseUnit(
+		input.width,
+		input.height,
+		input.runs ? bands + SECOND_ROW : bands,
+	);
 	let layout = place(input, u);
 	for (let i = 1; i <= 30 && !layout.fits; i++)
 		layout = place(input, u * 0.97 ** i);

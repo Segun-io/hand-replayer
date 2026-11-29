@@ -42,7 +42,7 @@ const only = (
 const mtt = only(mttText);
 only(threeWayText);
 const gg = only(ggText, parseGGPoker);
-only(runTwiceText, parseGGPoker);
+const runTwice = only(runTwiceText, parseGGPoker);
 
 const table = (page: Page) => page.locator('canvas[data-ready="true"]');
 const stat = (page: Page, id: string) => page.locator(`[data-stat="${id}"]`);
@@ -504,22 +504,121 @@ test("a pasted GGPoker hand replays with the engine's pot and stacks", async ({
 		"a2a3a4a5 wins $13.54",
 	);
 	await expect(cell(page, 6, "stack")).toHaveText("$57.29");
-	// This hand has one board, so nothing is said about a second.
-	await expect(page.getByText("Run twice.")).toHaveCount(0);
+	// This hand has one board, so no step, row or line names a run.
+	await expect(page.getByRole("status")).toHaveText(
+		`River · Step ${timeline.frames.length} of ${timeline.frames.length}`,
+	);
+	await expect(page.getByText(/\brun [12]\b/i)).toHaveCount(0);
 });
 
-test("a hand run twice says that only the first board is shown", async ({
+test("a hand run twice replays both boards, with each run's winner and equity", async ({
 	page,
 }) => {
+	const timeline = buildTimeline(runTwice, { showCards: "known" });
+	const stepOf = (kind: string, street: string, run?: 1 | 2) => {
+		const frame = timeline.frames.find(
+			(f) => f.kind === kind && f.street === street && f.run === run,
+		);
+		if (!frame) throw new Error(`No ${kind} step on the ${street}`);
+		return frame.step;
+	};
+	const total = timeline.frames.length;
+	const goTo = (step: number) =>
+		page.getByRole("slider", { name: "Step" }).fill(String(step));
+	const log = page.getByRole("region", { name: "Action log" });
+	const players = page.getByRole("region", { name: "Players" });
+	// The hero is in seat 2 and the villain in seat 3.
+	const [hero, villain] = [2, 3];
+
 	await replayHand(page, runTwiceText);
-	await expect(page.getByRole("region", { name: "Hand" })).toContainText(
-		"Run twice. The table, the log and equity follow the first board; the second is not shown yet.",
+	// Nothing says a board is missing.
+	await expect(page.getByText(/not shown/)).toHaveCount(0);
+	await expect(page.getByText("Run twice.")).toHaveCount(0);
+
+	// The first run's turn: its own step, named in the status line, the log
+	// and the canvas's label. Equity is on the first board.
+	await goTo(stepOf("street", "turn", 1));
+	await expect(page.getByRole("status")).toHaveText(
+		`Turn · run 1 · Step ${stepOf("street", "turn", 1) + 1} of ${total}`,
 	);
-	// Each board had its own winner, so the pot goes to both players.
-	const last = buildTimeline(only(runTwiceText, parseGGPoker)).frames.length;
-	await page.getByRole("slider", { name: "Step" }).fill(String(last - 1));
-	await expect(page.getByRole("region", { name: "Action log" })).toContainText(
-		"Hero wins $8.07 · 5e6f7a8b wins $8.08",
+	await expect(log.getByRole("button").last()).toHaveText(/^Turn · run 1/);
+	await expect(log.getByRole("button").last()).toContainText("Q♣︎");
+	await expect(table(page)).toHaveAccessibleName(/^Poker table, turn, run 1, /);
+	await expect(players).toContainText("Equity is for run 1.");
+	const first = equity({
+		hands: [
+			["Ah", "Kh"],
+			["7d", "7c"],
+		],
+		board: ["Kd", "7s", "2h", "Qc"],
+	});
+	await expect(cell(page, hero, "equity")).toHaveText(
+		formatRatio(first.hands[0].equity * 100, "percent"),
+	);
+
+	// The first run is paid: its winner, and half the pot left in the middle.
+	await goTo(stepOf("award", "river", 1));
+	await expect(log).toContainText("Run 1: 5e6f7a8b wins $8.08");
+	await expect(log).not.toContainText("Run 2");
+	await expect(stat(page, "pot")).toHaveText("$8.07");
+	await expect(cell(page, villain, "stack")).toHaveText("$8.08");
+	await expect(page.locator(`tr[data-seat="${villain}"]`)).toContainText(
+		"Wins run 1",
+	);
+	await expect(table(page)).toHaveAccessibleName(
+		/river, run 1, step \d+ of \d+\. Run 1: 5e6f7a8b wins \$8\.08\. Pot \$8\.07\./,
+	);
+
+	// The second run's turn comes after it, with the second board's card and
+	// equity on the second board: the first run's cards are out of the deck.
+	await goTo(stepOf("street", "turn", 2));
+	await expect(page.getByRole("status")).toHaveText(
+		`Turn · run 2 · Step ${stepOf("street", "turn", 2) + 1} of ${total}`,
+	);
+	await expect(log.getByRole("button").last()).toHaveText(/^Turn · run 2/);
+	await expect(log.getByRole("button").last()).toContainText("K♣︎");
+	await expect(players).toContainText("Equity is for run 2.");
+	const second = equity({
+		hands: [
+			["Ah", "Kh"],
+			["7d", "7c"],
+		],
+		board: ["Kd", "7s", "2h", "Kc"],
+		dead: ["Qc", "Ad"],
+	});
+	await expect(cell(page, hero, "equity")).toHaveText(
+		formatRatio(second.hands[0].equity * 100, "percent"),
+	);
+	await expect(cell(page, hero, "equity")).toHaveText("14.3%");
+	// The first run's winner is still marked.
+	await expect(page.locator(`tr[data-seat="${villain}"]`)).toContainText(
+		"Wins run 1",
+	);
+
+	// The last step: the second run's winner, and the stacks the text gives.
+	await goTo(total - 1);
+	await expect(page.getByRole("status")).toHaveText(
+		`River · run 2 · Step ${total} of ${total}`,
+	);
+	await expect(log).toContainText("Run 1: 5e6f7a8b wins $8.08");
+	await expect(log).toContainText("Run 2: Hero wins $8.07");
+	await expect(page.locator(`tr[data-seat="${hero}"]`)).toContainText(
+		"Wins run 2",
+	);
+	await expect(cell(page, hero, "stack")).toHaveText("$12.12");
+	await expect(cell(page, villain, "stack")).toHaveText("$8.08");
+	await expect(stat(page, "pot")).toHaveText("$0.00");
+
+	// The street buttons go to the first run's streets; the one of the step
+	// on screen is the current one in either run.
+	await expect(streetTab(page, "River")).toHaveAttribute(
+		"aria-current",
+		"step",
+	);
+	await streetTab(page, "Turn").click();
+	await expect(table(page)).toHaveAttribute(
+		"data-step",
+		String(stepOf("street", "turn", 1)),
 	);
 });
 

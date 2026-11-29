@@ -7,6 +7,7 @@ import type {
 } from "@hand-replayer/engine";
 import { migrate, validate } from "@hand-replayer/engine";
 import { positionNames } from "@hand-replayer/table/positions";
+import type { RegisteredAction } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
@@ -573,7 +574,15 @@ async function verifyPerson(token: unknown): Promise<void> {
  * action does no other work: the record is checked only inside `insert`,
  * whose time limit bounds whatever the engine does with it.
  */
-export const create = action({
+export const create: RegisteredAction<
+	"public",
+	// What a caller must send, as the client's type says: a save without a
+	// token doesn't compile (issue #65). The validator below takes any value,
+	// so that a call made some other way, without the token or with one of
+	// another shape, is refused as `unverified` like any bad token.
+	{ record: unknown; turnstileToken: string },
+	Promise<{ publicId: string; editToken: string }>
+> = action({
 	args: { record: v.any(), turnstileToken: v.optional(v.any()) },
 	handler: async (
 		ctx,

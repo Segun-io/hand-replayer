@@ -22,7 +22,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { leavesOutHands } from "../equity";
+import { equityRun, leavesOutHands } from "../equity";
 import { namesOf } from "../hand-text";
 import { field, label } from "../ui";
 import { SPEEDS, type Speed } from "../use-playback";
@@ -35,11 +35,11 @@ import {
 } from "./encode";
 import { equityByStep } from "./equity-all";
 import {
+	equityRunCaption,
 	FPS,
 	KNOWN_HANDS_CAPTION,
 	RATIOS,
 	type Ratio,
-	RUN_TWICE_CAPTION,
 	videoFileName,
 	videoLength,
 	videoPlan,
@@ -125,6 +125,11 @@ function ExportDialog(props: {
 		() => timeline.frames.some((f) => leavesOutHands(timeline, f.step)),
 		[timeline],
 	);
+	// A hand run twice: the video says which run the equity is for.
+	const ofRun = useMemo(
+		() => timeline.frames.some((f) => equityRun(timeline, f.step)),
+		[timeline],
+	);
 
 	useEffect(() => {
 		let current = true;
@@ -167,8 +172,9 @@ function ExportDialog(props: {
 			const text = [
 				...Object.values(names.short),
 				...(notes ? timeline.frames.map((f) => f.note ?? "") : []),
-				RUN_TWICE_CAPTION,
 				KNOWN_HANDS_CAPTION,
+				equityRunCaption(1),
+				equityRunCaption(2),
 				"…",
 			].join(" ");
 			await loadTableFonts(text);
@@ -326,10 +332,12 @@ function ExportDialog(props: {
 							{!hasNotes && " · No notes in this hand"}
 						</p>
 
-						{timeline.record.secondBoard && (
+						{stats && ofRun && (
 							<Bar>
 								<span className="font-bold">Run twice.</span> The video shows
-								the first board only, and says so along its bottom edge.
+								both boards. While a run is dealt and paid, it says along its
+								bottom edge which run the equity on the seats is for, as the
+								page does.
 							</Bar>
 						)}
 
