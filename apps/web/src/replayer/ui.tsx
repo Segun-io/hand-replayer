@@ -47,33 +47,34 @@ export function CardFace({ card }: { card: Card }) {
 }
 
 // Below 640px the wordmark is on two lines, which leaves the bar room for
-// the theme control beside three buttons at 360px.
+// the theme control beside three buttons at 360px. Its target is 44px tall.
 const wordmark =
-	"mr-auto text-[13px] font-bold uppercase tracking-[0.14em] max-sm:w-min max-sm:leading-[1.2]";
+	"mr-auto inline-flex h-11 shrink-0 items-center text-[13px] font-bold uppercase tracking-[0.14em] outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:w-min max-sm:leading-[1.2] aria-[current=page]:hover:no-underline";
+
+// Focus in the bar, the same for every link and button in it (docs/design/
+// replayer.md, "Top bar"). Below 1024px the bar is 48px tall and its
+// controls 44px, so an outline 2px off a control would lose its top edge
+// past the top of the page: there it is inside the control's box, and on an
+// accent fill (the editor's Save) in that fill's text colour, since the
+// accent can't be seen on itself. The rule is the bar's, so that a control
+// put in the bar gets it; it outweighs the control's own offset and colour.
+const barFocus =
+	"max-lg:[&_:is(a,button):focus-visible]:-outline-offset-2 max-lg:[&_.bg-primary:focus-visible]:outline-primary-foreground";
 
 /**
  * The top bar: the wordmark, what the page puts in it, and the theme
- * control. Off the home page the wordmark links to it.
+ * control. The wordmark is a link to the start screen on every page; on the
+ * start screen itself the router marks it as the current page
+ * (`aria-current="page"`).
  */
-export function TopBar({
-	children,
-	home,
-}: {
-	children?: ReactNode;
-	home?: boolean;
-}) {
+export function TopBar({ children }: { children?: ReactNode }) {
 	return (
-		<header className="flex h-12 shrink-0 items-center gap-4 border-b border-border px-4 sm:px-6 lg:h-14">
-			{home ? (
-				<Link
-					to="/"
-					className={`${wordmark} shrink-0 outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}
-				>
-					Hand Replayer
-				</Link>
-			) : (
-				<span className={`${wordmark} shrink-0`}>Hand Replayer</span>
-			)}
+		<header
+			className={`flex h-12 shrink-0 items-center gap-4 border-b border-border px-4 sm:px-6 lg:h-14 ${barFocus}`}
+		>
+			<Link to="/" activeOptions={{ exact: true }} className={wordmark}>
+				Hand Replayer
+			</Link>
 			{children}
 			<ThemeButton />
 		</header>
@@ -93,10 +94,9 @@ function ThemeButton() {
 			data-theme-control
 			onClick={toggleTheme}
 			// The icon's right edge is on the gutter line, and below 640px the
-			// button before this one touches its box. Where the bar is 48px tall
-			// the focus outline is inside the box: outside it, the top of the
-			// page would cut it.
-			className="-mr-3 -ml-4 inline-flex size-11 shrink-0 items-center justify-center outline-none hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px max-lg:focus-visible:-outline-offset-2 sm:-ml-2"
+			// button before this one touches its box. Its focus outline is the
+			// bar's (`barFocus`).
+			className="-mr-3 -ml-4 inline-flex size-11 shrink-0 items-center justify-center outline-none hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px sm:-ml-2"
 		>
 			<svg
 				aria-hidden="true"

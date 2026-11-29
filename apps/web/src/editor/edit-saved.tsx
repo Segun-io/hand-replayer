@@ -136,7 +136,7 @@ function Loaded(props: {
 function NotHere({ publicId }: { publicId: string }) {
 	return (
 		<div className="flex min-h-dvh flex-col">
-			<TopBar home />
+			<TopBar />
 			<main className="mx-auto flex w-full max-w-[720px] flex-col gap-6 px-4 pt-8 pb-12 sm:px-6">
 				<div className="flex flex-col gap-3">
 					<h1 className="text-[32px] leading-[1.05] font-bold md:text-[44px]">

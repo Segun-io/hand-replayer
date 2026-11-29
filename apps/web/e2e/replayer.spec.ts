@@ -15,6 +15,7 @@ import {
 import { buildTimeline, themes } from "@hand-replayer/table";
 import { foldShows, foldShowsLate } from "@hand-replayer/table/fixtures";
 import { expect, type Page, test } from "@playwright/test";
+import { openPaste } from "./paste";
 
 const read = (path: string) =>
 	readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
@@ -103,14 +104,6 @@ const streetTab = (page: Page, name: string) =>
 	page
 		.getByRole("group", { name: "Jump to a street" })
 		.getByRole("button", { name, exact: true });
-
-/** Opens the page and waits until the paste box is alive. */
-async function openPaste(page: Page) {
-	await page.goto("/");
-	const box = page.getByLabel("Hand history");
-	await expect(box).toHaveAttribute("data-ready", "true");
-	return box;
-}
 
 /** Puts a hand history in the paste box and opens its replay. */
 async function replayHand(page: Page, text: string) {

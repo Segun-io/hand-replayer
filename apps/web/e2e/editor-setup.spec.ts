@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { type HandRecord, parsePokerStars } from "@hand-replayer/engine";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { startScreen } from "./paste";
 import { TEST_TOKEN } from "./person-check";
 import { BACKEND } from "./servers";
 
@@ -130,7 +131,7 @@ test("a new cash hand asks for the game, the players, then the blinds, with the 
 	await expect(field(page, "Ante")).toHaveCount(0);
 	// Opening and closing it is no change to the hand: leaving asks nothing.
 	await page.getByRole("link", { name: "Hand Replayer" }).click();
-	await expect(page.getByLabel("Hand history")).toBeVisible();
+	await expect(startScreen(page)).toBeVisible();
 });
 
 test("a new tournament asks for its name first, with the buy-in, the level, the players left and the payouts behind More settings", async ({

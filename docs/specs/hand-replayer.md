@@ -16,7 +16,7 @@ No-Limit Hold'em players (MTT and cash) who want to show a hand to a coach, a st
 
 ## What it does
 
-1. The user creates a hand in one of two ways:
+1. The user creates a hand in one of two ways, which the home page offers side by side:
    - **Paste** a GGPoker or PokerStars hand history.
    - **Build** it in the editor: table size, blinds, ante and BB ante, seats, stacks, hero cards, then actions street by street, with only legal actions offered.
 2. The hand opens in the **replayer**. It steps action by action, or plays automatically at a chosen speed. At every step it shows:
@@ -61,6 +61,7 @@ No-Limit Hold'em players (MTT and cash) who want to show a hand to a coach, a st
   - Snapshot tests of the exact text.
   - A one-time check by a person that GTO Wizard accepts the exports (see "Only a person can do").
 - **GTO Wizard warnings.** The export screen warns when a hand won't analyse well on GTO Wizard: all-ante structures, multiway postflop, more than 9 players, or unusual stack depths. Check: unit tests for each warning.
+- **Start screen.** The home page `/` offers the two ways with the same weight, each with one line that says what it is for: "Replay a hand history" opens the paste box at `/replay`, and "Build a hand" opens the editor at `/new`. A visitor with a hand on the clipboard is two actions from its replay (the choice, then the paste). The wordmark in the top bar returns to the start screen from every page; from the editor with unsaved work it asks first. The screen is links and text, so it works with scripts off and with no backend. Check: Playwright tests that take both ways from `/`, by pointer and by keyboard alone at 360px in both themes; that go back and forward through the steps and reload each; and that press the wordmark on a replay, a saved hand and the editor, with and without unsaved work.
 - **Hand editor**, step by step, offering only legal actions (from the rules engine). Bet sizes can be entered in chips, in BB or as a percentage of the pot. A saved hand can be edited again. Check: Playwright test that builds a 3-way MTT hand with an all-in and a side pot, saves it, reopens it and edits it.
 - **Replayer.**
   - Step forward and back, play and pause, speed, and a scrubber.

@@ -39,7 +39,7 @@ Added for issue #101. The owner's words: "main page should onboard better the ma
   | --- | --- |
   | Phone (360–639px) | The tiles one over the other, each the column's full width (328px at 360px), 12px apart. 16px gutters and 16px inside a tile. |
   | Tablet (640–1023px) | The tiles side by side, two equal columns 12px apart, as tall as the taller one. 24px gutters and 24px inside a tile. |
-  | Desktop (1024px and up) | The same as the tablet: the column stays 720px, so each tile is 354px wide. |
+  | Desktop (1024px and up) | The same as the tablet: the column stays 720px with its gutters inside it, so each tile is 330px wide. |
 
   The column starts at the top of the page and is never centred in its height, so the choices stay where they are whatever comes under them.
 - **A place for the hands saved in this browser** (issue #102, not built). The list is the next section of the same column, 24px under the tiles and the column's full width: a label-level title and one row per hand. Because the page starts at its top and the tiles keep their size, the list is added without moving or redrawing anything above it. Until it is built nothing stands there: no title, no empty box, no sentence.

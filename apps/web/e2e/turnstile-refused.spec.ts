@@ -4,6 +4,7 @@ import {
 	restorePassWhenGone,
 	setLocalTurnstileSecret,
 } from "../../../scripts/local-turnstile-secret.mjs";
+import { openPaste } from "./paste";
 import { CLOUDFLARE_WAIT, saveInDialog } from "./person-check";
 import { BACKEND } from "./servers";
 
@@ -29,9 +30,7 @@ test.afterAll(() => setLocalTurnstileSecret("pass"));
 test("a token Cloudflare refuses: the dialog says so and the hand is not saved", async ({
 	page,
 }) => {
-	await page.goto("/");
-	const box = page.getByLabel("Hand history");
-	await expect(box).toHaveAttribute("data-ready", "true");
+	const box = await openPaste(page);
 	await box.fill(mttText);
 	await page.getByRole("button", { name: "Replay hand" }).click();
 	await expect(page.locator('canvas[data-ready="true"]')).toBeVisible();

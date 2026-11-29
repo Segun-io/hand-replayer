@@ -43,6 +43,12 @@ export function PasteView(props: {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: once, when the page comes alive.
 	useEffect(() => {
 		setReady(true);
+		// The box takes the focus when the view opens, so that a paste needs
+		// no press on it first; not from wherever the visitor put the focus
+		// while the page was loading.
+		const focused = document.activeElement;
+		if (!focused || focused === document.body)
+			box.current?.focus({ preventScroll: true });
 		const early = box.current?.value;
 		if (early && early !== text) {
 			props.onChange(early);

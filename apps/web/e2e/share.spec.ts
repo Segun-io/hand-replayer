@@ -15,6 +15,7 @@ import {
 	test,
 	type WebSocketRoute,
 } from "@playwright/test";
+import { openPaste } from "./paste";
 import { CLOUDFLARE_WAIT, saveInDialog } from "./person-check";
 import { BACKEND } from "./servers";
 
@@ -74,9 +75,7 @@ const cell = (page: Page, seat: number, column: string) =>
 
 /** Pastes the hand, saves it, and returns its link from the share dialog. */
 async function saveHand(page: Page) {
-	await page.goto("/");
-	const box = page.getByLabel("Hand history");
-	await expect(box).toHaveAttribute("data-ready", "true");
+	const box = await openPaste(page);
 	await box.fill(mttText);
 	await page.getByRole("button", { name: "Replay hand" }).click();
 	await expect(table(page)).toHaveAttribute("data-step", "0");
@@ -488,9 +487,7 @@ async function routeCreate(
 
 /** Pastes the hand, replays it and opens the save dialog with its check passed. */
 async function openSaveDialog(page: Page) {
-	await page.goto("/");
-	const box = page.getByLabel("Hand history");
-	await expect(box).toHaveAttribute("data-ready", "true");
+	const box = await openPaste(page);
 	await box.fill(mttText);
 	await page.getByRole("button", { name: "Replay hand" }).click();
 	await expect(table(page)).toHaveAttribute("data-step", "0");
@@ -603,9 +600,7 @@ for (const refusal of paused)
 				}),
 			}),
 		);
-		await page.goto("/");
-		const box = page.getByLabel("Hand history");
-		await expect(box).toHaveAttribute("data-ready", "true");
+		const box = await openPaste(page);
 		await box.fill(mttText);
 		await page.getByRole("button", { name: "Replay hand" }).click();
 		await expect(table(page)).toHaveAttribute("data-step", "0");
@@ -723,9 +718,7 @@ test("a page that never opens the share dialog makes no request to Cloudflare, a
 		const page = await context.newPage();
 		const requests = cloudflareRequests(page);
 		// The replay of a pasted hand, used but never saved.
-		await page.goto("/");
-		const box = page.getByLabel("Hand history");
-		await expect(box).toHaveAttribute("data-ready", "true");
+		const box = await openPaste(page);
 		await box.fill(mttText);
 		await page.getByRole("button", { name: "Replay hand" }).click();
 		await expect(table(page)).toHaveAttribute("data-step", "0");
@@ -749,8 +742,7 @@ test("a page that never opens the share dialog makes no request to Cloudflare, a
 		expect(requests).toEqual([]);
 		expect(await page.evaluate(() => "turnstile" in window)).toBe(false);
 		// Opening the save dialog is what loads it.
-		await page.goto("/");
-		await expect(box).toHaveAttribute("data-ready", "true");
+		await openPaste(page);
 		await box.fill(mttText);
 		await page.getByRole("button", { name: "Replay hand" }).click();
 		await page.getByRole("button", { name: "Save & share" }).click();
@@ -776,9 +768,7 @@ test("Save waits for the person check, and says so when Cloudflare can't be reac
 	page,
 }) => {
 	await page.route(CLOUDFLARE, (route) => route.abort());
-	await page.goto("/");
-	const box = page.getByLabel("Hand history");
-	await expect(box).toHaveAttribute("data-ready", "true");
+	const box = await openPaste(page);
 	await box.fill(mttText);
 	await page.getByRole("button", { name: "Replay hand" }).click();
 	await page.getByRole("button", { name: "Save & share" }).click();
