@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Runs the script of .github/workflows/saved-hands-storage-alert.yml, taken
+# from the workflow file itself, against stand-in `curl` and `gh` commands.
+# Nothing here talks to Convex or GitHub. `pnpm verify` runs it (test:alert).
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,13 +22,6 @@ cat > "$tmp/bin/gh" <<'GH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$GH_LOG"
 case "$1 $2" in
-  "issue list")
-    while (($#)); do
-      if [[ "$1" == --jq ]]; then jq -r "$2" <<<"$ISSUES"; exit; fi
-      shift
-    done
-    printf '%s\n' "$ISSUES"
-    ;;
   "issue create") printf 'created\n' ;;
   "issue comment") printf 'commented\n' ;;
   "api --paginate")
@@ -37,13 +33,13 @@ GH
 chmod +x "$tmp/bin/curl" "$tmp/bin/gh"
 
 run_case() {
-  local name="$1" bytes="$2" threshold="$3" issues="$4" comments="$5" expected="$6" expected_gh="$7"
+  local name="$1" bytes="$2" threshold="$3" issues="$4" comments="$5" expected="$6" expected_gh="$7" dry_run="${8:-false}"
   : > "$tmp/gh.log"
   local response
   response="$(jq -cn --argjson b "$bytes" '{status:"success",value:{bytes:$b,ceiling:100,percentage:($b)}}')"
   if [[ "$name" == error ]]; then response='{"status":"error","errorMessage":"offline"}'; fi
   if CURL_RESPONSE="$response" ISSUES="$issues" COMMENTS="$comments" GH_LOG="$tmp/gh.log" PATH="$tmp/bin:$PATH" \
-      CONVEX_URL=https://example.test GH_REPO=owner/repo THRESHOLD="$threshold" DRY_RUN=false \
+      CONVEX_URL=https://example.test GH_REPO=owner/repo THRESHOLD="$threshold" DRY_RUN="$dry_run" \
       bash "$tmp/run.sh" >"$tmp/out" 2>&1; then result=ok; else result=error; fi
   [[ "$result" == "$expected" ]] || { cat "$tmp/out"; echo "$name: expected $expected, got $result" >&2; exit 1; }
   if [[ "$expected_gh" == none ]]; then
@@ -54,12 +50,35 @@ run_case() {
   else
     grep -Fq -- "$expected_gh" "$tmp/out" || { cat "$tmp/out"; cat "$tmp/gh.log"; echo "$name: missing GitHub effect $expected_gh" >&2; exit 1; }
   fi
+  if [[ "$expected_gh" != none ]]; then
+    # Only issues a maintainer labelled are looked at.
+    grep -Fq 'issues?state=open&labels=needs-human&' "$tmp/gh.log" || { cat "$tmp/gh.log"; echo "$name: the lookup is not limited to needs-human" >&2; exit 1; }
+  fi
+  if [[ "$expected_gh" == created ]]; then
+    grep -Fq -- '--label needs-human --label status:ready --label type:chore' "$tmp/gh.log" || { cat "$tmp/gh.log"; echo "$name: the new issue lacks its labels" >&2; exit 1; }
+    ! grep -Fq 'issue comment' "$tmp/gh.log" || { cat "$tmp/gh.log"; echo "$name: commented as well as created" >&2; exit 1; }
+  fi
+  if [[ "$expected_gh" == commented ]]; then
+    ! grep -Fq 'issue create' "$tmp/gh.log" || { cat "$tmp/gh.log"; echo "$name: created as well as commented" >&2; exit 1; }
+  fi
+  if [[ "$dry_run" == true ]]; then
+    grep -Fq 'Dry run: would find or open issue' "$tmp/out" || { cat "$tmp/out"; echo "$name: the dry run printed nothing" >&2; exit 1; }
+  fi
   printf 'ok %s\n' "$name"
 }
 
-no_issues='[]'
-stranger='[[{"number":12,"title":"Saved hands storage capacity alert","body":"not ours","user":{"login":"stranger"}}]]'
-own_issue='[[{"number":21,"title":"Saved hands storage capacity alert","body":"<!-- saved-hands-storage-alert -->","user":{"login":"github-actions[bot]"},"pull_request":null}]]'
+title='Saved hands storage capacity alert'
+mark='<!-- saved-hands-storage-alert -->'
+issue() { # number, title, body, author, and "pr" for a pull request
+  jq -cn --argjson n "$1" --arg t "$2" --arg b "$3" --arg u "$4" --arg pr "${5:-}" \
+    '[[{number:$n,title:$t,body:$b,user:{login:$u},pull_request:(if $pr == "pr" then {url:"x"} else null end)}]]'
+}
+own_issue="$(issue 21 "$title" "$mark" 'github-actions[bot]')"
+# A stranger's copy of the alert's issue: same title, same marker.
+stranger="$(issue 12 "$title" "$mark" stranger)"
+bot_no_marker="$(issue 13 "$title" 'not the alert' 'github-actions[bot]')"
+bot_other_title="$(issue 14 'Another issue' "$mark" 'github-actions[bot]')"
+bot_pull_request="$(issue 15 "$title" "$mark" 'github-actions[bot]' pr)"
 more_issues="$(jq -cn --argjson own "$own_issue" '[range(1; 75) as $n | [{number:$n,title:("Other " + ($n|tostring)),body:"",user:{login:"stranger"},pull_request:null}]] + $own')"
 today="$(date -u +%F)"
 comments="$(jq -cn --arg d "$today" '[[{user:{login:"github-actions[bot]"},body:("<!-- saved-hands-storage-alert:" + $d + " -->")}]]')"
@@ -70,6 +89,10 @@ run_case above_no_issue 81 80 '[]' '[]' ok created
 run_case above_issue_no_comment 81 80 "$own_issue" '[]' ok commented
 run_case comment_today 81 80 "$own_issue" "$comments" ok suppressed
 run_case stranger_issue 81 80 "$stranger" '[]' ok created
+run_case bot_issue_without_marker 81 80 "$bot_no_marker" '[]' ok created
+run_case bot_issue_other_title 81 80 "$bot_other_title" '[]' ok created
+run_case bot_pull_request 81 80 "$bot_pull_request" '[]' ok created
 run_case more_than_30 81 80 "$more_issues" '[]' ok commented
 run_case stranger_comment 81 80 "$own_issue" "$stranger_comment" ok commented
+run_case dry_run 81 80 "$own_issue" '[]' ok none true
 run_case error 81 80 '[]' '[]' error none
