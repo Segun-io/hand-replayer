@@ -236,5 +236,7 @@ describe("a note of several pages in a video", () => {
 		const frames = framesWith(plan, "…too.");
 		expect(frames).toBeGreaterThanOrEqual(FPS * 1 - 1);
 		expect(frames).toBeLessThanOrEqual(FPS * 1 + 1);
-	});
+		// It draws every frame of several videos, which is work, not a speed
+		// check: it took 5.2 s on CI's runner, past vitest's default 5 s.
+	}, 60_000);
 });
