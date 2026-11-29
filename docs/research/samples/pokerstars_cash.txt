@@ -5,9 +5,9 @@ Seat 3: HRdoc_Opal ($2.29 in chips)
 Seat 4: HRdoc_Lark ($5.12 in chips)
 Seat 5: HRdoc_Moss ($3.47 in chips)
 Seat 6: HRdoc_Kit ($5 in chips)
-HRdoc_Pim: is sitting out
 HRdoc_Opal: posts small blind $0.02
 HRdoc_Lark: posts big blind $0.05
+HRdoc_Pim: is sitting out
 *** HOLE CARDS ***
 Dealt to HRdoc_Kit [Qh Jh]
 HRdoc_Moss: folds

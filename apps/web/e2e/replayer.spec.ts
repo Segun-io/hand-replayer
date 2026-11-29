@@ -354,6 +354,106 @@ for (const [name, viewport] of [
 			await expect(table(page)).toHaveAttribute("data-step", "0");
 		});
 
+		test("the equity column waits for the showdown's cards to turn over, as the plates do (#125)", async ({
+			page,
+		}) => {
+			// The river showdown between seats 3 and 6 turns both hands over
+			// in its move. A step's equity holds from the step's start, so the
+			// column had their numbers while the cards were still face down.
+			await replayHand(page, ggText);
+			const timeline = buildTimeline(gg);
+			const showdown = timeline.frames.findIndex((f) => f.kind === "showdown");
+			expect(timeline.faceUpFrom[3]).toBe(showdown);
+			expect(timeline.faceUpFrom[6]).toBe(showdown);
+			const goTo = async (step: number) => {
+				await page.getByRole("slider", { name: "Step" }).fill(String(step));
+				await expect(table(page)).toHaveAttribute("data-step", String(step));
+			};
+			// The showdown's equity is worked out first, so the move below
+			// doesn't wait on the worker.
+			await goTo(showdown);
+			await expect(cell(page, 6, "equity")).toHaveText("100%");
+			await goTo(showdown - 1);
+			await expect(cell(page, 6, "equity")).toHaveText("");
+
+			// Every state of the page from here on: the step, whether it has
+			// settled, the hands face up in the picture and the column's cells,
+			// read whenever the canvas or the players' table changes.
+			await page.evaluate(() => {
+				type Seen = {
+					step: string;
+					settled: string;
+					faceUp: string;
+					cells: Record<string, string>;
+				};
+				const seen: Seen[] = [];
+				const canvas = document.querySelector("canvas[data-step]");
+				const players = document.querySelector('[aria-label="Players"]');
+				if (!canvas || !players) throw new Error("No table or players");
+				const note = () =>
+					seen.push({
+						step: canvas.getAttribute("data-step") ?? "",
+						settled: canvas.getAttribute("data-settled") ?? "",
+						faceUp: canvas.getAttribute("data-face-up") ?? "",
+						cells: Object.fromEntries(
+							[...players.querySelectorAll("tr[data-seat]")].map((row) => [
+								row.getAttribute("data-seat"),
+								row.querySelector('[data-col="equity"]')?.textContent ?? "",
+							]),
+						),
+					});
+				const observer = new MutationObserver(note);
+				observer.observe(canvas, { attributes: true });
+				observer.observe(players, {
+					subtree: true,
+					childList: true,
+					characterData: true,
+				});
+				(window as unknown as { seen: Seen[] }).seen = seen;
+			});
+			// At half speed, so the move is drawn over many frames.
+			await page.getByLabel("Speed").selectOption("0.5");
+			await page.getByRole("button", { name: "Step forward" }).click();
+			await expect(table(page)).toHaveAttribute("data-step", String(showdown));
+			await expect(table(page)).toHaveAttribute("data-settled", "true");
+			await faceUp(page).toEqual([3, 6]);
+			await expect(cell(page, 3, "equity")).toHaveText("0%");
+			await expect(cell(page, 6, "equity")).toHaveText("100%");
+			const seen = await page.evaluate(
+				() =>
+					(
+						window as unknown as {
+							seen: {
+								step: string;
+								settled: string;
+								faceUp: string;
+								cells: Record<string, string>;
+							}[];
+						}
+					).seen,
+			);
+			const ofShowdown = seen.filter((s) => s.step === String(showdown));
+			const turning = ofShowdown.filter((s) => s.faceUp !== "3 6");
+			// The move was seen from its start and in its middle.
+			expect(turning.length).toBeGreaterThanOrEqual(2);
+			expect(turning[0].faceUp).toBe("");
+			expect(turning[0].settled).toBe("false");
+			// While a hand is face down or turning, no cell has a figure: the
+			// two hands being turned have empty cells, as face-down hands do.
+			for (const s of turning) {
+				expect(s.cells, JSON.stringify(s)).toMatchObject({ 3: "", 6: "" });
+				expect(Object.values(s.cells).join(" ")).not.toMatch(/%|…/);
+			}
+			// Once both are up, the plates' numbers, up to the step settled.
+			const up = ofShowdown.filter((s) => s.faceUp === "3 6");
+			expect(up.length).toBeGreaterThan(0);
+			for (const s of up)
+				expect(s.cells, JSON.stringify(s)).toMatchObject({
+					3: "0%",
+					6: "100%",
+				});
+		});
+
 		test("the stats of a step are the engine's, and M is shown in a tournament", async ({
 			page,
 		}) => {
@@ -823,15 +923,15 @@ test("a hand run twice replays both boards, with each run's winner and equity", 
 
 	// The first run is paid: its winner, and half the pot left in the middle.
 	await goTo(stepOf("award", "river", 1));
-	await expect(log).toContainText("Run 1: 5e6f7a8b wins $8.08");
+	await expect(log).toContainText("Run 1: 5e6f7a8b wins $8.07");
 	await expect(log).not.toContainText("Run 2");
-	await expect(stat(page, "pot")).toHaveText("$8.07");
-	await expect(cell(page, villain, "stack")).toHaveText("$8.08");
+	await expect(stat(page, "pot")).toHaveText("$8.08");
+	await expect(cell(page, villain, "stack")).toHaveText("$8.07");
 	await expect(page.locator(`tr[data-seat="${villain}"]`)).toContainText(
 		"Wins run 1",
 	);
 	await expect(table(page)).toHaveAccessibleName(
-		/river, run 1, step \d+ of \d+\. Run 1: 5e6f7a8b wins \$8\.08\. Pot \$8\.07\./,
+		/river, run 1, step \d+ of \d+\. Run 1: 5e6f7a8b wins \$8\.07\. Pot \$8\.08\./,
 	);
 
 	// The second run's turn comes after it, with the second board's card and
@@ -865,13 +965,13 @@ test("a hand run twice replays both boards, with each run's winner and equity", 
 	await expect(page.getByRole("status")).toHaveText(
 		`River · run 2 · Step ${total} of ${total}`,
 	);
-	await expect(log).toContainText("Run 1: 5e6f7a8b wins $8.08");
-	await expect(log).toContainText("Run 2: Hero wins $8.07");
+	await expect(log).toContainText("Run 1: 5e6f7a8b wins $8.07");
+	await expect(log).toContainText("Run 2: Hero wins $8.08");
 	await expect(page.locator(`tr[data-seat="${hero}"]`)).toContainText(
 		"Wins run 2",
 	);
-	await expect(cell(page, hero, "stack")).toHaveText("$12.12");
-	await expect(cell(page, villain, "stack")).toHaveText("$8.08");
+	await expect(cell(page, hero, "stack")).toHaveText("$12.13");
+	await expect(cell(page, villain, "stack")).toHaveText("$8.07");
 	await expect(stat(page, "pot")).toHaveText("$0.00");
 
 	// The street buttons go to the first run's streets; the one of the step
@@ -884,6 +984,87 @@ test("a hand run twice replays both boards, with each run's winner and equity", 
 	await expect(table(page)).toHaveAttribute(
 		"data-step",
 		String(stepOf("street", "turn", 1)),
+	);
+});
+
+test("a raked hand whose side pot another player wins pays GGPoker's split of the rake, and says it is an estimate", async ({
+	page,
+}) => {
+	// `side_pot_rake.txt` with the big blind's three Jacks winning the main
+	// pot and the hero's Kings the side pot (issue #97). GGPoker's split
+	// (`splitRake`) pays $11.05 and $0.23, which the text written here says;
+	// the whole rake off the main pot would pay $11.04 and $0.24.
+	const pairs: [string, string][] = [
+		[
+			"7c8d9e0f: shows [Jd Td] (Pair of Jacks)",
+			"7c8d9e0f: shows [Jd Jh] (Three Jacks)",
+		],
+		[
+			"Hero collected $11.05 from pot\nHero collected $0.23 from pot",
+			"7c8d9e0f collected $11.05 from pot\nHero collected $0.23 from pot",
+		],
+		[
+			"showed [Kd Ks] and won ($11.28) with Pair of Kings",
+			"showed [Kd Ks] and won ($0.23) with Pair of Kings",
+		],
+		[
+			"showed [Jd Td] and lost with Pair of Jacks",
+			"showed [Jd Jh] and won ($11.05) with Three Jacks",
+		],
+	];
+	const text = pairs.reduce((t, [from, to]) => {
+		expect(t).toContain(from);
+		return t.replace(from, to);
+	}, read("packages/engine/src/ggpoker/fixtures/side_pot_rake.txt"));
+	const timeline = buildTimeline(only(text, parseGGPoker));
+	const award = timeline.frames.findIndex((f) => f.kind === "award");
+	const goTo = (step: number) =>
+		page.getByRole("slider", { name: "Step" }).fill(String(step));
+	const line = page.locator("[data-estimate-line]");
+	const log = page.getByRole("region", { name: "Action log" });
+
+	await replayHand(page, text);
+	await goTo(award - 1);
+	await expect(table(page)).toHaveAttribute("data-step", String(award - 1));
+	await expect(line).toHaveCount(0);
+
+	await goTo(award);
+	await expect(line).toHaveText(
+		"The hand keeps only its total rake, not how GGPoker took it from each pot, so what each pot pays here is an estimate and may differ from the history's.",
+	);
+	await expect(log).toContainText("7c8d9e0f wins $11.05");
+	await expect(cell(page, 3, "stack")).toHaveText("$11.05");
+	// The hero put in $3.98 of $5.32 and takes back the side pot.
+	await expect(cell(page, 1, "stack")).toHaveText("$1.57");
+	await goTo(timeline.frames.length - 1);
+	await expect(line).toBeVisible();
+	// It stands under the players, as the equity line does.
+	await expect(
+		page
+			.getByRole("region", { name: "Players" })
+			.locator("[data-estimate-line]"),
+	).toBeVisible();
+});
+
+test("a GGPoker hand whose raked pot the two runs pay to two players says the split is an estimate", async ({
+	page,
+}) => {
+	// `run_it_twice.txt`: each run's winner is another player, and the hand is
+	// raked, which GGPoker splits by no rule real hands show (review of #127,
+	// R2).
+	const timeline = buildTimeline(runTwice);
+	const award = timeline.frames.findIndex((f) => f.kind === "award");
+	const goTo = (step: number) =>
+		page.getByRole("slider", { name: "Step" }).fill(String(step));
+	const line = page.locator("[data-estimate-line]");
+
+	await replayHand(page, runTwiceText);
+	await goTo(award - 1);
+	await expect(table(page)).toHaveAttribute("data-step", String(award - 1));
+	await expect(line).toHaveCount(0);
+	await goTo(timeline.frames.length - 1);
+	await expect(line).toHaveText(
+		"GGPoker doesn't always split a pot between players as the table does, so what each of them is paid here is an estimate and may differ from the history's.",
 	);
 });
 

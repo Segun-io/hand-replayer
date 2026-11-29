@@ -9,8 +9,11 @@ import { type Action, type Card, fingerprint, type HandRecord } from "../hand";
 
 type Tournament = NonNullable<HandRecord["tournament"]>;
 
+import { exportGGPoker, parseGGPoker } from "../ggpoker";
+import { exportCaveats } from "../gtow";
+import { potRakes } from "../rake";
 import { replay, validate } from "../rules";
-import { potRakes } from "./export";
+import { payout, rankShowdown, tableChip } from "../showdown";
 import anteAllInFolds from "./fixtures/ante_allin_sitting_out_folds.txt?raw";
 import bbAllInAfterAnteFolds from "./fixtures/bb_allin_after_ante_folds.txt?raw";
 import cash9maxHeroFolds from "./fixtures/cash_9max_hero_folds_turn.txt?raw";
@@ -27,6 +30,7 @@ import splitPot from "./fixtures/split_pot.txt?raw";
 import uncalledBet from "./fixtures/uncalled_bet.txt?raw";
 import {
 	describeHand,
+	describeKicker,
 	formatStakes,
 	formatTime,
 	namesBuyIn,
@@ -246,6 +250,27 @@ describe("exportPokerStars", () => {
 		);
 		expect(exportPokerStars(parseOne(text)).split("\n")).toContain(
 			"HRdoc_Nell: shows [8d Qc] (three of a kind, Eights)",
+		);
+	});
+
+	it("names the kickers of a better hand shown after one with the same words (#97, item 3)", () => {
+		// The sample with the two shows the other way round: the queen kicker
+		// is shown first and gets nothing, and the ace kicker after it names the
+		// kicker that beats it.
+		const text = edit(sampleCash, [
+			"HRdoc_Lark: shows [As 8s] (three of a kind, Eights)\nHRdoc_Kit: mucks hand\nHRdoc_Nell: shows [8d Qc] (three of a kind, Eights - lower kicker)",
+			"HRdoc_Nell: shows [8d Qc] (three of a kind, Eights)\nHRdoc_Kit: mucks hand\nHRdoc_Lark: shows [As 8s] (three of a kind, Eights - Ace kicker)",
+		]);
+		const record = parseOne(text);
+		const lines = exportPokerStars(record).split("\n");
+		const from = lines.indexOf("*** SHOW DOWN ***");
+		expect(lines.slice(from + 1, from + 4)).toEqual([
+			"HRdoc_Nell: shows [8d Qc] (three of a kind, Eights)",
+			"HRdoc_Kit: mucks hand ",
+			"HRdoc_Lark: shows [As 8s] (three of a kind, Eights - Ace kicker)",
+		]);
+		expect(fingerprint(parseOne(exportPokerStars(record)))).toBe(
+			fingerprint(record),
 		);
 	});
 
@@ -970,6 +995,63 @@ describe("smaller review findings", () => {
 		[["Th", "Jh", "Qh", "Kh", "Ah", "3d", "2c"], "a Royal Flush"],
 	])("describes %j as %s (R14)", (cards, words) => {
 		expect(describeHand(evaluate(cards as Card[]).value)).toBe(words);
+	});
+
+	// #97, item 3: what a shown hand adds against the best one shown before
+	// it, on the board Ts 9d 5c 3h 2s (a flush board for the flush cases).
+	const on = (board: string) => (hole: string) =>
+		evaluate([...hole.split(" "), ...board.split(" ")] as Card[]).value;
+	const plain = on("Ts 9d 5c 3h 2s");
+	it.each([
+		[
+			"a pair, a better kicker",
+			plain("Tc Ac"),
+			plain("Td Kc"),
+			" - Ace kicker",
+		],
+		["a pair, the second kicker", plain("Tc Ac"), plain("Td Ah"), ""],
+		[
+			"high card, the kickers up to the first that differs",
+			plain("Ac Kc"),
+			plain("Ad Qc"),
+			" - King kicker",
+		],
+		[
+			"high card, the same top two",
+			plain("Ac Kc"),
+			on("Ts 9d 4c 3h 2s")("Ad Kd"),
+			" - King+Ten+Nine+Five kicker",
+		],
+		[
+			"a pair, a worse kicker",
+			plain("Td Kc"),
+			plain("Tc Ac"),
+			" - lower kicker",
+		],
+		["two pair, the same hand", plain("Tc 9c"), plain("Td 9h"), ""],
+		["other words", plain("Tc 9c"), plain("Tc Ac"), ""],
+		["other words, worse", plain("Ac Kc"), plain("Tc 2c"), ""],
+	] as const)("%s", (_, value, best, words) => {
+		expect(describeKicker(value, best)).toBe(words);
+	});
+	it("names a flush's first card that differs, and a worse flush's lower cards", () => {
+		// Four hearts on the board, the ace among them: every heart makes a
+		// flush, Ace high.
+		const hearts = on("Ah 9h 5h 3c 2h");
+		expect(describeKicker(hearts("Kh Qc"), hearts("Qh Jc"))).toBe(
+			" - King higher",
+		);
+		expect(describeKicker(hearts("Qh Jc"), hearts("Kh Qc"))).toBe(
+			" - lower cards",
+		);
+		// The same flush to the fourth card: the fifth is named.
+		expect(describeKicker(on("Ah 9h 5h 3c 4h")("Kh 2c"), hearts("Kh 4c"))).toBe(
+			" - Four higher",
+		);
+		// A King-high flush after the Ace-high one has other words.
+		expect(describeKicker(on("Kh 9h 5h 3c 2h")("Qh Jc"), hearts("Kh Qc"))).toBe(
+			"",
+		);
 	});
 });
 
@@ -1813,5 +1895,208 @@ describe("a hand that ends without a showdown (#89)", () => {
 		expect(replay(record).at(-1)?.pots).toEqual([
 			{ amount: 935, eligible: [7] },
 		]);
+	});
+});
+
+describe("pots paid in 5-cent chips, in PokerStars cash hands of 2008 (#97)", () => {
+	// Written for this test, with the header and table of
+	// `cash_2008_no_currency_code.txt`:
+	// a pot checked down after the flop, which HRfix_Oda and HRfix_Rex share
+	// with the same straight. Real 2008 hands paid such a pot in 5-cent chips,
+	// the odd chip to the first sharer after the button (#97, items 1 and 2).
+	const limped = (call: string, rake: string, oda: string, rex: string) => {
+		const each = Number(call.slice(1));
+		const more = `$${(each - 0.25).toFixed(2)}`;
+		const opens =
+			each === 0.25
+				? "HRfix_Oda: calls $0.25"
+				: `HRfix_Oda: raises ${more} to ${call}`;
+		const hero =
+			each === 0.25 ? "HRfix_Hero: checks" : `HRfix_Hero: calls ${more}`;
+		return `PokerStars Game #999000000805:  Hold'em No Limit ($0.10/$0.25) - 2008/09/03 - 21:20:41 (ET)
+Table 'Replayer VIII' 9-max Seat #8 is the button
+Seat 1: HRfix_Ivo ($24.90 in chips)
+Seat 2: HRfix_Hero ($27.90 in chips)
+Seat 3: HRfix_Jun ($25 in chips)
+Seat 5: HRfix_Oda ($12.50 in chips)
+Seat 6: HRfix_Pia ($31.20 in chips)
+Seat 8: HRfix_Rex ($25 in chips)
+HRfix_Ivo: posts small blind $0.10
+HRfix_Hero: posts big blind $0.25
+*** HOLE CARDS ***
+Dealt to HRfix_Hero [3c 3d]
+HRfix_Jun: folds
+${opens}
+HRfix_Pia: folds
+HRfix_Rex: calls ${call}
+HRfix_Ivo: folds
+${hero}
+*** FLOP *** [Kh Qs Jd]
+HRfix_Hero: checks
+HRfix_Oda: checks
+HRfix_Rex: checks
+*** TURN *** [Kh Qs Jd] [4c]
+HRfix_Hero: checks
+HRfix_Oda: checks
+HRfix_Rex: checks
+*** RIVER *** [Kh Qs Jd 4c] [2h]
+HRfix_Hero: checks
+HRfix_Oda: checks
+HRfix_Rex: checks
+*** SHOW DOWN ***
+HRfix_Hero: shows [3c 3d] (a pair of Threes)
+HRfix_Oda: shows [Ac Tc] (a straight, Ten to Ace)
+HRfix_Rex: shows [Ad Td] (a straight, Ten to Ace)
+HRfix_Oda collected ${oda} from pot
+HRfix_Rex collected ${rex} from pot
+*** SUMMARY ***
+Total pot $${(0.1 + 3 * each).toFixed(2)} | Rake ${rake}
+Board [Kh Qs Jd 4c 2h]
+Seat 1: HRfix_Ivo (small blind) folded before Flop
+Seat 2: HRfix_Hero (big blind) showed [3c 3d] and lost with a pair of Threes
+Seat 3: HRfix_Jun folded before Flop (didn't bet)
+Seat 5: HRfix_Oda showed [Ac Tc] and won (${oda}) with a straight, Ten to Ace
+Seat 6: HRfix_Pia folded before Flop (didn't bet)
+Seat 8: HRfix_Rex (button) showed [Ad Td] and won (${rex}) with a straight, Ten to Ace
+`;
+	};
+	// $0.85 with no rake, as the 28 real hands of item 2.
+	const unraked = limped("$0.25", "$0", "$0.45", "$0.40");
+	// $3.10 less $0.15 of rake, as the 247 real hands of item 1.
+	const raked = limped("$1", "$0.15", "$1.50", "$1.45");
+	const paid = (record: HandRecord) => {
+		const final = replay(record).at(-1);
+		if (!final) throw new Error("no states");
+		const ranks = rankShowdown(record, final.pots);
+		if (!ranks) throw new Error("no ranks");
+		return payout(record, final, ranks).awards;
+	};
+
+	it("reads a pot shared in 5-cent chips with no rake, which the winner check refused", () => {
+		const record = parseOne(unraked);
+		expect(validate(record)).toEqual([]);
+		expect(tableChip(record)).toBe(5);
+		expect(paid(record)).toMatchObject({ 5: 45, 8: 40 });
+		// Each sharer is held to $0.40 to $0.45: more is refused.
+		expect(
+			rejected(
+				edit(
+					unraked,
+					["$0.45", "$0.50"],
+					["$0.40", "$0.35"],
+					["won ($0.45)", "won ($0.50)"],
+					["won ($0.40)", "won ($0.35)"],
+				),
+			),
+		).toEqual([
+			expect.objectContaining({
+				message:
+					"The collected lines pay HRfix_Oda $0.50, but the cards give $0.40 to $0.45",
+			}),
+			expect.objectContaining({
+				message:
+					"The collected lines pay HRfix_Rex $0.35, but the cards give $0.40 to $0.45",
+			}),
+		]);
+		// A hand of 2009 is held to the cent, as every hand was before.
+		expect(
+			rejected(
+				edit(unraked, [
+					"2008/09/03 - 21:20:41 (ET)",
+					"2009/11/20 - 21:20:41 (ET)",
+				]),
+			),
+		).toEqual([
+			expect.objectContaining({
+				message:
+					"The collected lines pay HRfix_Oda $0.45, but the cards give $0.42 to $0.43",
+			}),
+			expect.objectContaining({
+				message:
+					"The collected lines pay HRfix_Rex $0.40, but the cards give $0.42 to $0.43",
+			}),
+		]);
+	});
+
+	it("replays and exports a raked pot shared in 5-cent chips as the text pays it", () => {
+		const record = parseOne(raked);
+		expect(record.rake).toBe(15);
+		expect(paid(record)).toMatchObject({ 5: 150, 8: 145 });
+		const text = exportPokerStars(record);
+		expect(text).toContain(
+			"HRfix_Oda collected $1.50 from pot\nHRfix_Rex collected $1.45 from pot",
+		);
+		expect(fingerprint(parseOne(text))).toBe(fingerprint(record));
+		// The same hand with a stack off the 5-cent steps is paid to the cent.
+		const cents = parseOne(
+			edit(raked, [
+				"HRfix_Pia ($31.20 in chips)",
+				"HRfix_Pia ($31.21 in chips)",
+			]),
+		);
+		expect(tableChip(cents)).toBe(1);
+		expect(paid(cents)).toMatchObject({ 5: 148, 8: 147 });
+	});
+
+	it("pays three sharers of $0.85 as $0.30, $0.30 and $0.25", () => {
+		const three = edit(
+			unraked,
+			["Dealt to HRfix_Hero [3c 3d]", "Dealt to HRfix_Hero [Ah Th]"],
+			[
+				"HRfix_Hero: shows [3c 3d] (a pair of Threes)",
+				"HRfix_Hero: shows [Ah Th] (a straight, Ten to Ace)",
+			],
+			[
+				"HRfix_Oda collected $0.45 from pot\nHRfix_Rex collected $0.40 from pot",
+				"HRfix_Hero collected $0.30 from pot\nHRfix_Oda collected $0.30 from pot\nHRfix_Rex collected $0.25 from pot",
+			],
+			[
+				"showed [3c 3d] and lost with a pair of Threes",
+				"showed [Ah Th] and won ($0.30) with a straight, Ten to Ace",
+			],
+			["won ($0.45)", "won ($0.30)"],
+			["won ($0.40)", "won ($0.25)"],
+		);
+		expect(paid(parseOne(three))).toMatchObject({ 2: 30, 5: 30, 8: 25 });
+	});
+
+	it("writes such a pot to the cent as GGPoker text, which GGPoker's importer reads back (review of #127, R1)", () => {
+		for (const [text, oda, rex] of [
+			[unraked, "$0.43", "$0.42"],
+			[raked, "$1.48", "$1.47"],
+		]) {
+			const record = parseOne(text);
+			const gg = exportGGPoker(record);
+			expect(gg).toContain(
+				`HRfix_Oda collected ${oda} from pot\nHRfix_Rex collected ${rex} from pot`,
+			);
+			const back = parseGGPoker(gg);
+			expect(back.errors).toEqual([]);
+			expect(back.hands).toHaveLength(1);
+			// The PokerStars text still pays the 5-cent chips.
+			expect(exportPokerStars(record)).toContain(
+				`HRfix_Oda collected ${text === raked ? "$1.50" : "$0.45"} from pot`,
+			);
+			// The export says so.
+			expect(
+				exportCaveats(record, "ggpoker").find((c) => c.kind === "crossSite")
+					?.detail,
+			).toContain(
+				"the collected lines pay the pots by GGPoker's rule, which pays some players other amounts than PokerStars' does",
+			);
+		}
+		// Dated 2009, the same hand pays to the cent by both rules.
+		const hand = parseOne(unraked);
+		const source = hand.source;
+		if (!source) throw new Error("no source");
+		const later = {
+			...hand,
+			source: { ...source, playedAt: "2009-11-21T02:20:41.000Z" },
+		};
+		expect(tableChip(later)).toBe(1);
+		expect(
+			exportCaveats(later, "ggpoker").find((c) => c.kind === "crossSite")
+				?.detail,
+		).not.toContain("collected lines");
 	});
 });
