@@ -301,11 +301,11 @@ Levels are the peak of each sound alone, in dBFS, rendered offline from the reci
 | `card` | A card landing on felt: a short dry snap | White noise through a band-pass at 2.4 kHz (Q 0.9), 2ms attack, exponential decay | 45ms | −24 dB |
 | `turn` | A card turned over: a flick and its landing | Two high-passed (3 kHz) noise snaps of 20ms, 40ms apart, the second softer | 65ms | −24 dB |
 | `fold` | Cards slid away: a soft swish that falls | Noise through a low-pass falling from 1.8 kHz to 400 Hz, 15ms attack | 120ms | −27 dB |
-| `check` | Two knuckle taps on the table | Two thuds 90ms apart, each a sine falling from 150 to 90 Hz over 40ms with a low-passed (800 Hz) noise touch, the second softer | 140ms | −20 dB |
-| `chip` | One clay chip set on another: a click | Two sine partials, 3.1 kHz and 5.3 kHz, decaying over 35ms and 20ms, over a 4ms high-passed noise click | 45ms | −20 dB |
+| `check` | Two knuckle taps on the table | Two thuds 90ms apart, each a sine falling from 150 to 90 Hz over 50ms with a 30ms low-passed (800 Hz) noise touch, the second softer | 140ms | −20 dB |
+| `chip` | One clay chip set on another: a click | Two sine partials, 3.1 kHz and 5.3 kHz, decaying over 35ms and 20ms, over a 6ms high-passed noise click | 45ms | −20 dB |
 | `raise` | Two chips, one after the other | The `chip` recipe twice, 55ms apart, the second 6% higher | 100ms | −19 dB |
-| `allIn` | A stack pushed forward | Five chip clicks over 160ms at fixed pitches, each softer, over a sine thud at 110 Hz decaying over 120ms | 220ms | −16 dB |
-| `award` | The pot raked in | Six chip clicks over 260ms at fixed pitches with falling level, over a soft low-passed (600 Hz) noise slide | 320ms | −18 dB |
+| `allIn` | A stack pushed forward | Five chip clicks over 140ms at fixed pitches, each softer, over a sine thud at 110 Hz decaying over 120ms | 220ms | −16 dB |
+| `award` | The pot raked in | Six chip clicks over 255ms at fixed pitches with falling level, over a soft low-passed (600 Hz) noise slide | 320ms | −18 dB |
 
 The noise comes from a fixed seed, so a sound is the same every time it is made: two renders differ by less than −120 dBFS, the last bits of the browser's own arithmetic.
 

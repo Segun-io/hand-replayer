@@ -635,7 +635,7 @@ test.describe("on a 360px phone", () => {
 		expect(controls.length).toBeGreaterThanOrEqual(13);
 		await expect(
 			page.locator("label:has([role=switch])").filter({ hasText: /./ }),
-		).toHaveText(["BB", "Hide names", "Show all cards"]);
+		).toHaveText(["BB", "Hide names", "Show all cards", "Sound"]);
 		for (const control of controls)
 			expect((await control.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 	});
