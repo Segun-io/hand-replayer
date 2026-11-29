@@ -107,7 +107,15 @@ export function useCreateHand():
 	return async (record, turnstileToken) => {
 		const { publicId, editToken } = await sendSave((signal) =>
 			new ConvexHttpClient(convex.url, {
-				fetch: (input, init) => fetch(input, { ...init, signal }),
+				fetch: async (input, init) => {
+					const response = await fetch(input, { ...init, signal });
+					// A server error that isn't the backend's own answer (560), such
+					// as a gateway's 502 or 504, can't say whether the hand was
+					// saved: it is no answer (N3 of #98's review, issue #95).
+					if (response.status >= 500 && response.status !== 560)
+						throw new SaveUnanswered();
+					return response;
+				},
 			}).action(api.hands.create, { record, turnstileToken }),
 		);
 		rememberHand(publicId, editToken, record);
@@ -211,7 +219,9 @@ export function ShareDialog(props: {
 	const [token, setToken] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [refusal, setRefusal] = useState<string | null>(null);
-	// The last attempt got no answer: the hand may have been saved.
+	// An attempt since the dialog opened got no answer: the hand may have
+	// been saved, whatever the attempts after it say about themselves. It goes
+	// with the dialog, or once a save goes through.
 	const [unanswered, setUnanswered] = useState(false);
 	// A token is spent by the attempt that sends it; a new check makes another.
 	const [attempt, setAttempt] = useState(0);
@@ -229,7 +239,6 @@ export function ShareDialog(props: {
 		if (!token || !onSave) return;
 		setSaving(true);
 		setRefusal(null);
-		setUnanswered(false);
 		try {
 			await onSave(token);
 		} catch (e) {

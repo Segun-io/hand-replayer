@@ -43,7 +43,11 @@ import {
 } from "@/replayer/hand-text";
 import { Stage } from "@/replayer/replay-view";
 import { editedHand } from "@/replayer/saved-hands";
-import { SaveNotSent, sendSave } from "@/replayer/send-save";
+import {
+	SaveNotSent,
+	SaveUnanswered,
+	sendSave,
+} from "@/replayer/send-save";
 import {
 	absolute,
 	copy,
@@ -238,9 +242,15 @@ export function EditorPage(props: {
 	const lastSent = useRef<Unanswered | null>(null);
 	// Set just before the page leaves on purpose, after a save.
 	const leaving = useRef(false);
+	// What leaving would lose. Changes since the version this page's work is
+	// over, and also, once that version is gone from the server (deleted, or
+	// replaced by someone else), any change from the hand as it opened: the
+	// block says the work is still here, and only this page has it (R12 of
+	// #86's review, issue #95).
+	const unsaved = dirty || (elsewhere !== null && draft !== initial);
 	const blocker = useBlocker({
-		shouldBlockFn: () => dirty && !leaving.current,
-		enableBeforeUnload: () => dirty && !leaving.current,
+		shouldBlockFn: () => unsaved && !leaving.current,
+		enableBeforeUnload: () => unsaved && !leaving.current,
 		withResolver: true,
 	});
 
@@ -429,17 +439,19 @@ export function EditorPage(props: {
 						updatedAt: over,
 					}),
 				);
-				// The start screen's list says what the hand is now (issue #102).
-				editedHand(target.publicId, record);
-				await leave(target.publicId, { ownSave: { record, after: over } });
-				// The page is leaving: it stays "Saving…" until it has.
-				return;
+				return await landed(sent, record, over);
 			} catch (error) {
 				const at = staleAt(error);
 				// Refused because of a save this page made itself, unheard:
 				// it goes over that one, once.
 				const mine = at !== null && !retried ? await isOwn(target, at) : null;
 				if (at !== null && mine) {
+					// That save was made from this very draft: it is this one, saved
+					// already. Nothing is sent again (R13 of #86's review).
+					if (mine !== "heard" && mine.draft === draft) {
+						adopt(at, mine.draft);
+						return await landed(mine, record, over, at);
+					}
 					adopt(at, mine === "heard" ? undefined : mine.draft);
 					over = at;
 					continue;
@@ -450,8 +462,10 @@ export function EditorPage(props: {
 					if (error instanceof SaveNotSent) return setFailure(OFFLINE_EDIT);
 					// No answer at all (none in time, or the connection dropped):
 					// it may have been saved, which the page learns when it sees
-					// the hand stored with this record.
-					if (failureCode(error) === null) {
+					// the hand stored with this record. An error the server
+					// answered with is no lost answer, code or none: nothing was
+					// saved (N2 of #98's review, issue #95).
+					if (error instanceof SaveUnanswered || lostOnTheWay(error)) {
 						setUnanswered((was) => [...was, sent]);
 						return setFailure(NO_ANSWER_EDIT);
 					}
@@ -467,6 +481,41 @@ export function EditorPage(props: {
 				return;
 			}
 		}
+	};
+
+	/**
+	 * A save the server holds: `sent`, over the version `over`, stored at `at`
+	 * when the page knows it. The page goes to the hand, unless the draft was
+	 * changed while the save was on its way: then it stays, with those
+	 * changes and the notice that says what is saved and what isn't (R14 of
+	 * #86's review). The stored version is this page's own when it is seen
+	 * (as for a save whose answer was lost), and until then leaving asks.
+	 */
+	const landed = async (
+		sent: Unanswered,
+		record: HandRecord,
+		over: number,
+		at?: number,
+	) => {
+		if (!saved) return;
+		// The start screen's list says what the hand is now (issue #102).
+		editedHand(saved.publicId, record);
+		if (draftRef.current === sent.draft)
+			// The page is leaving: it stays "Saving…" until it has.
+			return void (await leave(saved.publicId, {
+				ownSave: { record, after: over },
+			}));
+		// Saved, at a version the page learns when it sees it stored: the
+		// work is over this save now, and nothing it went over is in the way.
+		if (at === undefined) {
+			baseRef.current = over;
+			setBase(over);
+			setSavedDraft(sent.draft);
+			setRefusedAt(null);
+			setUnanswered((was) => [...was, sent]);
+		}
+		setSaving(false);
+		setSavedEarlier(true);
 	};
 
 	/** "Save" in the dialog: a refusal is thrown back to it, and the draft stays. */
@@ -861,7 +910,16 @@ const OFFLINE_EDIT =
  * stored with what it sent (`docs/design/editor.md`).
  */
 export const NO_ANSWER_EDIT =
-	"No answer came from the server, so this page can't tell whether your changes were saved. Your work is still here. Save again to be sure.";
+	"No answer came from the server, so this page can't tell whether your changes were saved. Your work is still here. Save again to be sure. If the connection was down, the save is sent when it comes back, so it may still be saved then, even after you leave this page.";
+
+/**
+ * The live connection dropped while the save was on its way: the Convex
+ * client fails the call with these words (`request_manager.js`, on
+ * reconnecting). It may have reached the server.
+ */
+const lostOnTheWay = (error: unknown) =>
+	error instanceof Error &&
+	error.message.includes("Connection lost while action was in flight");
 
 /** The `updatedAt` a refusal says is stored, when the hand was saved again. */
 function staleAt(error: unknown): number | null {

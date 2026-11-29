@@ -544,6 +544,26 @@ test("a save that gets no answer gives up at its time limit, says the hand may h
 	// The call reaches no backend, and no answer ever comes.
 	const calls = await routeCreate(page, () => new Promise<void>(() => {}));
 	const { dialog, save } = await openSaveDialog(page);
+	// Every person check drawn from now on, and every save request that fails.
+	await page.evaluate(() => {
+		const w = window as { checksDrawn?: number };
+		w.checksDrawn = 0;
+		new MutationObserver((records) => {
+			for (const record of records)
+				for (const node of record.addedNodes)
+					if (
+						node instanceof Element &&
+						(node.matches("[data-person-check]") ||
+							node.querySelector("[data-person-check]"))
+					)
+						w.checksDrawn = (w.checksDrawn ?? 0) + 1;
+		}).observe(document.body, { childList: true, subtree: true });
+	});
+	const failed: string[] = [];
+	page.on("requestfailed", (request) => {
+		if (request.url().endsWith("/api/action"))
+			failed.push(request.failure()?.errorText ?? "");
+	});
 	const sent = Date.now();
 	await save.click();
 	// The dialog stays until the save ends: Cancel and the X do nothing yet.
@@ -558,9 +578,28 @@ test("a save that gets no answer gives up at its time limit, says the hand may h
 	await expect(dialog.getByRole("alert")).toHaveText(
 		"No answer came from the server, so this page can't tell whether the hand was saved. If it was, it has a link this page never got, and this browser can't edit or delete it. Saving again makes a second copy if the first one went through.",
 	);
-	// A token is good for one attempt: a new check runs for the next one,
+	// The page gave up on the request: it is aborted, so it can't reach the
+	// server later (#98's review, N4).
+	await expect.poll(() => failed).toEqual(["net::ERR_ABORTED"]);
+	// A token is good for one attempt: a new check is drawn for the next one,
 	// which only the person starts.
+	expect(
+		await page.evaluate(
+			() => (window as { checksDrawn?: number }).checksDrawn,
+		),
+	).toBe(1);
 	await expect(save).toBeEnabled({ timeout: CLOUDFLARE_WAIT });
+	expect(calls.count).toBe(1);
+	// The next attempt doesn't get through either (offline): what it says is
+	// about itself, and the title still says the first may have been saved
+	// (#98's review, N3).
+	await page.context().setOffline(true);
+	await save.click();
+	await expect(dialog.getByRole("alert")).toHaveText(
+		"You're offline, so the hand wasn't saved. Save again once you're connected.",
+	);
+	await expect(dialog).toHaveAccessibleName("The hand may have been saved");
+	await page.context().setOffline(false);
 	expect(calls.count).toBe(1);
 	expect(
 		await page.evaluate(() => localStorage.getItem("hand-replayer.editTokens")),
@@ -569,6 +608,28 @@ test("a save that gets no answer gives up at its time limit, says the hand may h
 	await handStillThere(page);
 	expect(calls.count).toBe(1);
 	await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("a gateway's server error says the hand may have been saved, since nothing can tell (#98's review, N3)", async ({
+	page,
+}) => {
+	const calls = await routeCreate(page, (route) =>
+		route.fulfill({
+			status: 502,
+			headers: CORS,
+			contentType: "text/plain",
+			body: "Bad Gateway",
+		}),
+	);
+	const { dialog, save } = await openSaveDialog(page);
+	await save.click();
+	await expect(dialog).toHaveAccessibleName("The hand may have been saved");
+	await expect(dialog.getByRole("alert")).toHaveText(
+		"No answer came from the server, so this page can't tell whether the hand was saved. If it was, it has a link this page never got, and this browser can't edit or delete it. Saving again makes a second copy if the first one went through.",
+	);
+	expect(calls.count).toBe(1);
+	await dialog.getByRole("button", { name: "Cancel" }).click();
+	await handStillThere(page);
 });
 
 // The backend's two refusals, as `hands.ts` words them.

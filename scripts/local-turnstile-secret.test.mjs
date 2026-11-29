@@ -7,13 +7,25 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { RESTORE_LIMIT, restoreAfter } from "./local-turnstile-secret.mjs";
 
-/** A clock that moves only when the waiting process sleeps. */
+/**
+ * A clock that moves only when the waiting process sleeps. Its sleep
+ * resolves at once, so a wait with no limit would never yield to a timer and
+ * no test timeout could stop it: past twice the default limit, or after more
+ * sleeps than that takes at the shortest step the process sleeps for, it
+ * throws instead, and the test fails (#98's review, N6).
+ */
 function fakeClock() {
 	let time = 0;
+	let sleeps = 0;
 	return {
 		now: () => time,
 		sleep: async (ms) => {
 			time += ms;
+			sleeps += 1;
+			if (time > 2 * RESTORE_LIMIT || sleeps > (2 * RESTORE_LIMIT) / 500)
+				throw new Error(
+					`Still waiting after ${time} ms and ${sleeps} sleeps: no limit stopped it`,
+				);
 		},
 		elapsed: () => time,
 	};
@@ -99,8 +111,22 @@ test(
 				env: { ...process.env, E2E_CONVEX_URL: "http://127.0.0.1:9" },
 			},
 		);
-		const code = await new Promise((done) => child.on("exit", done));
+		// A child that never ends is stopped here, so the run fails and ends.
+		let timer;
+		const code = await Promise.race([
+			new Promise((done) => child.on("exit", done)),
+			new Promise((done) => {
+				timer = setTimeout(() => {
+					child.kill();
+					done("still running after 15 s");
+				}, 15_000);
+			}),
+		]);
+		clearTimeout(timer);
 		assert.equal(code, 0);
-		assert.ok(Date.now() - started < 15_000);
+		const waited = Date.now() - started;
+		// It waited for its limit, and no longer than that by much.
+		assert.ok(waited >= 300, `waited ${waited} ms`);
+		assert.ok(waited < 15_000, `waited ${waited} ms`);
 	},
 );
