@@ -723,6 +723,27 @@ describe("hands", () => {
 		expect(mtt.tournament).toBeDefined();
 	});
 
+	it("refuses an amount on a fold before anything is dropped", async () => {
+		// The record is validated as it was sent, and only then cleaned for
+		// storing: cleaning also takes a fold's amount away, so validating the
+		// cleaned copy would let this record in (review of #83, N2).
+		const t = setup();
+		const fold = mtt.actions.findIndex((a) => a.type === "fold");
+		expect(fold).toBeGreaterThanOrEqual(0);
+		const record = {
+			...mtt,
+			actions: mtt.actions.map((a, i) =>
+				i === fold ? { ...a, amount: 5 } : a,
+			),
+		};
+		expect(
+			await failure(
+				t.action(api.hands.create, { turnstileToken: PASS, record }),
+			),
+		).toMatchObject({ code: "invalid" });
+		expect(await t.run((ctx) => ctx.db.query("hands").collect())).toEqual([]);
+	});
+
 	it("serves a hand stored before non-post kinds were dropped and still edits it", async () => {
 		const t = setup();
 		const saved = await t.action(api.hands.create, {
