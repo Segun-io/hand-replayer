@@ -66,6 +66,12 @@ export const noteFits = (text: string) =>
 /** Chips (or the currency), or big blinds. */
 export type StackUnit = "chips" | "bb";
 
+/** The small or the big blind. */
+export type Blind = "sb" | "bb";
+
+/** How a blind nobody typed got its text (`Draft.untyped`). */
+export type Untyped = "default" | "filled";
+
 /** A stack as it was typed, and the unit it was typed in. */
 export interface HeldStack {
 	/** As typed. */
@@ -127,6 +133,14 @@ export interface Draft {
 	straddle: string;
 	/** Empty for none. */
 	rake: string;
+	/**
+	 * The blinds nobody typed here: a new hand's own (`default`), and one
+	 * filled in from the other blind (`filled`). Typing a blind fills the
+	 * other one in while it is listed here or empty (`setBlind`). A blind that
+	 * is not listed is the user's, or a loaded hand's: only typing in its own
+	 * field changes it.
+	 */
+	untyped?: { readonly sb?: Untyped; readonly bb?: Untyped };
 	tournament: {
 		id: string;
 		name: string;
@@ -406,6 +420,7 @@ export function newDraft(): Draft {
 		ante: "",
 		straddle: "",
 		rake: "",
+		untyped: { sb: "default", bb: "default" },
 		tournament: {
 			id: "",
 			name: "",
@@ -1135,6 +1150,84 @@ export function setField(
 		: next;
 }
 
+const otherBlind = (blind: Blind): Blind => (blind === "sb" ? "bb" : "sb");
+
+/**
+ * What a blind is filled in with from the other one: twice the small blind,
+ * or half the big blind. They are worked out in minor units, so twice is
+ * exact, and half of an odd amount is rounded down to a whole one (`rounded`),
+ * as odd big blinds are played in chips (1/3, 12/25) and in cents
+ * ($0.02/$0.05); in a currency only an odd number of cents is rounded, so $3
+ * gives $1.50. `text` is empty when
+ * half comes to nothing (a big blind of one chip or one cent). Null when the
+ * other blind isn't an amount above zero.
+ */
+function blindFrom(
+	draft: Draft,
+	blind: Blind,
+): { text: string; rounded: boolean } | null {
+	const money = moneyOf(draft);
+	const other = parseAmount(draft[otherBlind(blind)], money);
+	if (!other) return null;
+	const amount = blind === "bb" ? other * 2 : Math.floor(other / 2);
+	if (!Number.isSafeInteger(amount)) return null;
+	return {
+		text: amount > 0 ? amountText(amount, money) : "",
+		rounded: blind === "sb" && other % 2 === 1,
+	};
+}
+
+/**
+ * A blind as typed into its field, which fills the other blind in: the big
+ * blind with twice the small blind, the small blind with half the big blind
+ * (`docs/design/editor.md`, "Blinds that fill each other in").
+ *
+ * Only a blind nobody typed is filled in: an empty one, a new hand's own, or
+ * one that was filled in before (`Draft.untyped`). A blind the user typed and
+ * the blinds of a loaded hand are never changed from here. A filled blind
+ * follows the typed one key by key, and is empty while the typed one isn't
+ * an amount above zero. Both blinds are set as `setField` sets them, so a
+ * filled blind is the same change to the hand as typing that amount.
+ */
+export function setBlind(draft: Draft, blind: Blind, value: string): Draft {
+	// Typing a value again as it was changes nothing.
+	if (value === draft[blind]) return draft;
+	const other = otherBlind(blind);
+	// Typed into, the blind is the user's.
+	const untyped = { [other]: draft.untyped?.[other] };
+	const typed: Draft = { ...setField(draft, blind, value), untyped };
+	if (draft[other].trim() !== "" && !untyped[other]) return typed;
+	return {
+		...setField(typed, other, blindFrom(typed, other)?.text ?? ""),
+		untyped: { [other]: "filled" },
+	};
+}
+
+/** What the form says about a blind that was filled in (`blindMark`). */
+export type BlindMark =
+	/** The big blind: twice the small blind. */
+	| "twice"
+	/** The small blind: half the big blind. */
+	| "half"
+	/** Half an odd big blind, rounded down to a whole chip or cent. */
+	| "rounded"
+	/** Half the big blind comes to nothing, so the small blind is empty. */
+	| "none";
+
+/**
+ * How a blind was filled in from the other one, for the form to say so, or
+ * null for a blind that wasn't: one the user typed, a loaded hand's, or a new
+ * hand's own that nothing was typed beside. It is worked out from what the
+ * two fields hold now, so it never says more than is true of them.
+ */
+export function blindMark(draft: Draft, blind: Blind): BlindMark | null {
+	if (draft.untyped?.[blind] !== "filled") return null;
+	const from = blindFrom(draft, blind);
+	if (!from || from.text !== draft[blind]) return null;
+	if (blind === "bb") return "twice";
+	return from.text === "" ? "none" : from.rounded ? "rounded" : "half";
+}
+
 export function setTournament(
 	draft: Draft,
 	field: keyof Draft["tournament"],
@@ -1329,6 +1422,8 @@ export function restorePosts(draft: Draft): Draft {
 		...back,
 		sb: text(made.sb),
 		bb: text(made.bb),
+		// The record's own blinds again: nothing fills them in.
+		untyped: {},
 		anteType: made.anteType,
 		ante: made.anteType === "none" ? draft.ante : text(made.ante),
 		straddle: made.straddle === undefined ? "" : text(made.straddle),
