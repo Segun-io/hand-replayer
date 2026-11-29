@@ -18,7 +18,13 @@ import {
 	seatLimit,
 } from "../parse-shared";
 import { replay } from "../rules";
-import { formatAmount, fromRoman, parseAmount, parseTime } from "./format";
+import {
+	currencyFor,
+	formatAmount,
+	fromRoman,
+	parseAmount,
+	parseTime,
+} from "./format";
 
 export type { ParseError, ParseResult } from "../parse-shared";
 
@@ -70,6 +76,19 @@ const IGNORED = [
 	CASH_OUT,
 ];
 
+/**
+ * The currency of header stakes that have no currency code, from the sign
+ * both stakes start with ("$" is USD, "€" EUR, "£" GBP); undefined when
+ * neither starts with one of those signs, and null when only one does or the
+ * two differ.
+ */
+function currencyOfSign(sb: string, bb: string): string | undefined | null {
+	const a = currencyFor(sb.slice(0, 1));
+	const b = currencyFor(bb.slice(0, 1));
+	if (a !== b) return null;
+	return a;
+}
+
 /** Parses one or more PokerStars No Limit Hold'em hand histories, cash or tournament. */
 export function parsePokerStars(text: string): ParseResult {
 	return parseHands(text, { start: HAND_START, name: "PokerStars" }, parseHand);
@@ -89,13 +108,19 @@ function parseHand(rawLines: string[], firstLine: number): HandResult {
 		);
 		return done();
 	}
-	if (cash && !cash[4] && /[$€£]/.test(cash[2] + cash[3])) {
+	// Real cash headers of 2008 and 2009 have no currency code,
+	// "($0.10/$0.25)", and so do some euro headers of 2025 and 2026,
+	// "(€0.02/€0.05)" (#89). The sign says the currency, as it does beside the
+	// code in other headers ("($0.10/$0.25 USD)"). Stakes with no sign and no
+	// code are play money, as before.
+	const code = cash ? (cash[4] ?? currencyOfSign(cash[2], cash[3])) : undefined;
+	if (code === null) {
 		fail(0, "Unsupported header: cash stakes with no currency code");
 		return done();
 	}
-	const money = !!cash?.[4];
+	const money = !!code;
 	const amount = (text: string) => parseAmount(text, money);
-	const currency = cash?.[4] ?? "chips";
+	const currency = code ?? "chips";
 	const handId = (cash ?? tour)?.[1] as string;
 	const timeText = (cash ? cash[5] : tour?.[7]) as string;
 	const playedAt = parseTime(timeText);

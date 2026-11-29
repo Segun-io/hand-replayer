@@ -170,8 +170,11 @@ export function failValidation(
  * odd chips of the pots it shares go to any of the players sharing them: in
  * a pot (or a run of the board) of n chips shared by k players, each gets
  * n / k rounded down and at most all n mod k odd chips on top. A pot run
- * twice is halved first, and either half may take the odd chip. A pot one
- * player wins gives that player exactly what the engine gives.
+ * twice is halved first, and either half may take the odd chip: each run is
+ * bounded by the better of its two sizes on its own, so for a pot run twice
+ * the range is at most one odd chip a run wider than any payment (review of
+ * #94, R3). A pot one player wins gives that player exactly what the engine
+ * gives.
  */
 export function awardsByCards(
 	hand: HandRecord,
@@ -205,11 +208,16 @@ export function awardsByCards(
 					? pot.eligible
 					: pot.eligible.filter((seat) => run.rank(seat) === best);
 			const k = sharers.length;
+			// The most a run of n chips pays one sharer: an even share and all
+			// its odd chips. A run may be either half, and the smaller half can
+			// have more odd chips than the larger (#89, from the review of #87,
+			// R4): 5 chips shared by three pay one of them 3, 6 chips 2.
+			const top = (n: number) => Math.floor(n / k) + (n % k);
 			for (const seat of sharers) {
 				const [least, most] = range[seat] ?? [0, 0];
 				range[seat] = [
 					least + Math.floor(run.least / k),
-					most + Math.floor(run.most / k) + (run.most % k),
+					most + Math.max(top(run.least), top(run.most)),
 				];
 			}
 		}
