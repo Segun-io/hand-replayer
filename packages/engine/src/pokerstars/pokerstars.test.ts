@@ -1219,6 +1219,47 @@ describe("follow-ups from real hands (#36)", () => {
 		},
 	);
 
+	it("counts a raise from the bet, not from an all-in call for less (#72, R4)", () => {
+		// Bet 100, an all-in call of 40, a raise to 300: "raises 200 to 300".
+		// Counted from the short call it would be "raises 260 to 300".
+		const hand = tournamentHand(
+			10,
+			20,
+			[
+				{ seat: 1, name: "Raiser", stack: 2000, cards: ["Ac", "Ad"] },
+				{ seat: 2, name: "Bettor", stack: 2000, cards: ["Kc", "Kh"] },
+				{ seat: 3, name: "Short", stack: 60, cards: ["9c", "9d"] },
+			],
+			[
+				{ seat: 2, street: "preflop", type: "post", kind: "sb", amount: 10 },
+				{ seat: 3, street: "preflop", type: "post", kind: "bb", amount: 20 },
+				act(1, "preflop", "call", 20),
+				act(2, "preflop", "call", 10),
+				act(3, "preflop", "check"),
+				act(2, "flop", "bet", 100),
+				act(3, "flop", "call", 40),
+				act(1, "flop", "raise", 300),
+				act(2, "flop", "call", 200),
+				act(2, "turn", "check"),
+				act(1, "turn", "check"),
+				act(2, "river", "check"),
+				act(1, "river", "check"),
+			],
+			[
+				{ seat: 3, type: "show", cards: ["9c", "9d"] },
+				{ seat: 1, type: "show", cards: ["Ac", "Ad"] },
+				{ seat: 2, type: "show", cards: ["Kc", "Kh"] },
+			],
+		);
+		expect(validate(hand)).toEqual([]);
+		const text = exportPokerStars(hand, {
+			playedAt: "2026-11-28T12:00:00.000Z",
+		});
+		expect(text).toContain("Short: calls 40 and is all-in\n");
+		expect(text).toContain("Raiser: raises 200 to 300\n");
+		expect(withoutRaw(parseOne(text)).actions).toEqual(hand.actions);
+	});
+
 	it("counts a raise after a short big blind from a call of the full blind (R18)", () => {
 		// short_bb_allin_raise_over_call.txt: level 25/50, "posts big blind 35
 		// and is all-in", two calls of 50, then "raises 100 to 150" (counted
@@ -1320,6 +1361,26 @@ describe("follow-ups from real hands (#36)", () => {
 				message: "Run it twice is not supported",
 			},
 		]);
+	});
+
+	it.each([
+		["*** FLOP *** [Kd 8h 3s]", "*** FIRST FLOP *** [Kd 8h 3s]"],
+		["*** TURN *** [Kd 8h 3s] [6c]", "*** FIRST TURN *** [Kd 8h 3s] [6c]"],
+	])("gives one error for a hand run twice from %s (#72, R4)", (from, to) => {
+		const text = edit(gtowMtt, [from, to]);
+		expect(rejected(text)).toEqual([
+			{ line: lineOf(text, to), message: "Run it twice is not supported" },
+		]);
+	});
+
+	it("reads past a line that says what a player received for a place (#72, R4)", () => {
+		const line =
+			"HRspike_Hal finished the tournament in 3rd place and received $12.50.";
+		const text = edit(gtowMtt, [
+			"Hero collected 46200 from pot\n",
+			`Hero collected 46200 from pot\n${line}\n`,
+		]);
+		expect(withoutRaw(parseOne(text))).toEqual(withoutRaw(parseOne(gtowMtt)));
 	});
 
 	it("reads the same hole cards listed in two orders, and writes one order", () => {
