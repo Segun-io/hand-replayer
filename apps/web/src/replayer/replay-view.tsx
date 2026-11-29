@@ -57,7 +57,7 @@ import {
 	rowWords,
 	STREET_NAMES,
 } from "./hand-text";
-import { play } from "./sound/player";
+import { player } from "./sound/player";
 import {
 	CardFace,
 	field,
@@ -236,7 +236,7 @@ function Replay(props: {
 	const { record, frames } = timeline;
 	const [sound, setSound] = useSoundChoice(props.embed);
 	useSoundGestures(sound);
-	const playback = usePlayback(timeline, speed, sound ? play : undefined);
+	const playback = usePlayback(timeline, speed, sound ? player : undefined);
 	const { t, step, playing, goTo, stepForward, stepBack, toggle } = playback;
 	const frame = frames[step];
 	const last = frames.length - 1;

@@ -1,4 +1,5 @@
 import { exportPokerStars } from "@hand-replayer/engine";
+import { buildTimeline } from "@hand-replayer/table";
 import { headsUpCash, sidePotShowdown } from "@hand-replayer/table/fixtures";
 import { expect, type Page, test } from "@playwright/test";
 import { VOICES } from "../src/replayer/sound/voices";
@@ -16,18 +17,34 @@ import { BACKEND } from "./servers";
 const KEY = "hand-replayer.sound";
 const hand = exportPokerStars(sidePotShowdown);
 
-/** Counts audio contexts made and source nodes started, from page load. */
+/**
+ * Counts audio contexts made and source nodes started, from page load, and
+ * keeps each source's start time and whether it was stopped before it began
+ * (`stop` at or before its start, or a `disconnect`). Also counts this
+ * page's reads and writes of the stored sound choice.
+ */
 async function countAudio(page: Page) {
-	await page.addInitScript(() => {
-		const log = { contexts: 0, starts: 0 };
+	await page.addInitScript((key) => {
+		const log = {
+			contexts: 0,
+			starts: 0,
+			made: [] as AudioContext[],
+			sources: [] as { when: number; cancelled: boolean }[],
+			storage: 0,
+		};
 		Object.assign(window, { __audio: log });
 		const Context = window.AudioContext;
 		window.AudioContext = class extends Context {
 			constructor(options?: AudioContextOptions) {
 				super(options);
 				log.contexts++;
+				log.made.push(this);
 			}
 		};
+		const entries = new WeakMap<
+			AudioNode,
+			{ when: number; cancelled: boolean }
+		>();
 		// A buffer source has a `start` of its own; every other source (the
 		// oscillators) has the shared one.
 		for (const proto of [
@@ -37,18 +54,51 @@ async function countAudio(page: Page) {
 			const start = proto.start as (...args: unknown[]) => void;
 			proto.start = function (this: AudioNode, ...args: unknown[]) {
 				log.starts++;
+				const entry = { when: Number(args[0] ?? 0), cancelled: false };
+				entries.set(this, entry);
+				log.sources.push(entry);
 				return start.apply(this, args);
 			};
 		}
-	});
+		const stop = AudioScheduledSourceNode.prototype.stop;
+		AudioScheduledSourceNode.prototype.stop = function (when?: number) {
+			const entry = entries.get(this);
+			if (entry && (when ?? 0) <= entry.when) entry.cancelled = true;
+			return stop.call(this, when);
+		};
+		const disconnect = AudioNode.prototype.disconnect as (
+			...args: unknown[]
+		) => void;
+		AudioNode.prototype.disconnect = function (
+			this: AudioNode,
+			...args: unknown[]
+		) {
+			const entry = entries.get(this);
+			if (entry && !args.length) entry.cancelled = true;
+			return disconnect.apply(this, args);
+		} as typeof AudioNode.prototype.disconnect;
+		for (const name of ["getItem", "setItem", "removeItem"] as const) {
+			const real = Storage.prototype[name] as (...args: unknown[]) => unknown;
+			Storage.prototype[name] = function (this: Storage, ...args: unknown[]) {
+				if (args[0] === key) log.storage++;
+				return real.apply(this, args);
+			} as never;
+		}
+	}, KEY);
 }
 
+interface AudioLog {
+	contexts: number;
+	starts: number;
+	storage: number;
+}
 const audio = (page: Page) =>
-	page.evaluate(
-		() =>
-			(window as unknown as { __audio: { contexts: number; starts: number } })
-				.__audio,
-	);
+	page.evaluate(() => {
+		const { contexts, starts, storage } = (
+			window as unknown as { __audio: AudioLog }
+		).__audio;
+		return { contexts, starts, storage };
+	});
 const stored = (page: Page) =>
 	page.evaluate((key) => localStorage.getItem(key), KEY);
 const table = (page: Page) => page.locator('canvas[data-ready="true"]');
@@ -79,7 +129,7 @@ test.describe("sounds", () => {
 		await replay(page);
 		// The page has loaded and the hand is on screen: no context, no node.
 		await page.waitForTimeout(500);
-		expect(await audio(page)).toEqual({ contexts: 0, starts: 0 });
+		expect(await audio(page)).toMatchObject({ contexts: 0, starts: 0 });
 		await expect(soundSwitch(page)).toHaveAttribute("aria-checked", "true");
 
 		// Pressing around the replay without moving the clock forward: the
@@ -233,6 +283,8 @@ test.describe("sounds", () => {
 		await page.goto(`/embed/${body.value?.publicId}`);
 		await expect(table(page)).toHaveAttribute("data-step", "0");
 		await expect(soundSwitch(page)).toHaveAttribute("aria-checked", "false");
+		// It never even reads the choice: not on load, nor when switched.
+		expect((await audio(page)).storage).toBe(0);
 		await page.getByRole("button", { name: "Play" }).click();
 		await expectNoneStarted(page, 0);
 		expect((await audio(page)).contexts).toBe(0);
@@ -245,9 +297,83 @@ test.describe("sounds", () => {
 		await expect
 			.poll(async () => (await audio(page)).starts)
 			.toBeGreaterThan(before);
-		// Turning it off there wrote nothing.
+		// Turning it off there wrote nothing, and nothing was read.
 		await soundSwitch(page).click();
+		await expect(soundSwitch(page)).toHaveAttribute("aria-checked", "false");
+		expect((await audio(page)).storage).toBe(0);
 		expect(await stored(page)).toBe("on");
+	});
+
+	test("a seek stops what a sound had still to play, and leaving the replay closes the audio", async ({
+		page,
+	}) => {
+		await replay(page);
+		// On the step before the award, whose raked chips run 255ms.
+		const timeline = buildTimeline(sidePotShowdown);
+		const award = timeline.frames.findLast((f) => f.kind === "award");
+		if (!award) throw new Error("no award");
+		const scrubber = page.getByRole("slider", { name: "Step" });
+		await scrubber.focus();
+		await page.keyboard.press("End");
+		for (let s = timeline.frames.length - 1; s > award.step - 1; s--)
+			await page.keyboard.press("ArrowLeft");
+		await expect(table(page)).toHaveAttribute(
+			"data-step",
+			String(award.step - 1),
+		);
+		await expectNoneStarted(page, 0);
+
+		// Into the award, and the moment its first chips start, to the flop.
+		const late = await page.evaluate(async () => {
+			const log = (
+				window as unknown as {
+					__audio: {
+						starts: number;
+						made: AudioContext[];
+						sources: { when: number; cancelled: boolean }[];
+					};
+				}
+			).__audio;
+			const button = (name: string) => {
+				const found = [...document.querySelectorAll("button")].find(
+					(b) =>
+						(b.getAttribute("aria-label") ?? b.textContent?.trim()) === name,
+				);
+				if (!found) throw new Error(`no ${name}`);
+				return found;
+			};
+			button("Step forward").click();
+			while (log.starts === 0)
+				await new Promise((done) => requestAnimationFrame(done));
+			button("Flop").click();
+			// React commits the seek, and its effects, after the event.
+			await new Promise((done) => requestAnimationFrame(done));
+			const ctx = log.made[0];
+			const at = ctx.currentTime;
+			const ahead = log.sources.filter((s) => s.when > at);
+			return {
+				ahead: ahead.length,
+				left: ahead.filter((s) => !s.cancelled).length,
+			};
+		});
+		expect(late.ahead).toBeGreaterThan(0);
+		expect(late.left).toBe(0);
+
+		// The wordmark goes home: the replay leaves, and its context closes.
+		await page
+			.getByRole("banner")
+			.getByRole("link", { name: "Hand Replayer" })
+			.click();
+		await expect(page).toHaveURL(/\/$/);
+		await expect
+			.poll(() =>
+				page.evaluate(
+					() =>
+						(window as unknown as { __audio: { made: AudioContext[] } }).__audio
+							.made[0].state,
+				),
+			)
+			.toBe("closed");
 	});
 
 	test("each sound is made the same every time, at its length and level", async ({

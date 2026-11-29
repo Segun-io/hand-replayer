@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { silence, unlock } from "./replayer/sound/player";
+import { holdSound, silence, unlock } from "./replayer/sound/player";
 
 /**
  * Whether a replay makes its sounds (issue #109; `docs/design/replayer.md`,
@@ -33,6 +33,10 @@ export function soundOn(): boolean {
 // the page reads the real one as soon as it hydrates.
 const onServer = () => true;
 
+// The embed's store: always off, it reads nothing and nothing changes it.
+const inert = () => () => {};
+const off = () => false;
+
 /** Sets the stored choice. Where storage is refused it lasts for the page. */
 function setSoundOn(on: boolean) {
 	try {
@@ -46,12 +50,17 @@ function setSoundOn(on: boolean) {
 
 /**
  * The Sound switch's state and its setter. `embed` gives the embed's own
- * choice instead: off, read from nowhere and kept nowhere.
+ * choice instead: off, read from nowhere and kept nowhere (the store it
+ * subscribes to then never touches localStorage).
  */
 export function useSoundChoice(
 	embed = false,
 ): [boolean, (on: boolean) => void] {
-	const stored = useSyncExternalStore(subscribe, soundOn, onServer);
+	const stored = useSyncExternalStore(
+		embed ? inert : subscribe,
+		embed ? off : soundOn,
+		embed ? off : onServer,
+	);
 	const [own, setOwn] = useState(false);
 	const on = embed ? own : stored;
 	const set = useCallback(
@@ -68,11 +77,14 @@ export function useSoundChoice(
 }
 
 /**
- * While sound is on, the first press or key in the view makes the audio
- * context, from that gesture's own handler, as browsers require. Nothing
- * plays then: the first sound is the move the press starts.
+ * For a replay that can make sound, while it is on the page. While sound is
+ * on, the first press or key in the view makes the audio context, from that
+ * gesture's own handler, as browsers require. Nothing plays then: the first
+ * sound is the move the press starts. When the last such replay leaves the
+ * page, the context is closed and whatever it was playing stops.
  */
 export function useSoundGestures(on: boolean) {
+	useEffect(() => holdSound(), []);
 	useEffect(() => {
 		if (!on) return;
 		const events = ["pointerdown", "pointerup", "keydown"] as const;

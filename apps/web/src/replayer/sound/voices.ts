@@ -77,6 +77,18 @@ interface Burst {
 	offset?: number;
 }
 
+/**
+ * Every source a recipe starts, with its start time, while `playVoice` runs
+ * it; the player stops those that haven't started when a replay is put
+ * somewhere else (`hush` in `player.ts`).
+ */
+export interface Started {
+	node: AudioScheduledSourceNode;
+	/** When it starts, in the context's time (s). */
+	at: number;
+}
+let started: Started[] = [];
+
 /** Filtered noise under an envelope. */
 function burst(ctx: BaseAudioContext, out: AudioNode, when: number, b: Burst) {
 	const source = ctx.createBufferSource();
@@ -91,6 +103,7 @@ function burst(ctx: BaseAudioContext, out: AudioNode, when: number, b: Burst) {
 	filter.connect(envelope(ctx, out, when, b.level, b.attack, b.length));
 	source.start(when, b.offset ?? 0);
 	source.stop(when + b.length + 0.005);
+	started.push({ node: source, at: when });
 }
 
 interface Tone {
@@ -111,6 +124,7 @@ function tone(ctx: BaseAudioContext, out: AudioNode, when: number, t: Tone) {
 	osc.connect(envelope(ctx, out, when, t.level, t.attack, t.length));
 	osc.start(when);
 	osc.stop(when + t.length + 0.005);
+	started.push({ node: osc, at: when });
 }
 
 /** One clay chip set on another: two partials over a short click. */
@@ -240,12 +254,22 @@ const RECIPES: Record<
 	},
 };
 
-/** Plays `sound` into `out` at `when`, in the context's time (s). */
+/**
+ * Plays `sound` into `out` at `when`, in the context's time (s), and gives
+ * back the sources it starts, each with its own start time (a check's second
+ * knock starts 90ms after its first).
+ */
 export function playVoice(
 	ctx: BaseAudioContext,
 	out: AudioNode,
 	sound: Sound,
 	when: number,
-) {
-	RECIPES[sound](ctx, out, when);
+): Started[] {
+	started = [];
+	try {
+		RECIPES[sound](ctx, out, when);
+		return started;
+	} finally {
+		started = [];
+	}
 }

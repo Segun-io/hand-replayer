@@ -49,7 +49,7 @@ import {
 	ShareDialog,
 	useCreateHand,
 } from "@/replayer/share";
-import { play } from "@/replayer/sound/player";
+import { player } from "@/replayer/sound/player";
 import {
 	label,
 	PauseIcon,
@@ -246,7 +246,7 @@ export function EditorPage(props: {
 	const timeline = lastTimeline.current ?? blankTimeline();
 	const [sound, setSound] = useSoundChoice();
 	useSoundGestures(sound);
-	const playback = usePlayback(timeline, 1, sound ? play : undefined);
+	const playback = usePlayback(timeline, 1, sound ? player : undefined);
 	const { goTo, stepForward, stepBack } = playback;
 	const names = useMemo(() => namesOf(timeline, false), [timeline]);
 	const amount = useCallback(

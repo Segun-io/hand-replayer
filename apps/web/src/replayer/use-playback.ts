@@ -69,6 +69,50 @@ export function dueCues(
 	return { due, heard: next };
 }
 
+/** One sound to play, `after` ms of real time from the moment it is given. */
+export interface Voice {
+	sound: Sound;
+	after: number;
+}
+
+/**
+ * Where a replay's sounds go while sound is on (`player` in
+ * `sound/player.ts`). `play` starts each voice once; `hush` stops what was
+ * given and hasn't started yet, when the clock is paused or put somewhere
+ * else, or the replay leaves the page.
+ */
+export interface SoundSink {
+	play: (voices: Voice[]) => void;
+	hush: () => void;
+}
+
+/**
+ * The voices of cues found due together (on one frame), at `speed`. With
+ * motion each keeps its place in real time against the first of them, so
+ * cues a frame apart or less (the deal's cards at 4×, 8ms apart for nine
+ * seats) still sound one each, and as far apart as their moves; the first
+ * plays at once. Under reduced motion a step appears all at once, so its
+ * sounds do too, one of each (the flop is one `card`).
+ */
+export function voicesOf(
+	timeline: Timeline,
+	due: readonly Cue[],
+	speed: number,
+	reduced: boolean,
+): Voice[] {
+	if (!due.length) return [];
+	if (reduced)
+		return [...new Set(due.map((c) => c.sound))].map((sound) => ({
+			sound,
+			after: 0,
+		}));
+	const first = realTimeAt(timeline, due[0].at, speed);
+	return due.map((c) => ({
+		sound: c.sound,
+		after: realTimeAt(timeline, c.at, speed) - first,
+	}));
+}
+
 const reducedMotion = () =>
 	window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -123,9 +167,10 @@ export function usePlayback(
 	speed: Speed,
 	/**
 	 * Plays the sounds of the clock's moves, when sound is on: each due
-	 * cue's sound, once (`dueCues`).
+	 * cue's sound, once (`dueCues`), in its place (`voicesOf`); and stops
+	 * what hasn't started when the clock's run changes or ends unheard.
 	 */
-	onSounds?: (sounds: Sound[]) => void,
+	sound?: SoundSink,
 ) {
 	const { frames, duration } = timeline;
 	const last = frames.length - 1;
@@ -158,8 +203,15 @@ export function usePlayback(
 			clock,
 		);
 		heard.current = { ...next, cues };
-		if (due.length && onSounds) onSounds(due.map((c) => c.sound));
-	}, [clock, cues, onSounds]);
+		if (!sound) return;
+		// Paused, put somewhere, or a new run started: what the last run had
+		// still to play is dropped with its move. A run that finishes keeps
+		// its last sounds.
+		if (before.run && clock.run !== before.run) sound.hush();
+		if (due.length) sound.play(voicesOf(timeline, due, speed, reducedMotion()));
+	}, [clock, cues, sound, timeline, speed]);
+	// Leaving the page, or sound turned off: nothing more of it plays.
+	useEffect(() => () => sound?.hush(), [sound]);
 
 	const moving = clock.until !== null;
 	useEffect(() => {
