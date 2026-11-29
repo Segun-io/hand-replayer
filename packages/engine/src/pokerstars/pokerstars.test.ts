@@ -14,6 +14,7 @@ import { potRakes } from "./export";
 import anteAllInFolds from "./fixtures/ante_allin_sitting_out_folds.txt?raw";
 import bbAllInAfterAnteFolds from "./fixtures/bb_allin_after_ante_folds.txt?raw";
 import cash9maxHeroFolds from "./fixtures/cash_9max_hero_folds_turn.txt?raw";
+import cash2008 from "./fixtures/cash_2008_no_currency_code.txt?raw";
 import cashHeadsUp from "./fixtures/cash_heads_up_trailing_spaces.txt?raw";
 import deadBlind from "./fixtures/dead_blind_sitting_out.txt?raw";
 import endsPreflop from "./fixtures/ends_preflop.txt?raw";
@@ -47,6 +48,7 @@ const fixtures = {
 	"game_header_three_allins_side_pots.txt": gameHeaderSidePots,
 	"cash_heads_up_trailing_spaces.txt": cashHeadsUp,
 	"cash_9max_hero_folds_turn.txt": cash9maxHeroFolds,
+	"cash_2008_no_currency_code.txt": cash2008,
 };
 
 const parseOne = (text: string) => {
@@ -835,6 +837,14 @@ describe("smaller review findings", () => {
 			`PokerStars Hand #1:  Hold'em No Limit ($0.01/$0.02 USD) - ${" ".repeat(n)}x`,
 		],
 		[
+			"a cash header with no currency code (#89)",
+			`PokerStars Game #1:  Hold'em No Limit ($0.10/$0.25) - ${" ".repeat(n)}x`,
+		],
+		[
+			"the stakes of a cash header with no currency code (#89)",
+			`PokerStars Game #1:  Hold'em No Limit ($${"1".repeat(n)}/$0.25) - x`,
+		],
+		[
 			"a tournament header",
 			`PokerStars Hand #1: Tournament #2, ${" ".repeat(n)}x`,
 		],
@@ -892,14 +902,11 @@ describe("smaller review findings", () => {
 		expect(parseOne(gameHeaderSidePots).source?.originalHandId).toBe(
 			"999000000201",
 		);
+		// Stakes with no currency code are read from their sign since #89.
 		expect(
-			rejected(sampleCash.replace("($0.02/$0.05 USD)", "($0.02/$0.05)")),
-		).toEqual([
-			{
-				line: 1,
-				message: "Unsupported header: cash stakes with no currency code",
-			},
-		]);
+			parseOne(sampleCash.replace("($0.02/$0.05 USD)", "($0.02/$0.05)"))
+				.currency,
+		).toBe("USD");
 		expect(
 			rejected(sampleCash.replace("Hold'em No Limit", "Omaha Pot Limit")),
 		).toHaveLength(1);
@@ -1417,6 +1424,16 @@ describe("follow-ups from real hands (#36)", () => {
 		expect(exportPokerStars(withoutRaw(hand))).toContain(
 			"HRfix_Hero: folds [Ah Qd]\n",
 		);
+		// The showdown entry has the dealt order too (#89, from the review of
+		// #87, R5), so the fingerprint survives an export and import.
+		expect(hand.showdown).toContainEqual({
+			seat: hand.heroSeat,
+			type: "show",
+			cards: ["Ah", "Qd"],
+		});
+		expect(fingerprint(parseOne(exportPokerStars(withoutRaw(hand))))).toBe(
+			fingerprint(hand),
+		);
 	});
 
 	it("gives one error for a hand run twice (R11)", () => {
@@ -1673,5 +1690,128 @@ describe("what the tests left unpinned (#36, R14)", () => {
 		expect(text).toContain(
 			"Big collected $0.03 from pot\nButton collected $0.02 from pot\n",
 		);
+	});
+});
+
+describe("cash headers with no currency code (#89)", () => {
+	// Real PokerStars hands from 2008 are headed as this fixture is, with the
+	// time in this form or as "2008/09/03 21:14:06 ET"; real euro hands from
+	// 2025 and 2026 have "(€0.02/€0.05)" and a CET time with ET in brackets.
+	// All were refused before #89.
+	it("reads the currency from the stakes' sign", () => {
+		const hand = parseOne(cash2008);
+		expect(hand).toMatchObject({
+			currency: "USD",
+			sb: 10,
+			bb: 25,
+			rake: 95,
+			tableSize: 9,
+			buttonSeat: 8,
+			heroSeat: 2,
+		});
+		expect(hand.source).toMatchObject({
+			originalHandId: "999000000801",
+			playedAt: "2008-09-04T01:14:06.000Z",
+		});
+		expect(hand.seats.find((s) => s.seat === 2)?.stack).toBe(1840);
+		// The other form of the time, and one space after the hand number.
+		const other = parseOne(
+			edit(
+				cash2008,
+				["#999000000801:  Hold'em", "#999000000801: Hold'em"],
+				["2008/09/03 - 21:14:06 (ET)", "2008/09/03 21:14:06 ET"],
+			),
+		);
+		expect(other.source?.playedAt).toBe("2008-09-04T01:14:06.000Z");
+		expect(parseOne(cash2008.replaceAll("$", "€")).currency).toBe("EUR");
+		expect(parseOne(cash2008.replaceAll("$", "£")).currency).toBe("GBP");
+	});
+
+	it("refuses stakes whose signs differ, or with a sign on one only", () => {
+		for (const stakes of ["($0.10/€0.25)", "($0.10/0.25)", "(0.10/$0.25)"])
+			expect(rejected(edit(cash2008, ["($0.10/$0.25)", stakes]))).toEqual([
+				{
+					line: 1,
+					message: "Unsupported header: cash stakes with no currency code",
+				},
+			]);
+		// No sign and no code is play money, as before, and chips have no cents.
+		expect(rejected(cash2008.replaceAll("$", ""))[0].message).toBe(
+			"Unrecognised blinds",
+		);
+	});
+
+	it("writes the header with the currency code, and the rest as the history has it", () => {
+		const hand = parseOne(cash2008);
+		const text = exportPokerStars(hand);
+		const [header, ...rest] = text.split("\n");
+		expect(header).toBe(
+			"PokerStars Hand #999000000801:  Hold'em No Limit ($0.10/$0.25 USD) - 2008/09/03 - 21:14:06 (ET)",
+		);
+		// The record has no place for the join line.
+		expect(rest.join("\n")).toBe(
+			cash2008
+				.split("\n")
+				.slice(1)
+				.join("\n")
+				.replace("HRfix_Uma joins the table at seat #4 \n", ""),
+		);
+		expect(fingerprint(parseOne(text))).toBe(fingerprint(hand));
+	});
+});
+
+describe("a hand that ends without a showdown (#89)", () => {
+	// `short_bb_allin_raise_over_call.txt` with the flop's all-in not called,
+	// so the hero wins with no showdown and then shows or mucks. Three lines
+	// no test pinned (review of #90).
+	const base = parseOne(shortBbRaiseOverCall);
+	const won = (showdown: HandRecord["showdown"]): HandRecord => ({
+		...base,
+		source: undefined,
+		actions: base.actions.map((a) =>
+			a.seat === 4 && a.street === "flop" && a.type === "call"
+				? { seat: 4, street: "flop", type: "fold" }
+				: a,
+		),
+		board: { flop: base.board.flop },
+		showdown,
+	});
+	const tail = (record: HandRecord) => {
+		const lines = exportPokerStars(record, {
+			playedAt: "2012-05-08T21:36:41.000Z",
+		}).split("\n");
+		const from = lines.indexOf("HRfix_Nia: folds");
+		return lines.slice(from + 1, lines.indexOf("*** SUMMARY ***"));
+	};
+
+	it("writes the winner's shown hand in words from the board so far", () => {
+		const record = won([{ seat: 7, type: "show" }]);
+		expect(validate(record)).toEqual([]);
+		expect(tail(record)).toEqual([
+			"Uncalled bet (1975) returned to HRfix_Hero",
+			"HRfix_Hero collected 935 from pot",
+			"HRfix_Hero: shows [Ac Qh] (a pair of Aces)",
+		]);
+	});
+
+	it("writes a winner who mucks as mucking", () => {
+		const record = won([{ seat: 7, type: "muck" }]);
+		expect(tail(record).at(-1)).toBe("HRfix_Hero: mucks hand");
+		const text = exportPokerStars(record, {
+			playedAt: "2012-05-08T21:36:41.000Z",
+		});
+		expect(parseOne(text).showdown).toEqual([{ seat: 7, type: "muck" }]);
+	});
+
+	it("has one pot, so there is no order of collected lines to keep", () => {
+		// The hand above had a main and a side pot at its showdown. With one
+		// player left every pot has the same players, and the rules join them
+		// (rules.ts, where a pot with the same players as the last is added to
+		// it), so a hand that ends with no showdown has one collected line.
+		expect(replay(base).at(-1)?.pots).toHaveLength(2);
+		const record = won([{ seat: 7, type: "show" }]);
+		expect(replay(record).at(-1)?.pots).toEqual([
+			{ amount: 935, eligible: [7] },
+		]);
 	});
 });
