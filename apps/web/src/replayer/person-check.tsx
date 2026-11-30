@@ -1,3 +1,4 @@
+import { Button } from "@hand-replayer/ui/components/button";
 import { useEffect, useRef, useState } from "react";
 import { pageTheme } from "../theme";
 
@@ -84,18 +85,26 @@ const MESSAGES: Record<State, string> = {
 	loading: "Loading the check that you're a person…",
 	waiting: "",
 	passed: "",
-	// Not "reload": a reload loses the hand that is being saved.
+	// Not "reload": a reload loses the hand that is being saved. Not "close
+	// this" either: after a save that got no answer, closing the dialog drops
+	// the edit token that is the only way to that hand's link (issue #133), so
+	// the check is tried again in place, with `RETRY`.
 	failed:
-		"The check that you're a person didn't work. Close this and open it again to try once more; the hand stays on the page.",
+		"The check that you're a person didn't work. Try it again; the hand stays on the page.",
 	blocked:
-		"The check that you're a person couldn't load, so the hand can't be saved. Check the connection, or let challenges.cloudflare.com through if a blocker stops it, then open this again.",
+		"The check that you're a person couldn't load, so the hand can't be saved. Check the connection, or let challenges.cloudflare.com through if a blocker stops it, then try it again.",
 };
+
+/** The button under a failed or blocked check, which draws it again. */
+const RETRY = "Try the check again";
 
 /**
  * The Turnstile widget. Calls `onToken` with a token once the check passes,
  * and with `null` when the token expires or the check fails. A token is good
  * for one save: after a save is tried, draw a new `PersonCheck` (change its
- * `key`) to get another.
+ * `key`) to get another. A check that failed or couldn't load offers "Try the
+ * check again", which draws it again in place (loading Cloudflare's script
+ * again if it never loaded), so whatever holds it stays open.
  */
 export function PersonCheck(props: {
 	onToken: (token: string | null) => void;
@@ -104,7 +113,10 @@ export function PersonCheck(props: {
 	const onToken = useRef(props.onToken);
 	onToken.current = props.onToken;
 	const [state, setState] = useState<State>("loading");
+	// Each round draws the widget once; "Try the check again" starts another.
+	const [round, setRound] = useState(0);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new round draws the widget again
 	useEffect(() => {
 		let gone = false;
 		let widget: string | undefined;
@@ -145,7 +157,7 @@ export function PersonCheck(props: {
 			gone = true;
 			if (widget) window.turnstile?.remove(widget);
 		};
-	}, []);
+	}, [round]);
 
 	const message = MESSAGES[state];
 	return (
@@ -162,6 +174,20 @@ export function PersonCheck(props: {
 						{message}
 					</p>
 				))}
+			{(state === "failed" || state === "blocked") && (
+				<Button
+					variant="outline"
+					size="touch"
+					className="self-start"
+					onClick={() => {
+						onToken.current(null);
+						setState("loading");
+						setRound((n) => n + 1);
+					}}
+				>
+					{RETRY}
+				</Button>
+			)}
 		</div>
 	);
 }

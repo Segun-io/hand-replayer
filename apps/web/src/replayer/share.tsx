@@ -156,12 +156,14 @@ export const NO_ANSWER_NEW =
  * What a refusal says once an earlier save from the same dialog got no
  * answer: its own words, then that the hand may still be there and only this
  * dialog can get its link. After `busy` the save is to be sent again once
- * saving starts again, which its words say is within the hour. Not after
- * `token_used`, which makes the next save a new hand.
+ * saving starts again, which its words say is within the hour. Only a save
+ * that goes through gets that link, since the next one can be refused too
+ * (#132's review, R7). Not after `token_used`, which makes the next save a
+ * new hand.
  */
 export function afterNoAnswer(message: string, code: string | null) {
 	if (code === "token_used") return message;
-	return `${message} The save that got no answer may have gone through. Keep this dialog open and save again${code === "busy" ? " then" : ""}: if it went through, you get its link, not a second copy. Once the dialog is closed, this page can't get that link.`;
+	return `${message} The save that got no answer may have gone through. Keep this dialog open and save again${code === "busy" ? " then" : ""}: if the first save went through, a save that goes through now gets its link, not a second copy. Once the dialog is closed, this page can't get that link.`;
 }
 
 /**

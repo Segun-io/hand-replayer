@@ -17,7 +17,12 @@ import {
 	type WebSocketRoute,
 } from "@playwright/test";
 import { openPaste } from "./paste";
-import { CLOUDFLARE_WAIT, failingCheck, saveInDialog } from "./person-check";
+import {
+	CLOUDFLARE_WAIT,
+	failingCheck,
+	saveInDialog,
+	switchableCheck,
+} from "./person-check";
 import { BACKEND } from "./servers";
 
 // The words, once: the dialog says what a lost answer leaves (issue #129),
@@ -25,7 +30,7 @@ import { BACKEND } from "./servers";
 const NO_ANSWER_NEW =
 	"No answer came from the server, so this page can't tell whether the hand was saved. Save again from this dialog: if the first save went through, a save that goes through now gets its link, not a second copy. If saving is paused, keep this dialog open and save again once it starts again. Once the dialog is closed, this page can't get that link.";
 const afterNoAnswer = (message: string, then = false) =>
-	`${message} The save that got no answer may have gone through. Keep this dialog open and save again${then ? " then" : ""}: if it went through, you get its link, not a second copy. Once the dialog is closed, this page can't get that link.`;
+	`${message} The save that got no answer may have gone through. Keep this dialog open and save again${then ? " then" : ""}: if the first save went through, a save that goes through now gets its link, not a second copy. Once the dialog is closed, this page can't get that link.`;
 // The backend's refusal once the hour's saves are used up, as `hands.ts`
 // words it.
 const BUSY = {
@@ -778,6 +783,51 @@ test("after a lost answer, a save refused as busy still says to keep the dialog 
 	await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
+test("after a lost answer, a person check that fails says nothing about closing the dialog, and tried again in place it lets a save get the hand the first one made (#133)", async ({
+	page,
+}) => {
+	const fail = await switchableCheck(page);
+	const { calls, sent, lost } = await loseFirstAnswer(page);
+	const { dialog, save } = await openSaveDialog(page);
+	// The check drawn for the next attempt fails.
+	await fail(true);
+	await save.click();
+	await expect(dialog).toHaveAccessibleName("The hand may have been saved", {
+		timeout: CLOUDFLARE_WAIT,
+	});
+	expect(lost.publicId).toMatch(/^[0-9A-Za-z]{16}$/);
+	const check = dialog.locator("[data-person-check]");
+	await expect(check).toHaveAttribute("data-person-check", "failed", {
+		timeout: CLOUDFLARE_WAIT,
+	});
+	// Two alerts, the lost answer's and the check's, and neither says to
+	// close the dialog, which would drop the token that gets the hand's link.
+	await expect(dialog.getByRole("alert")).toHaveText([
+		NO_ANSWER_NEW,
+		"The check that you're a person didn't work. Try it again; the hand stays on the page.",
+	]);
+	for (const alert of await dialog.getByRole("alert").allTextContents())
+		expect(alert).not.toMatch(/\b(close|open) (this|it)\b/i);
+	await expect(save).toBeDisabled();
+
+	// Tried again in place, the check passes, and the save gets the first hand.
+	await fail(false);
+	await dialog.getByRole("button", { name: "Try the check again" }).click();
+	await expect(check).toHaveAttribute("data-person-check", "passed", {
+		timeout: CLOUDFLARE_WAIT,
+	});
+	await expect(dialog.getByRole("alert")).toHaveText([NO_ANSWER_NEW]);
+	await saveInDialog(dialog);
+	const link = await savedLink(dialog);
+	expect(calls.count).toBe(2);
+	expect(sent[1].editToken).toBe(sent[0].editToken);
+	expect(link.slice(-16)).toBe(lost.publicId);
+	expect(await editTokens(page)).toEqual({
+		[link.slice(-16)]: sent[0].editToken,
+	});
+	await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("after a lost answer, a dialog opened again saves a new hand, as its message says (#129)", async ({
 	page,
 }) => {
@@ -1060,8 +1110,14 @@ test("Save waits for the person check, and says so when Cloudflare can't be reac
 	await expect(
 		dialog.getByRole("button", { name: "Save", exact: true }),
 	).toBeDisabled();
-	// Closing and opening again tries again.
+	await expect(dialog.getByRole("alert")).not.toContainText(/close|open this/i);
+	// "Try the check again" loads it again in place, and so does closing and
+	// opening the dialog again.
 	await page.unroute(CLOUDFLARE);
+	await dialog.getByRole("button", { name: "Try the check again" }).click();
+	await expect(
+		dialog.getByRole("button", { name: "Save", exact: true }),
+	).toBeEnabled({ timeout: CLOUDFLARE_WAIT });
 	await dialog.getByRole("button", { name: "Cancel" }).click();
 	await page.getByRole("button", { name: "Save & share" }).click();
 	await expect(

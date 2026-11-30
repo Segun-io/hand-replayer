@@ -45,3 +45,35 @@ export async function failingCheck(page: Page) {
 		},
 	);
 }
+
+/**
+ * Like `failingCheck`, but switchable: a widget drawn while `fail(true)` is
+ * in force gets the always-blocks test site key, and one drawn after
+ * `fail(false)` the always-pass key the page has. A widget already drawn
+ * keeps the key it was drawn with. Set it up before the save dialog opens.
+ */
+export async function switchableCheck(page: Page) {
+	await page.route(
+		/^https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/,
+		async (route) => {
+			const response = await route.fetch();
+			const body = `${await response.text()}
+;(() => {
+	const turnstile = window.turnstile;
+	const render = turnstile.render.bind(turnstile);
+	turnstile.render = (element, options) =>
+		render(
+			element,
+			window.__failCheck
+				? { ...options, sitekey: "2x00000000000000000000AB" }
+				: options,
+		);
+})();`;
+			await route.fulfill({ response, body });
+		},
+	);
+	return (on: boolean) =>
+		page.evaluate((on) => {
+			(window as { __failCheck?: boolean }).__failCheck = on;
+		}, on);
+}
