@@ -242,6 +242,7 @@ Tokens are named by role, in `packages/table/src/theme.ts`. Ratios are WCAG cont
 | Text on tag (earlier tags, earlier all-in, run marks) | 10.9 | 12.9 |
 | Muted on tag (earlier fold; the rank and suit of a folded player's shown card) | 5.7 | 5.0 |
 | Text on plate, muted on plate (the to-act callout's values and labels) | 15.5, 8.1 | 16.6, 6.5 |
+| Accent border of the to-act callout on felt, on background (not text) | 5.2, 10.1 | 3.8, 4.4 |
 | Text on background (stats values) | 16.5 | 14.6 |
 | Muted on background (stats labels) | 8.6 | 5.7 |
 | Spade, heart, diamond, club on card face | 16.7, 5.1, 5.7, 5.1 | 17.7, 5.4, 6.0, 5.4 |
