@@ -349,12 +349,12 @@ for (const [name, viewport] of [
 			await way.click();
 			await expect(showAllCards(page)).toHaveAttribute("aria-pressed", "true");
 			await expect(showAllCards(page)).toBeFocused();
-			// And Stats with it, as the board's button turns it on.
+			// Stats is a toggle of its own, and stays off.
 			await expect(
 				page
 					.getByRole("group", { name: "Cards and stats" })
 					.getByRole("button", { name: "Stats" }),
-			).toHaveAttribute("aria-pressed", "true");
+			).toHaveAttribute("aria-pressed", "false");
 			// The page may move by the lines the sentence loses, where it was
 			// scrolled to its end, but not to the switch.
 			await expect(cell(page, 3, "equity")).toBeInViewport();
@@ -493,8 +493,8 @@ for (const [name, viewport] of [
 			const figures = stats(timeline.states, raise.state, mtt);
 			if (!figures.facing) throw new Error("Nobody faces the raise");
 			// The canvas's description names the player to act. The figures
-			// are on the board with Stats, which comes on with Show all cards,
-			// and the description says them then too.
+			// are on the board with Stats, which needs no card face up, and the
+			// description says them then too.
 			const words = `Effective ${formatAmount(figures.effectiveStack ?? 0, mtt)}, SPR ${formatRatio(figures.spr)}, to call ${formatAmount(figures.facing.toCall, mtt)}, pot odds ${formatRatio(figures.facing.potOdds, "percent")}, bet size ${formatRatio(figures.facing.betPct, "percent")}.`;
 			expect(words).toBe(
 				"Effective 19,164, SPR 23.5, to call 1,100, pot odds 31.5%, bet size 33.5%.",
@@ -502,7 +502,10 @@ for (const [name, viewport] of [
 			await expect(table(page)).toHaveAccessibleName(
 				/ To act: HRdoc_Gil, UTG\+1\.$/,
 			);
-			await showAllCards(page).click();
+			await page
+				.getByRole("group", { name: "Cards and stats" })
+				.getByRole("button", { name: "Stats" })
+				.click();
 			await expect(table(page)).toHaveAccessibleName(
 				new RegExp(
 					` To act: HRdoc_Gil, UTG\\+1\\. ${words.replace(/[.+%]/g, "\\$&")}$`,

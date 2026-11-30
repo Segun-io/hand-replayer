@@ -158,10 +158,9 @@ test("a hand in Swiss francs at 360px draws every stack whole and the equity on 
 
 	// Every hand the record knows face up from the deal: the hero's kings and
 	// the hijack's aces, so two plates have an equity on every step.
-	// Stats comes on with it; off, so the table is drawn at its usual size.
+	// Stats stays off, so the table is drawn at its usual size.
 	const board = page.getByRole("group", { name: "Cards and stats" });
 	await board.getByRole("button", { name: "Show all cards" }).click();
-	await board.getByRole("button", { name: "Stats" }).click();
 	await expect(board.getByRole("button", { name: "Stats" })).toHaveAttribute(
 		"aria-pressed",
 		"false",

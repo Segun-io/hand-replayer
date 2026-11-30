@@ -132,13 +132,10 @@ export function ReplayView(props: {
 	// page. The choice lives here and nowhere else: not in the hand, a link or
 	// the browser's storage, so it never changes what another viewer sees.
 	const [showAll, setShowAll] = useState(false);
-	// Stats on the board: on with Show all cards, and only while it is on.
-	// Kept in the page alone, as Show all cards is.
+	// Stats on the board, a toggle of its own: the to-act figures read no
+	// hole card, so they need no card face up. Kept in the page alone, as
+	// Show all cards is.
 	const [statsOn, setStatsOn] = useState(false);
-	const onShowAll = useCallback((on: boolean) => {
-		setShowAll(on);
-		setStatsOn(on);
-	}, []);
 	const [speed, setSpeed] = useState<Speed>(1);
 	const [exporting, setExporting] = useState<"text" | "video" | null>(null);
 	// "More actions" is drawn only below 768px. A menu still open when the
@@ -329,8 +326,8 @@ export function ReplayView(props: {
 					anonymize={anonymize}
 					onAnonymize={setAnonymize}
 					showAll={showAll}
-					onShowAll={onShowAll}
-					stats={showAll && statsOn}
+					onShowAll={setShowAll}
+					stats={statsOn}
 					onStats={setStatsOn}
 					speed={speed}
 					onSpeed={setSpeed}
@@ -361,7 +358,7 @@ function Replay(props: {
 	onAnonymize: (anonymize: boolean) => void;
 	/** Every known hand face up from the deal; `timeline` is built for it. */
 	showAll: boolean;
-	/** Turns Show all cards on or off, and Stats with it. */
+	/** Turns Show all cards on or off; Stats stays as it was. */
 	onShowAll: (showAll: boolean) => void;
 	/** The to-act figures on the board, beside the seat to act. */
 	stats: boolean;
@@ -690,8 +687,8 @@ function Toggle(props: {
 const BOARD_CONTROLS = "Cards and stats";
 
 /**
- * The board's own controls, in a strip on top of the canvas: Show all cards,
- * and while it is on, Stats. A strip and not over the canvas, because the
+ * The board's own controls, in a strip on top of the canvas: Show all cards
+ * and Stats, two toggles that never change each other. A strip and not over the canvas, because the
  * table keeps no corner free: at 360px with nine seats the top-left seat's
  * cards start 97px in.
  */
@@ -711,13 +708,11 @@ function BoardControls(props: {
 				pressed={props.showAll}
 				onPress={props.onShowAll}
 			/>
-			{props.showAll && (
-				<BoardToggle
-					label="Stats"
-					pressed={props.stats}
-					onPress={props.onStats}
-				/>
-			)}
+			<BoardToggle
+				label="Stats"
+				pressed={props.stats}
+				onPress={props.onStats}
+			/>
 		</fieldset>
 	);
 }

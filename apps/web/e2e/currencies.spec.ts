@@ -215,6 +215,7 @@ for (const c of CASES)
 		// the pot with the raise in, and the raise to call.
 		const board = page.getByRole("group", { name: "Cards and stats" });
 		await board.getByRole("button", { name: "Show all cards" }).click();
+		await board.getByRole("button", { name: "Stats" }).click();
 		await expect(board.getByRole("button", { name: "Stats" })).toHaveAttribute(
 			"aria-pressed",
 			"true",

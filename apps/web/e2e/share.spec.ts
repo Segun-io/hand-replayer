@@ -324,9 +324,9 @@ test("a saved hand opens with cards hidden for every viewer, and one viewer's sw
 	const hidden = async (p: Page) => {
 		await expect(table(p)).toHaveAttribute("data-step", "0");
 		await expect(showAll(p)).toHaveAttribute("aria-pressed", "false");
-		await expect(board(p).getByRole("button", { name: "Stats" })).toHaveCount(
-			0,
-		);
+		await expect(
+			board(p).getByRole("button", { name: "Stats" }),
+		).toHaveAttribute("aria-pressed", "false");
 		await faceUp(p).toEqual([8]);
 		await expect(cell(p, 5, "equity")).toHaveText("");
 	};
@@ -380,36 +380,29 @@ test("a saved hand opens with cards hidden for every viewer, and one viewer's sw
 		await expect(table(viewer)).not.toHaveAttribute("data-turn-seat");
 		const turnSeat = () =>
 			expect(table(viewer)).toHaveAttribute("data-turn-seat", String(actor));
-		await showAll(viewer).click();
-		await faceUp(viewer).toEqual([5, 8]);
-		// With Stats on the board, as on the page: the callout beside the seat
-		// to act, off and on again by itself while the cards stay up.
+		// Stats on the board, as on the page, with the cards hidden: the
+		// callout beside the seat to act, and no card turned up.
 		const stats = board(viewer).getByRole("button", { name: "Stats" });
-		await expect(stats).toHaveAttribute("aria-pressed", "true");
-		await turnSeat();
-		await stats.click();
-		await expect(stats).toHaveAttribute("aria-pressed", "false");
-		await expect(table(viewer)).not.toHaveAttribute("data-turn-seat");
-		await faceUp(viewer).toEqual([5, 8]);
 		await stats.click();
 		await expect(stats).toHaveAttribute("aria-pressed", "true");
 		await turnSeat();
-		await faceUp(viewer).toEqual([5, 8]);
-		// Show all cards off with Stats on: the cards, the callout and the
-		// Stats button go.
-		await showAll(viewer).click();
-		await expect(stats).toHaveCount(0);
-		await expect(table(viewer)).not.toHaveAttribute("data-turn-seat");
 		await faceUp(viewer).toEqual([8]);
-		// Stats off, then Show all cards off and on: Stats comes on again.
+		// Show all cards on and off leaves Stats on.
+		await showAll(viewer).click();
+		await faceUp(viewer).toEqual([5, 8]);
+		await expect(stats).toHaveAttribute("aria-pressed", "true");
+		await turnSeat();
+		await showAll(viewer).click();
+		await faceUp(viewer).toEqual([8]);
+		await expect(stats).toHaveAttribute("aria-pressed", "true");
+		await turnSeat();
+		// Stats off leaves the cards as they are.
 		await showAll(viewer).click();
 		await stats.click();
 		await expect(stats).toHaveAttribute("aria-pressed", "false");
-		await showAll(viewer).click();
-		await expect(stats).toHaveCount(0);
-		await showAll(viewer).click();
-		await expect(stats).toHaveAttribute("aria-pressed", "true");
-		await turnSeat();
+		await expect(table(viewer)).not.toHaveAttribute("data-turn-seat");
+		await faceUp(viewer).toEqual([5, 8]);
+		await expect(showAll(viewer)).toHaveAttribute("aria-pressed", "true");
 	} finally {
 		await other.close();
 	}
