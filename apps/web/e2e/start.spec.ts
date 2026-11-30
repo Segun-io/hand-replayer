@@ -550,103 +550,115 @@ test.describe("at 360px", () => {
 
 // The top bar's focus outline (docs/design/replayer.md, "Top bar"): whole at
 // every width, and drawn the same way for every control in the bar.
-test("every control in the top bar shows its whole focus outline, the same way on every page, at 360px, 768px and 1440px", async ({
+test("every control in the top bar shows its whole focus outline on every page at 360px, 768px, 1024px and 1440px in dark and light themes", async ({
 	page,
 	context,
 }) => {
+	// Every page at four widths, once in each theme: twice the walk it was in
+	// the dark theme alone, which ran past the 30 s default on CI (4e33382).
+	test.slow();
 	const hand = await saveDirectly();
 	await holdEditToken(context, hand);
 
-	for (const [width, height] of [
-		[360, 740],
-		[768, 1024],
-		[1440, 900],
-	]) {
-		await page.setViewportSize({ width, height });
-		const inside = width < 1024;
-		const at = (name: string) => `${name}, at ${width}px`;
+	for (const themeName of ["dark", "light"] as const) {
+		for (const [width, height] of [
+			[360, 740],
+			[768, 1024],
+			[1024, 768],
+			[1440, 900],
+		]) {
+			await page.setViewportSize({ width, height });
+			const inside = width < 1024;
+			const at = (name: string) => `${name}, at ${width}px`;
 
-		/** Tabs through the bar from the wordmark; gives what was drawn. */
-		const throughTheBar = async () => {
-			// The focus comes to the wordmark from the keyboard, as it shows.
-			await wordmark(page).focus();
-			await page.keyboard.press("Tab");
-			await page.keyboard.press("Shift+Tab");
-			const seen: string[] = [];
-			for (;;) {
-				const outline = await focusOutline(page);
-				if (!outline.inBar) break;
-				seen.push(outline.name);
-				const control = at(outline.name);
-				expect(outline.visible, control).toBe(true);
-				expect([outline.style, outline.width], control).toEqual([
-					"solid",
-					"2px",
-				]);
-				// Inside the box where the bar is 48px tall, 2px off from 1024px.
-				// Inside an accent fill it is 3px further in, so that a rim of
-				// the fill stands around it.
-				expect(outline.offset, control).toBe(
-					!inside ? "2px" : outline.accentFill ? "-5px" : "-2px",
-				);
-				// Never past the top or the sides of the page.
-				expect(outline.top, control).toBeGreaterThanOrEqual(0);
-				expect(outline.left, control).toBeGreaterThanOrEqual(0);
-				expect(outline.right, control).toBeLessThanOrEqual(width);
-				// A 44px target.
-				expect(outline.height, control).toBeGreaterThanOrEqual(44);
-				// The accent; inside an accent fill, that fill's text colour.
-				expect(outline.colour, control).toBe(
-					inside && outline.accentFill ? outline.text : css(themes.dark.accent),
-				);
+			/** Tabs through the bar from the wordmark; gives what was drawn. */
+			const throughTheBar = async () => {
+				// The focus comes to the wordmark from the keyboard, as it shows.
+				await wordmark(page).focus();
 				await page.keyboard.press("Tab");
-			}
-			return seen;
-		};
-		const theme = "the theme control";
+				await page.keyboard.press("Shift+Tab");
+				const seen: string[] = [];
+				for (;;) {
+					const outline = await focusOutline(page);
+					if (!outline.inBar) break;
+					seen.push(outline.name);
+					const control = at(outline.name);
+					expect(outline.visible, control).toBe(true);
+					expect([outline.style, outline.width], control).toEqual([
+						"solid",
+						"2px",
+					]);
+					// Inside the box where the bar is 48px tall, 2px off from 1024px.
+					// Inside an accent fill it is 3px further in, so that a rim of
+					// the fill stands around it.
+					expect(outline.offset, control).toBe(
+						!inside ? "2px" : outline.accentFill ? "-5px" : "-2px",
+					);
+					// Never past the top or the sides of the page.
+					expect(outline.top, control).toBeGreaterThanOrEqual(0);
+					expect(outline.left, control).toBeGreaterThanOrEqual(0);
+					expect(outline.right, control).toBeLessThanOrEqual(width);
+					// A 44px target.
+					expect(outline.height, control).toBeGreaterThanOrEqual(44);
+					// The accent; inside an accent fill, that fill's text colour.
+					expect(outline.colour, control).toBe(
+						inside && outline.accentFill
+							? outline.text
+							: css(themes[themeName].accent),
+					);
+					await page.keyboard.press("Tab");
+				}
+				return seen;
+			};
+			const theme = "the theme control";
 
-		await openStart(page);
-		expect(await throughTheBar()).toEqual(["Hand Replayer", theme]);
+			await openStart(page);
+			const switchTheme = page.getByRole("button", {
+				name: `Switch to ${themeName} theme`,
+			});
+			if (await switchTheme.count()) await switchTheme.click();
+			expect(await throughTheBar()).toEqual(["Hand Replayer", theme]);
 
-		const paste = await openPaste(page);
-		expect(await throughTheBar()).toEqual(["Hand Replayer", theme]);
-		await paste.fill(mttText);
-		await page.getByRole("button", { name: "Replay hand" }).click();
-		await expect(table(page)).toHaveAttribute("data-step", "0");
-		expect(await throughTheBar()).toEqual([
-			"Hand Replayer",
-			"New hand",
-			"Save & share",
-			theme,
-		]);
+			const paste = await openPaste(page);
+			expect(await throughTheBar()).toEqual(["Hand Replayer", theme]);
+			await paste.fill(mttText);
+			await page.getByRole("button", { name: "Replay hand" }).click();
+			await expect(table(page)).toHaveAttribute("data-step", "0");
+			expect(await throughTheBar()).toEqual([
+				"Hand Replayer",
+				"New hand",
+				"Save & share",
+				theme,
+			]);
 
-		// The editor's Save is the bar's one accent fill.
-		await page.goto("/new");
-		await expect(editor(page)).toBeVisible();
-		expect(await throughTheBar()).toEqual([
-			"Hand Replayer",
-			"Save & share",
-			theme,
-		]);
+			// The editor's Save is the bar's one accent fill.
+			await page.goto("/new");
+			await expect(editor(page)).toBeVisible();
+			expect(await throughTheBar()).toEqual([
+				"Hand Replayer",
+				"Save & share",
+				theme,
+			]);
 
-		// The fullest bar: the browser that saved the hand has three buttons.
-		await page.goto(`/h/${hand.publicId}`);
-		await expect(table(page)).toHaveAttribute("data-step", "0");
-		expect(await throughTheBar()).toEqual([
-			"Hand Replayer",
-			"Edit",
-			"Delete",
-			"Share",
-			theme,
-		]);
+			// The fullest bar: the browser that saved the hand has three buttons.
+			await page.goto(`/h/${hand.publicId}`);
+			await expect(table(page)).toHaveAttribute("data-step", "0");
+			expect(await throughTheBar()).toEqual([
+				"Hand Replayer",
+				"Edit",
+				"Delete",
+				"Share",
+				theme,
+			]);
 
-		await page.goto(`/h/${hand.publicId}/edit`);
-		await expect(editor(page)).toBeVisible();
-		expect(await throughTheBar()).toEqual([
-			"Hand Replayer",
-			"Cancel",
-			"Save changes",
-			theme,
-		]);
+			await page.goto(`/h/${hand.publicId}/edit`);
+			await expect(editor(page)).toBeVisible();
+			expect(await throughTheBar()).toEqual([
+				"Hand Replayer",
+				"Cancel",
+				"Save changes",
+				theme,
+			]);
+		}
 	}
 });
