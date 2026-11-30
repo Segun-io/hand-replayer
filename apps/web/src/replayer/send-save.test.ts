@@ -20,7 +20,9 @@ describe("newEditToken", () => {
 	test("is 32 random bytes as base64url, as the server's tokens are", () => {
 		const tokens = Array.from({ length: 200 }, newEditToken);
 		for (const token of tokens) {
-			expect(token).toMatch(/^[0-9A-Za-z_-]{43}$/);
+			// In the one form `hands:create` accepts: the last character's 2
+			// spare bits clear.
+			expect(token).toMatch(/^[0-9A-Za-z_-]{42}[AEIMQUYcgkosw048]$/);
 			const base64 = token.replaceAll("-", "+").replaceAll("_", "/");
 			expect(atob(`${base64}=`)).toHaveLength(32);
 		}

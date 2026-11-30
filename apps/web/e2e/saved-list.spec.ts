@@ -626,11 +626,22 @@ test("after Save & share the start screen lists the hand with its title; opening
 	// two calls that need it.
 	for (const address of sent.addresses)
 		expect(address).not.toContain(editToken);
+	const withToken = sent.bodies.filter(({ body }) => body.includes(editToken));
 	expect(
-		sent.bodies
-			.filter(({ body }) => body.includes(editToken))
-			.map(({ address, body }) => [address, JSON.parse(body).path]),
+		withToken.map(({ address, body }) => [address, JSON.parse(body).path]),
 	).toEqual([[`${BACKEND}/api/action`, "hands:create"]]);
+	// In that save, it is the `editToken` argument and nothing else: once in
+	// the text, not in the record, and gone from the call without it.
+	const [create] = withToken;
+	expect(create.body.split(editToken)).toHaveLength(2);
+	const call = JSON.parse(create.body) as {
+		args: { editToken?: unknown; record?: unknown }[];
+	};
+	expect(call.args).toHaveLength(1);
+	const { editToken: argument, ...rest } = call.args[0];
+	expect(argument).toBe(editToken);
+	expect(JSON.stringify(call.args[0].record)).not.toContain(editToken);
+	expect(JSON.stringify({ ...call, args: [rest] })).not.toContain(editToken);
 	for (const log of sent.logs) expect(log).not.toContain(editToken);
 	const carriers = sent.frames
 		.filter((frame) => frame.includes(editToken))
