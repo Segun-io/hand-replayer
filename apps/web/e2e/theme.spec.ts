@@ -251,8 +251,10 @@ test("with storage blocked the control still works for the visit", async ({
 	await switchTo(page, "light").click();
 	await expectTheme(page, "light");
 	await expectTable(page, "light");
-	// It lasts across the pages of the visit.
-	await page.getByRole("button", { name: "New hand" }).click();
+	// It lasts across the pages of the visit: the start screen, then the
+	// editor from it (the paste view has no link to the editor; #163).
+	await page.getByRole("link", { name: "Hand Replayer" }).click();
+	await expectTheme(page, "light");
 	await page.getByRole("link", { name: "Build a hand" }).click();
 	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
 	await expectTheme(page, "light");
