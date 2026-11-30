@@ -175,7 +175,7 @@ export function afterNoAnswer(message: string, code: string | null) {
  * about it.
  */
 export const TOKEN_USED_NEW =
-	"This save's edit token already belongs to another hand, so the hand wasn't saved. Save again: the next save makes a new hand, with an edit token of its own.";
+	"This save's edit token already belongs to another hand, so the hand wasn't saved. Save again: the next save that goes through makes a new hand, with an edit token of its own.";
 
 /**
  * "Save & share" in the replay of a pasted hand. Opens the dialog, where the

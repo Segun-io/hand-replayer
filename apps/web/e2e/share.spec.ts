@@ -40,7 +40,7 @@ const TOKEN_USED = {
 		"This save's edit token already belongs to another hand, so the hand wasn't saved. Close the dialog and save again.",
 };
 const TOKEN_USED_NEW =
-	"This save's edit token already belongs to another hand, so the hand wasn't saved. Save again: the next save makes a new hand, with an edit token of its own.";
+	"This save's edit token already belongs to another hand, so the hand wasn't saved. Save again: the next save that goes through makes a new hand, with an edit token of its own.";
 // The backend's refusal once the hour's saves are used up, as `hands.ts`
 // words it.
 const BUSY = {
