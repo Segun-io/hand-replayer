@@ -12,7 +12,12 @@ import {
 	replay,
 	stats,
 } from "@hand-replayer/engine";
-import { buildTimeline, plateForm, themes } from "@hand-replayer/table";
+import {
+	buildTimeline,
+	plateForm,
+	themes,
+	timingAt,
+} from "@hand-replayer/table";
 import { foldShows, foldShowsLate } from "@hand-replayer/table/fixtures";
 import { expect, type Page, test } from "@playwright/test";
 import { openPaste } from "./paste";
@@ -616,6 +621,45 @@ test("the plates write equity in one form for the whole hand: it changes with th
 	await page.keyboard.press("b");
 	await expect(page.getByRole("switch", { name: "BB" })).not.toBeChecked();
 	await form("decimal");
+});
+
+test("Play at 1× keeps betting actions longer than folds", async ({ page }) => {
+	await replayHand(page, mttText);
+	const timeline = buildTimeline(mtt);
+	const action = timeline.frames.find(
+		(f) => timingAt(timeline, f.step) === "action",
+	);
+	const fold = timeline.frames.find(
+		(f) => timingAt(timeline, f.step) === "fold",
+	);
+	if (!action || !fold) throw new Error("Expected a betting action and a fold");
+	const last = Math.max(action.step, fold.step) + 1;
+	const canvas = table(page);
+	const observed = canvas.evaluate(
+		(element, lastStep) =>
+			new Promise<Record<number, number>>((resolve) => {
+				const times: Record<number, number> = {};
+				const observer = new MutationObserver(() => {
+					const step = Number(element.getAttribute("data-step"));
+					times[step] ??= performance.now();
+					if (step >= lastStep) {
+						observer.disconnect();
+						resolve(times);
+					}
+				});
+				observer.observe(element, {
+					attributes: true,
+					attributeFilter: ["data-step"],
+				});
+			}),
+		last,
+	);
+	await page.getByRole("button", { name: "Play", exact: true }).click();
+	const times = await observed;
+	for (const frame of [action, fold]) {
+		const elapsed = times[frame.step + 1] - times[frame.step];
+		expect(Math.abs(elapsed - (frame.end - frame.start))).toBeLessThan(250);
+	}
 });
 
 test("the keyboard steps, plays and switches to big blinds", async ({

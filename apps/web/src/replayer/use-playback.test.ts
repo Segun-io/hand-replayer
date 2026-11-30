@@ -88,7 +88,7 @@ describe("Play under reduced motion", () => {
 		).toEqual([
 			["deal", 800],
 			["posts", 700],
-			["action", 800],
+			["action", 1600],
 			["street", 1300],
 			["fold", 600],
 		]);
