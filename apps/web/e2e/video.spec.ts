@@ -15,6 +15,7 @@ import {
 	Input,
 	type InputVideoTrack,
 } from "mediabunny";
+import { chooseExport } from "./export-menu";
 import { openPaste } from "./paste";
 import { TEST_TOKEN } from "./person-check";
 import { BACKEND } from "./servers";
@@ -64,7 +65,7 @@ async function pasteHand(page: Page, text: string) {
 
 /** Opens the export dialog and sets it up. */
 async function setUp(page: Page, ratio: string, speed: number) {
-	await page.getByRole("button", { name: "Export video" }).click();
+	await chooseExport(page, "Video");
 	const dialog = page.getByRole("dialog", { name: "Export video" });
 	await dialog.getByRole("radio", { name: ratio }).check();
 	await dialog.getByLabel("Speed").selectOption(String(speed));
@@ -162,7 +163,7 @@ test("a saved hand with a note exports as a 9:16 H.264 MP4 of the replay's lengt
 	await expect(table(page)).toHaveAttribute("data-step", "0");
 	// The dialog's "Show all cards" and "Stats" start as the page's are: off
 	// when the page opens, on once the viewer switched them on.
-	await page.getByRole("button", { name: "Export video" }).click();
+	await chooseExport(page, "Video");
 	for (const name of ["Show all cards", "Stats"])
 		await expect(
 			page.getByRole("dialog").getByRole("switch", { name }),

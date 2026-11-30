@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { type HandRecord, parsePokerStars } from "@hand-replayer/engine";
 import { type ThemeName, themes } from "@hand-replayer/table";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { chooseExport } from "./export-menu";
 import { openPaste, openStart } from "./paste";
 import { CLOUDFLARE_WAIT, TEST_TOKEN } from "./person-check";
 import { BACKEND } from "./servers";
@@ -404,7 +405,7 @@ test("the video export's theme starts at the page's, and the person check is dra
 			() => (window as unknown as { __widgetThemes: unknown[] }).__widgetThemes,
 		);
 	const check = async (theme: ThemeName) => {
-		await page.getByRole("button", { name: "Export video" }).click();
+		await chooseExport(page, "Video");
 		const video = page.getByRole("dialog");
 		await expect(video.getByLabel("Theme")).toHaveValue(theme);
 		await video.getByRole("button", { name: "Close" }).click();

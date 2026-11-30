@@ -124,7 +124,7 @@ function download(text: string, name: string) {
 }
 
 /**
- * The "Export text" dialog, opened from the replay's top bar or its "More
+ * The "Export text" dialog, opened from the replay's "Export" menu or its "More
  * actions" menu: the hand as PokerStars or GGPoker hand-history text, to
  * copy or download, with what GTO Wizard may make of it and where the text
  * is known to differ from the site's.

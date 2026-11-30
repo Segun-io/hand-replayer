@@ -8,6 +8,7 @@ import {
 	parsePokerStars,
 } from "@hand-replayer/engine";
 import { expect, type Page, test } from "@playwright/test";
+import { chooseExport } from "./export-menu";
 import { openPaste } from "./paste";
 
 const read = (path: string) =>
@@ -60,7 +61,7 @@ async function replayHand(page: Page, text: string) {
 }
 
 async function openExport(page: Page) {
-	await page.getByRole("button", { name: "Export text" }).click();
+	await chooseExport(page, "Text");
 	const dialog = page.getByRole("dialog", { name: "Export hand history" });
 	await expect(dialog).toBeVisible();
 	return dialog;
