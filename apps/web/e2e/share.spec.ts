@@ -7,7 +7,7 @@ import {
 	parsePokerStars,
 	replay,
 } from "@hand-replayer/engine";
-import { buildTimeline } from "@hand-replayer/table";
+import { buildTimeline, sceneAt } from "@hand-replayer/table";
 import {
 	expect,
 	type Locator,
@@ -360,18 +360,56 @@ test("a saved hand opens with cards hidden for every viewer, and one viewer's sw
 		await hidden(viewer);
 		await viewer.goto(`${path.replace("/h/", "/embed/")}?cards=all&showAll=1`);
 		await hidden(viewer);
+		// On a step with a seat to act, so the callout has somewhere to be.
+		const timeline = buildTimeline(mtt);
+		const acting = timeline.frames.find((f) =>
+			sceneAt(timeline, f.settled).seats.some((s) => s.toAct),
+		);
+		const actor = acting
+			? sceneAt(timeline, acting.settled).seats.find((s) => s.toAct)?.seat
+			: undefined;
+		if (!acting || actor === undefined)
+			throw new Error("Expected a step with a seat to act");
+		await viewer
+			.getByRole("slider", { name: "Step" })
+			.fill(String(acting.step));
+		await expect(table(viewer)).toHaveAttribute(
+			"data-step",
+			String(acting.step),
+		);
+		await expect(table(viewer)).not.toHaveAttribute("data-turn-seat");
+		const turnSeat = () =>
+			expect(table(viewer)).toHaveAttribute("data-turn-seat", String(actor));
 		await showAll(viewer).click();
 		await faceUp(viewer).toEqual([5, 8]);
-		// With Stats on the board, as on the page: off and on again by itself.
+		// With Stats on the board, as on the page: the callout beside the seat
+		// to act, off and on again by itself while the cards stay up.
 		const stats = board(viewer).getByRole("button", { name: "Stats" });
 		await expect(stats).toHaveAttribute("aria-pressed", "true");
+		await turnSeat();
 		await stats.click();
 		await expect(stats).toHaveAttribute("aria-pressed", "false");
+		await expect(table(viewer)).not.toHaveAttribute("data-turn-seat");
 		await faceUp(viewer).toEqual([5, 8]);
+		await stats.click();
+		await expect(stats).toHaveAttribute("aria-pressed", "true");
+		await turnSeat();
+		await faceUp(viewer).toEqual([5, 8]);
+		// Show all cards off with Stats on: the cards, the callout and the
+		// Stats button go.
+		await showAll(viewer).click();
+		await expect(stats).toHaveCount(0);
+		await expect(table(viewer)).not.toHaveAttribute("data-turn-seat");
+		await faceUp(viewer).toEqual([8]);
+		// Stats off, then Show all cards off and on: Stats comes on again.
+		await showAll(viewer).click();
+		await stats.click();
+		await expect(stats).toHaveAttribute("aria-pressed", "false");
 		await showAll(viewer).click();
 		await expect(stats).toHaveCount(0);
 		await showAll(viewer).click();
 		await expect(stats).toHaveAttribute("aria-pressed", "true");
+		await turnSeat();
 	} finally {
 		await other.close();
 	}
@@ -403,6 +441,9 @@ test("the editor's preview shows every card that was entered, from the deal, wit
 	).toHaveCount(0);
 	await expect(
 		page.getByRole("button", { name: "Show all cards" }),
+	).toHaveCount(0);
+	await expect(
+		page.getByRole("switch", { name: "Show all cards" }),
 	).toHaveCount(0);
 });
 

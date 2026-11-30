@@ -162,6 +162,10 @@ test("a hand in Swiss francs at 360px draws every stack whole and the equity on 
 	const board = page.getByRole("group", { name: "Cards and stats" });
 	await board.getByRole("button", { name: "Show all cards" }).click();
 	await board.getByRole("button", { name: "Stats" }).click();
+	await expect(board.getByRole("button", { name: "Stats" })).toHaveAttribute(
+		"aria-pressed",
+		"false",
+	);
 	await expect(table(page)).not.toHaveAttribute("data-turn-seat");
 	const slider = page.getByRole("slider", { name: "Step" });
 	const last = timeline.frames.length - 1;

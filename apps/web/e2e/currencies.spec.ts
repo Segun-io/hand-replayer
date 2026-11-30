@@ -235,6 +235,10 @@ for (const c of CASES)
 		).toBe(true);
 		// Stats off again, so the table below is drawn at its usual size.
 		await board.getByRole("button", { name: "Stats" }).click();
+		await expect(board.getByRole("button", { name: "Stats" })).toHaveAttribute(
+			"aria-pressed",
+			"false",
+		);
 		await expect(table(page)).not.toHaveAttribute("data-turn-seat");
 
 		// The table: every seat's stack, none of them past its plate's edge.
