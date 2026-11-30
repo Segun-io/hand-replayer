@@ -56,7 +56,7 @@ type Phase =
 			name: string;
 			size: number;
 			duration: number;
-			/** False when equity was asked for and some of it couldn't be worked out. */
+			/** False when some of the equity couldn't be worked out. */
 			equityComplete: boolean;
 	  }
 	| { kind: "failed"; message: string };
@@ -80,6 +80,8 @@ export function ExportVideoDialog(props: {
 	units: Units;
 	anonymize: boolean;
 	showAll: boolean;
+	/** The page's Stats: the to-act callout beside the seat to act. */
+	stats: boolean;
 	speed: Speed;
 	theme: ThemeName;
 	onClose: () => void;
@@ -103,7 +105,8 @@ export function ExportVideoDialog(props: {
 	const [units, setUnits] = useState<Units>(props.units);
 	const [anonymize, setAnonymize] = useState(props.anonymize);
 	const [notes, setNotes] = useState(true);
-	const [stats, setStats] = useState(true);
+	// Stats starts as the page has it, as Show all cards does.
+	const [stats, setStats] = useState(props.stats);
 	const [theme, setTheme] = useState<ThemeName>(props.theme);
 	const [phase, setPhase] = useState<Phase>({ kind: "setup" });
 	const [mode, setMode] = useState<ExportMode | null>(null);
@@ -176,16 +179,12 @@ export function ExportVideoDialog(props: {
 			].join(" ");
 			await loadTableFonts(text);
 			if (signal.aborted) return;
-			let equity: Awaited<ReturnType<typeof equityByStep>> = {
-				bySeat: [],
-				complete: true,
-			};
-			if (stats) {
-				show({ kind: "equity", done: 0, total: 1 });
-				equity = await equityByStep(timeline, signal, (done, total) =>
-					show({ kind: "equity", done, total }),
-				);
-			}
+			// Equity is on the plates whatever Stats is, as on the page, from
+			// the step that has two hands face up (`spotAt`).
+			show({ kind: "equity", done: 0, total: 1 });
+			const equity = await equityByStep(timeline, signal, (done, total) =>
+				show({ kind: "equity", done, total }),
+			);
 			const options = {
 				ratio,
 				speed,
@@ -321,11 +320,7 @@ export function ExportVideoDialog(props: {
 									disabled={!hasNotes}
 									onChange={setNotes}
 								/>
-								<Toggle
-									label="Stats and equity"
-									checked={stats}
-									onChange={setStats}
-								/>
+								<Toggle label="Stats" checked={stats} onChange={setStats} />
 							</div>
 						</div>
 
@@ -334,7 +329,7 @@ export function ExportVideoDialog(props: {
 							{!hasNotes && " · No notes in this hand"}
 						</p>
 
-						{stats && ofRun && (
+						{ofRun && (
 							<Bar>
 								<span className="font-bold">Run twice.</span> The video shows
 								both boards. While a run is dealt and paid, it says along its
@@ -343,7 +338,7 @@ export function ExportVideoDialog(props: {
 							</Bar>
 						)}
 
-						{stats && knownOnly && (
+						{knownOnly && (
 							<Bar>
 								<span className="font-bold">Equity counts known hands.</span>{" "}
 								While players whose cards aren't known are still in, the video
