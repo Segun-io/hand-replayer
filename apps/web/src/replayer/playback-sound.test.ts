@@ -427,7 +427,7 @@ describe("the clock and the to-act bar's hand-off", () => {
 			// Past the hand-off, the next player.
 			while (view.api().t < bet.end - 500) frame(FRAME);
 			expect(view.api().t).toBeLessThan(bet.end);
-		expect(toAct(view.api())).toBe(next);
+			expect(toAct(view.api())).toBe(next);
 		},
 	);
 
