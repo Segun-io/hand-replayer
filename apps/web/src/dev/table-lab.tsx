@@ -191,7 +191,22 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 	const t = Math.min(time, timeline.duration);
 	const step = stepAt(timeline, t);
 	const frame = timeline.frames[step];
-	const scene = useMemo(() => sceneAt(timeline, t), [timeline, t]);
+	// While Play runs, the to-act bar waits for the hand-off as on the page.
+	const scene = useMemo(
+		() =>
+			sceneAt(
+				timeline,
+				t,
+				playing
+					? {
+							speed: 1,
+							reduced: window.matchMedia("(prefers-reduced-motion: reduce)")
+								.matches,
+						}
+					: undefined,
+			),
+		[timeline, t, playing],
+	);
 	const overlayData = useMemo(() => {
 		const data = overlay ? overlayFor(timeline, step, scene, units) : undefined;
 		return initial.note === undefined ? data : { ...data, note: initial.note };

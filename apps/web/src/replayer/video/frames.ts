@@ -190,7 +190,9 @@ export function drawFrame(ctx: Ctx2D, plan: VideoPlan, i: number) {
 export function drawAt(ctx: Ctx2D, plan: VideoPlan, t: number) {
 	const { timeline, options, names, width, height } = plan;
 	const step = stepAt(timeline, t);
-	const scene = sceneAt(timeline, t);
+	// A video plays every step from the top, so the to-act bar waits for the
+	// hand-off in every betting action's hold, as on the page (issue #166).
+	const scene = sceneAt(timeline, t, { speed: options.speed });
 	const row = captionRow(plan);
 	const band = plan.captions.length * row;
 	const overlay: Overlay = {

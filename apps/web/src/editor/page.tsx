@@ -1035,13 +1035,17 @@ function Preview(props: {
 	onSound: (on: boolean) => void;
 }) {
 	const { timeline, playback, names, units, amount } = props;
-	const { t, step, playing } = playback;
+	const { t, step, played, playing } = playback;
 	const { frames } = timeline;
 	const frame = frames[step];
 	const last = frames.length - 1;
 	const theme = usePageTheme();
 	const scrubberId = useId();
-	const scene = useMemo(() => sceneAt(timeline, t), [timeline, t]);
+	// The bar waits for the hand-off in a hold the clock played into.
+	const scene = useMemo(
+		() => sceneAt(timeline, t, played),
+		[timeline, t, played],
+	);
 	// As the replay writes the hand's plates (the table's `plateForm`).
 	const plates = useMemo(() => plateForm(timeline, units), [timeline, units]);
 	const rows = useMemo(
