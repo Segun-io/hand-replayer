@@ -94,8 +94,9 @@ import { ExportVideoDialog } from "./video/export-dialog";
 const STREETS: Street[] = ["preflop", "flop", "turn", "river"];
 
 /** Where the top bar shows the exports itself, and "More actions" is gone
- * (Tailwind's `md`, which `max-md:hidden` and `md:hidden` use below). */
-const WIDE_BAR = "(min-width: 768px)";
+ * (Tailwind's `md`, which `max-md:hidden` and `md:hidden` use below). In
+ * `rem`, as Tailwind writes it, so the two agree at any browser font size. */
+const WIDE_BAR = "(min-width: 48rem)";
 
 /**
  * The replay of one of the pasted hands: the table, the controls under it,

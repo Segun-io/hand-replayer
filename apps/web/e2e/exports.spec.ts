@@ -246,6 +246,31 @@ test.describe("at 360px", () => {
 		]);
 	});
 
+	test("with a larger browser font, More actions follows the bar's own breakpoint: it opens at 800px and closes when the bar shows the exports", async ({
+		page,
+	}) => {
+		// A default font size of 20px puts Tailwind's `md` (48rem) at 960px.
+		const cdp = await page.context().newCDPSession(page);
+		await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20 } });
+		await page.setViewportSize({ width: 800, height: 740 });
+		await replayHand(page);
+		const more = page.getByRole("button", { name: "More actions" });
+		const menu = page.getByRole("menu");
+		await expect(more).toBeVisible();
+		await more.focus();
+		await page.keyboard.press("Enter");
+		await expect(
+			menu.getByRole("menuitem", { name: "Export text" }),
+		).toBeFocused();
+
+		await page.setViewportSize({ width: 1000, height: 740 });
+		await expect(more).toBeHidden();
+		await expect(menu).toHaveCount(0);
+		await expect(
+			bar(page).getByRole("button", { name: "Export text" }),
+		).toBeFocused();
+	});
+
 	test("the exports are in More actions, reached by keyboard with their names, and nothing in the bar overflows or overlaps", async ({
 		context,
 		page,
