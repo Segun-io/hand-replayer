@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { cardText } from "./hand-text";
 import {
+	contentOf,
 	heardOfHand,
 	isTime,
 	type SavedHand,
@@ -84,8 +85,12 @@ function useDetails(url: string, shown: SavedHand[]) {
 				running.current += 1;
 				readHand(url, publicId)
 					.then(
-						(hand): Unread | null =>
-							heardOfHand(publicId, hand) === "unreadable"
+						async (hand): Promise<Unread | null> =>
+							heardOfHand(
+								publicId,
+								hand,
+								hand ? await contentOf(hand.record) : undefined,
+							) === "unreadable"
 								? "unreadable"
 								: null,
 						(): Unread => "failed",

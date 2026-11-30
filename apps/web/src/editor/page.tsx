@@ -418,7 +418,11 @@ export function EditorPage(props: {
 			.catch(() => null);
 		if (at === baseRef.current.at) return baseRef.current.draft;
 		if (!stored || stored.updatedAt !== at) return null;
-		return sent.find((s) => sameAsStored(s.key, stored.record))?.draft ?? null;
+		const mine = sent.find((s) => sameAsStored(s.key, stored.record));
+		// The start screen's list says what the hand is now, and the hand no
+		// longer has the content key it was saved with (issue #164).
+		if (mine) editedHand(target.publicId, stored.record);
+		return mine?.draft ?? null;
 	};
 
 	// The page hears of a version it saved itself: the save is done. Only a
@@ -427,9 +431,13 @@ export function EditorPage(props: {
 	// through.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: runs when a version is found to be this page's own.
 	useEffect(() => {
-		if (!saved || !own || ownAt === null) return;
+		if (!saved || !own || ownAt === null || !now) return;
 		const last = lastSent.current;
 		adopt(ownAt, own.draft);
+		// As for a save that was answered: the start screen's list says what
+		// the hand is now, and the content key it was saved with goes, since
+		// the record is another one now (issue #164).
+		editedHand(saved.publicId, now.record);
 		// A save on its way now is over the old version: refused, it goes
 		// over this one (`isOwn`).
 		if (saving) return;

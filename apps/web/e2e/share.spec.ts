@@ -1337,7 +1337,16 @@ async function linkOnceSaved(dialog: Locator) {
 test("with several hands, Save names the hand, and a hand saved once is shared again when it is picked again, never saved twice (#164)", async ({
 	page,
 }) => {
-	const calls = await routeCreate(page, (route) => route.continue());
+	// The original hand number of each record sent with a save.
+	const sent: unknown[] = [];
+	const calls = await routeCreate(page, (route) => {
+		const { args } = route.request().postDataJSON() as { args: unknown };
+		const [first] = Array.isArray(args) ? args : [args];
+		sent.push(
+			(first as { record?: HandRecord }).record?.source?.originalHandId,
+		);
+		return route.continue();
+	});
 	const picker = await replayThree(page);
 	await picker.selectOption("1");
 	await expect(page.getByRole("button", { name: "Save & share" })).toHaveCount(
@@ -1351,6 +1360,8 @@ test("with several hands, Save names the hand, and a hand saved once is shared a
 	const link = await linkOnceSaved(dialog);
 	await expect(dialog.getByText(HAND_2)).toBeVisible();
 	expect(calls.count).toBe(1);
+	// The record saved is the hand the dialog names (#178's review, R3).
+	expect(sent).toEqual(["999000000302"]);
 	await dialog.getByRole("button", { name: "Close" }).click();
 
 	// The list marks the hand saved, and only that one.
@@ -1375,6 +1386,25 @@ test("with several hands, Save names the hand, and a hand saved once is shared a
 	await expect(
 		dialog.getByRole("button", { name: "Save", exact: true }),
 	).toHaveCount(0);
+	expect(calls.count).toBe(1);
+	await dialog.getByRole("button", { name: "Close" }).click();
+
+	// Below 640px the button shows one word, and its name still says which
+	// hand it saves and whether it is saved (#178's review, R2).
+	await page.setViewportSize({ width: 360, height: 740 });
+	const narrow = page.getByRole("button", {
+		name: "Saved · Share hand 2 of 3",
+		exact: true,
+	});
+	await expect(narrow).toBeVisible();
+	await expect(narrow).toHaveText("Share", { useInnerText: true });
+	await picker.selectOption("2");
+	const next = page.getByRole("button", {
+		name: "Save hand 3 of 3",
+		exact: true,
+	});
+	await expect(next).toBeVisible();
+	await expect(next).toHaveText("Save", { useInnerText: true });
 	expect(calls.count).toBe(1);
 });
 
