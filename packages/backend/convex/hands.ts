@@ -56,8 +56,15 @@ const ERRORS_SHOWN = 5;
 export const MAX_ACTIONS = 1000;
 const PUBLIC_ID_LENGTH = 16;
 const PUBLIC_ID = /^[0-9A-Za-z]{16}$/;
-/** An edit token is 32 random bytes as base64url: 43 characters. */
-const EDIT_TOKEN = /^[0-9A-Za-z_-]{43}$/;
+/**
+ * An edit token is 32 bytes as base64url without padding: 43 characters, the
+ * last of which holds the last 4 bits and 2 bits that are 0, so it is one of
+ * the 16 characters whose value is a multiple of 4. That makes each token the
+ * one canonical text of its 32 bytes. A token made here, or by the page, is
+ * 32 random bytes; one a caller sends can't be shown to be random, and a
+ * caller that sends a guessable one weakens only the hand it saves.
+ */
+const EDIT_TOKEN = /^[0-9A-Za-z_-]{42}[AEIMQUYcgkosw048]$/;
 const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 /** What `update` and `remove` say for an unknown id and a wrong token alike. */
@@ -548,7 +555,7 @@ export const create: RegisteredAction<
  * `{ ok: false }` with no `failure` when the id is taken, so `create` tries
  * another. When a hand already has this token, the call is that save sent
  * again (`create`): it gets that hand's id if the record is the same, and
- * `TOKEN_USED` if not, before anything is counted or written.
+ * `TOKEN_USED` if not, through the hour's guard as a new save (`retried`).
  */
 export const insert = internalMutation({
 	args: { publicId: v.string(), editTokenHash: v.string(), record: v.any() },
@@ -564,7 +571,7 @@ export const insert = internalMutation({
 				q.eq("editTokenHash", editTokenHash),
 			)
 			.first();
-		if (earlier) return sameSave(earlier, record);
+		if (earlier) return retried(ctx, earlier, record);
 		if (await byPublicId(ctx, publicId)) return { ok: false };
 		const admitted = await admit(ctx, record, 0);
 		if (!admitted.ok) return admitted;
@@ -585,27 +592,38 @@ export const insert = internalMutation({
 });
 
 /**
- * A save sent again with the token of a hand it made: that hand, if the
- * record is the one stored, checked as a new save's would be; `TOKEN_USED`
- * if it is any other, or no valid record at all. Neither is counted against
- * the hour or writes anything: the hand was counted when it was stored, and
- * every call still needs a passed person check.
+ * A save sent again with the token of a hand it made. It passes the hour's
+ * guard as a first save does: once the hour is used up it is refused as
+ * `BUSY` with nothing written, before the record is looked at. Otherwise the
+ * record is checked as a new save's would be. The record stored gets that
+ * hand, and counts nothing against the hour or the total: the hand was
+ * counted when it was stored. Any other record, or no valid one, is refused
+ * as `TOKEN_USED` and counted against the hour like a first save's bad
+ * record (`admit`), so a stream of them stops at the ceiling as those do.
+ * The total isn't checked, since a retry stores nothing.
  */
-function sameSave(
+async function retried(
+	ctx: MutationCtx,
 	hand: Doc<"hands">,
 	record: unknown,
-): { ok: true; publicId: string } | { ok: false; failure: Failure } {
+): Promise<{ ok: true; publicId: string } | { ok: false; failure: Failure }> {
+	const counter = await usageOf(ctx);
+	if (counter.usage.savesThisHour >= MAX_SAVES_PER_HOUR)
+		throw new ConvexError(BUSY);
 	let checked: HandRecord | undefined;
 	try {
 		checked = checkRecord(record).record;
 	} catch (error) {
 		if (!(error instanceof Rejected)) throw error;
 	}
-	// Brought to the engine's version, as the record sent now is.
+	// Brought to the engine's version, as the record sent now is, and
+	// compared whatever the order of the keys, which migrating changes.
 	const stored = known(migrate(hand.record));
-	return checked && sameValue(checked, stored)
-		? { ok: true, publicId: hand.publicId }
-		: { ok: false, failure: TOKEN_USED };
+	if (checked && sameValue(checked, stored))
+		return { ok: true, publicId: hand.publicId };
+	counter.usage.savesThisHour += 1;
+	await counter.write();
+	return { ok: false, failure: TOKEN_USED };
 }
 
 /**
