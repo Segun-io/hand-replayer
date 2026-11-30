@@ -77,6 +77,7 @@ import {
 import { player } from "./sound/player";
 import {
 	CardFace,
+	ChevronDownIcon,
 	ExportTextIcon,
 	ExportVideoIcon,
 	field,
@@ -93,7 +94,7 @@ import { ExportVideoDialog } from "./video/export-dialog";
 
 const STREETS: Street[] = ["preflop", "flop", "turn", "river"];
 
-/** Where the top bar shows the exports itself, and "More actions" is gone
+/** Where the top bar shows the Export button, and "More actions" is gone
  * (Tailwind's `md`, which `max-md:hidden` and `md:hidden` use below). In
  * `rem`, as Tailwind writes it, so the two agree at any browser font size. */
 const WIDE_BAR = "(min-width: 48rem)";
@@ -138,22 +139,32 @@ export function ReplayView(props: {
 	const [statsOn, setStatsOn] = useState(false);
 	const [speed, setSpeed] = useState<Speed>(1);
 	const [exporting, setExporting] = useState<"text" | "video" | null>(null);
-	// "More actions" is drawn only below 768px. A menu still open when the
-	// page grows past that (a phone or tablet turned) would hang over the wide
-	// bar with no button under it, so it closes, and a keyboard that was in it
-	// goes to Export text, which the wide bar now shows in its place.
+	// "More actions" is drawn only below 768px and "Export" only from 768px.
+	// A menu still open when the page crosses that line (a phone or tablet
+	// turned) would hang over a bar with no button under it, so it closes,
+	// and a keyboard that was in it goes to the button the bar now shows in
+	// its place: Export from More actions, More actions from Export.
 	const [moreOpen, setMoreOpen] = useState(false);
-	const exportTextButton = useRef<HTMLButtonElement>(null);
+	const [exportOpen, setExportOpen] = useState(false);
+	const exportButton = useRef<HTMLButtonElement>(null);
+	const moreButton = useRef<HTMLButtonElement>(null);
 	useEffect(() => {
-		if (!moreOpen) return;
+		if (!moreOpen && !exportOpen) return;
 		const wide = window.matchMedia(WIDE_BAR);
 		const onChange = () => {
 			if (wide.matches) setMoreOpen(false);
+			else setExportOpen(false);
 		};
 		onChange();
 		wide.addEventListener("change", onChange);
 		return () => wide.removeEventListener("change", onChange);
-	}, [moreOpen]);
+	}, [moreOpen, exportOpen]);
+	/** Where the focus goes when a menu closes: its own button while the bar
+	 * shows it, else the one that stands in its place. */
+	const backTo = () =>
+		window.matchMedia(WIDE_BAR).matches
+			? (exportButton.current ?? true)
+			: (moreButton.current ?? true);
 	const theme = usePageTheme();
 	const handId = useId();
 	const { title, detail } = handTitle(record, anonymize);
@@ -235,35 +246,41 @@ export function ReplayView(props: {
 						</p>
 					</div>
 					<div className="flex shrink-0 items-center gap-2">
-						{/* The exports, labelled, from 768px (docs/design/replayer.md,
-						    "Top bar"); below that they are in "More actions". */}
+						{/* The exports, in the menu of one "Export" button, from 768px
+						    (docs/design/replayer.md, "Top bar"); below that they are in
+						    "More actions". */}
 						{built.timeline && (
-							<>
-								<Button
-									ref={exportTextButton}
-									variant="outline"
-									size="touch"
-									className="max-md:hidden"
-									onClick={() => setExporting("text")}
+							<Menu open={exportOpen} onOpenChange={setExportOpen}>
+								<MenuTrigger
+									ref={exportButton}
+									render={
+										<Button
+											variant="outline"
+											size="touch"
+											className="max-md:hidden"
+										/>
+									}
 								>
-									<ExportTextIcon />
-									Export text
-								</Button>
-								<Button
-									variant="outline"
-									size="touch"
-									className="max-md:hidden"
-									onClick={() => setExporting("video")}
-								>
-									<ExportVideoIcon />
-									Export video
-								</Button>
-							</>
+									Export
+									<ChevronDownIcon />
+								</MenuTrigger>
+								<MenuContent finalFocus={backTo}>
+									<MenuItem onClick={() => setExporting("text")}>
+										<ExportTextIcon />
+										Text
+									</MenuItem>
+									<MenuItem onClick={() => setExporting("video")}>
+										<ExportVideoIcon />
+										Video
+									</MenuItem>
+								</MenuContent>
+							</Menu>
 						)}
 						{props.actions}
 						{built.timeline && (
 							<Menu open={moreOpen} onOpenChange={setMoreOpen}>
 								<MenuTrigger
+									ref={moreButton}
 									render={
 										<Button
 											variant="outline"
@@ -275,13 +292,7 @@ export function ReplayView(props: {
 								>
 									<MoreIcon />
 								</MenuTrigger>
-								<MenuContent
-									finalFocus={() =>
-										window.matchMedia(WIDE_BAR).matches
-											? exportTextButton.current
-											: true
-									}
-								>
+								<MenuContent finalFocus={backTo}>
 									<MenuItem onClick={() => setExporting("text")}>
 										<ExportTextIcon />
 										Export text
