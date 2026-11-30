@@ -9,6 +9,7 @@ import {
 	validate,
 } from "@hand-replayer/engine";
 import { describe, expect, it } from "vitest";
+import { typicalHand } from "../test/hands";
 import {
 	finalTable,
 	fixtures,
@@ -25,7 +26,10 @@ import {
 	boardAt,
 	buildTimeline,
 	DURATIONS,
+	HAND_OFF,
+	handOffAt,
 	holdLength,
+	type Played,
 	playLength,
 	readingTime,
 	realTimeAt,
@@ -38,6 +42,7 @@ import {
 	timingAt,
 	withoutNotes,
 } from "./timeline";
+import { turnAt, turnStats } from "./turn";
 
 const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
 const chipsInPlay = (record: HandRecord) =>
@@ -1844,5 +1849,124 @@ describe("what the pots pay (#97)", () => {
 		expect(hand.outcome).toMatchObject({
 			awards: payout(record, final, ranks).awards,
 		});
+	});
+});
+
+describe("the to-act bar's hand-off (issue #166)", () => {
+	const timeline = buildTimeline(typicalHand);
+	const frameOf = (tl: Timeline, action: number) => {
+		const frame = tl.frames.find((f) => f.actions.includes(action));
+		if (!frame) throw new Error(`No step for action ${action}`);
+		return frame;
+	};
+	const toActAt = (tl: Timeline, t: number, played?: Played) =>
+		sceneAt(tl, t, played).seats.find((s) => s.toAct)?.seat ?? null;
+	/** The timeline time `ms` of real time before `frame`'s hold ends. */
+	const beforeEnd = (
+		tl: Timeline,
+		frame: Timeline["frames"][number],
+		ms: number,
+		speed: number,
+	) => timelineTimeAt(tl, realTimeAt(tl, frame.end, speed) - ms, speed);
+
+	// Cleo (seat 3) raises before the flop, and Dov (seat 4) is next; on the
+	// flop Finn (seat 6) checks, and Cleo is next.
+	const raise = frameOf(timeline, 4);
+	const check = frameOf(timeline, 8);
+	// Ada (seat 1) folds, and Bram (seat 2) is next.
+	const fold = frameOf(timeline, 2);
+
+	it.each([1, 2])(
+		"keeps the bar on the player who acted until %dx's last 0.5 s of the hold, scaled, then moves it",
+		(speed) => {
+			const played = { speed };
+			for (const [frame, actor, next] of [
+				[raise, 3, 4],
+				[check, 6, 3],
+			] as const) {
+				const lead = HAND_OFF / speed;
+				// The hold is 1.5 s at 1×, 0.75 s at 2×: the bar moves 1 s or
+				// 0.5 s into it, 0.5 s or 0.25 s before the next action starts.
+				expect(realTimeAt(timeline, frame.end, speed)).toBeCloseTo(
+					realTimeAt(timeline, frame.settled, speed) +
+						DURATIONS.action.hold / speed,
+				);
+				expect(handOffAt(timeline, frame.step, played)).toBeCloseTo(
+					frame.end - HAND_OFF,
+				);
+				expect(toActAt(timeline, frame.start, played)).toBe(actor);
+				expect(toActAt(timeline, frame.settled, played)).toBe(actor);
+				expect(
+					toActAt(
+						timeline,
+						beforeEnd(timeline, frame, lead + 1, speed),
+						played,
+					),
+				).toBe(actor);
+				expect(
+					toActAt(timeline, beforeEnd(timeline, frame, lead, speed), played),
+				).toBe(next);
+				expect(toActAt(timeline, frame.end - 1, played)).toBe(next);
+				// The figures go with the bar.
+				const turn = turnStats(timeline);
+				for (const t of [
+					frame.settled,
+					beforeEnd(timeline, frame, lead + 1, speed),
+					beforeEnd(timeline, frame, lead, speed),
+				]) {
+					const scene = sceneAt(timeline, t, played);
+					expect(turnAt(turn, scene)?.seat).toBe(
+						scene.seats.find((s) => s.toAct)?.seat,
+					);
+				}
+			}
+		},
+	);
+
+	it.each([1, 2])("moves the bar on a fold at once, at %dx", (speed) => {
+		expect(handOffAt(timeline, fold.step, { speed })).toBe(fold.settled);
+		expect(toActAt(timeline, fold.settled - 1, { speed })).toBe(1);
+		expect(toActAt(timeline, fold.settled, { speed })).toBe(2);
+	});
+
+	it("lands on the next player when the clock wasn't played into the hold", () => {
+		// A step forward or a seek: settled is where the next player is to act.
+		expect(toActAt(timeline, raise.settled)).toBe(4);
+		expect(handOffAt(timeline, raise.step)).toBe(raise.settled);
+		// And nothing else in the scene depends on how the clock got there.
+		const { seats: a, ...still } = sceneAt(timeline, raise.settled);
+		const { seats: b, ...played } = sceneAt(timeline, raise.settled, {
+			speed: 1,
+		});
+		expect(played).toEqual(still);
+		expect(b.map(({ toAct: _, ...s }) => s)).toEqual(
+			a.map(({ toAct: _, ...s }) => s),
+		);
+	});
+
+	it("moves the bar when the hold ends under reduced motion", () => {
+		const played = { speed: 1, reduced: true };
+		expect(handOffAt(timeline, raise.step, played)).toBe(raise.end);
+		expect(toActAt(timeline, raise.settled, played)).toBe(3);
+		expect(toActAt(timeline, raise.end - 1, played)).toBe(3);
+		// As the hold ends Dov's fold starts, with the bar on Dov.
+		expect(toActAt(timeline, raise.end, played)).toBe(4);
+	});
+
+	it("hands off 0.5 s before the end of a hold a note stretches", () => {
+		const noted = buildTimeline({
+			...typicalHand,
+			notes: { 4: "Cleo opens from the cutoff with a strong hand." },
+		});
+		const frame = frameOf(noted, 4);
+		for (const speed of [1, 2, 4]) {
+			const real = realTimeAt(noted, frame.end, speed);
+			expect(real - realTimeAt(noted, frame.settled, speed)).toBe(
+				holdLength(frame, speed),
+			);
+			expect(
+				realTimeAt(noted, handOffAt(noted, frame.step, { speed }), speed),
+			).toBeCloseTo(real - HAND_OFF / speed);
+		}
 	});
 });

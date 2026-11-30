@@ -1124,6 +1124,49 @@ export const holdLength = (frame: Frame, speed: number) =>
 	Math.max((frame.end - frame.settled) / speed, frame.read);
 
 /**
+ * How long before a betting action's hold ends the to-act highlight moves on
+ * to the next player, in ms at normal speed (scaled by the speed like the
+ * hold): the "hand-off" of the brief's "Motion" (issue #166).
+ */
+export const HAND_OFF = 500;
+
+/**
+ * How the clock came to time `t`, for `sceneAt`: played into the step's
+ * hold, at `speed`, with motion or under reduced motion. A caller passes it
+ * only when Play carried the clock through the step's settled moment; a
+ * step taken by hand, a seek or a settled still passes nothing.
+ */
+export interface Played {
+	speed: number;
+	reduced?: boolean;
+}
+
+/**
+ * When the to-act highlight of step `step` moves from the seat it was on
+ * (the player who acted) to the step's own seat to act, on the timeline in
+ * ms at normal speed. Without `played`, and on every step but a betting
+ * action (a fold's included), it moves as the step settles. Played into the
+ * hold of a check, call, bet, raise or all-in, it stays on the player who
+ * acted until `HAND_OFF` over the speed, in real time, before the hold ends,
+ * however long a note holds it (`holdLength`); under reduced motion, until
+ * the hold ends. A hold too short for that hands off as it settles.
+ */
+export function handOffAt(
+	timeline: Pick<Timeline, "record" | "frames">,
+	step: number,
+	played?: Played,
+): number {
+	const frame = timeline.frames[step];
+	if (!played || frame.kind !== "action") return frame.settled;
+	const action = timeline.record.actions[frame.actions[0]];
+	if (!action || action.type === "fold") return frame.settled;
+	const hold = holdLength(frame, played.speed);
+	const lead = played.reduced ? 0 : HAND_OFF / played.speed;
+	if (lead >= hold) return frame.settled;
+	return frame.settled + (1 - lead / hold) * (frame.end - frame.settled);
+}
+
+/**
  * The timeline as it plays where its notes aren't shown, such as a video made
  * with Notes off: the same steps at the same times, with no note and so no
  * step held to read one. A step's time goes to a note only where it can be
@@ -1200,13 +1243,21 @@ export const advance = (
  * frame's `settled` time the scene is the step standing still; before that
  * it is part way through the frame's tweens.
  *
+ * The to-act bar is on the player who acts while the step's move runs, and
+ * on the step's own seat to act once it has settled. With `played`, the
+ * clock having played into the step's hold, it moves at the hand-off
+ * instead (`handOffAt`): shortly before the next player acts, not as the
+ * action before lands. Nothing else in the scene depends on `played`.
+ *
  * A number changes when chips leave it or land on it, never in between, so
  * at every moment stacks, bets, the pot and the chips in flight add up to
  * the chips in play.
  */
-export function sceneAt(timeline: Timeline, t: number): Scene {
+export function sceneAt(timeline: Timeline, t: number, played?: Played): Scene {
 	const { record, frames, stills, known, positions } = timeline;
 	const frame = frames[stepAt(timeline, t)];
+	// Whose turn the bar shows: the player who acted, until the hand-off.
+	const handedOff = t >= handOffAt(timeline, frame.step, played);
 	const progress = clamp(
 		(t - frame.start) / Math.max(1, frame.settled - frame.start),
 	);
@@ -1298,7 +1349,7 @@ export function sceneAt(timeline: Timeline, t: number): Scene {
 				bet: amountAt({ at: "bet", seat: s.seat }, a.bet, b.bet),
 				folded: now.folded,
 				allIn: now.allIn,
-				toAct: (settled ? next : prev).toAct === s.seat,
+				toAct: (settled && handedOff ? next : prev).toAct === s.seat,
 				cards: card
 					? [0, 1].map((i) => ({ ...card, card: hole ? hole[i] : null }))
 					: [],

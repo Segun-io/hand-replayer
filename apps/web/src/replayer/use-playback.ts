@@ -1,6 +1,7 @@
 import {
 	advance,
 	type Cue,
+	type Played,
 	realTimeAt,
 	type Sound,
 	soundCues,
@@ -24,6 +25,14 @@ export interface Clock {
 	 * step back or a pause, which are silent.
 	 */
 	run: Run | null;
+	/**
+	 * Where Play last set the clock going from, kept through a pause so that
+	 * Play goes on as it was; left out after a step forward, a step back or
+	 * a jump. A step whose hold the clock played into from before the step
+	 * settled keeps the to-act bar on the player who acted until the
+	 * hand-off (issue #166; `handOffAt` in `@hand-replayer/table`).
+	 */
+	played?: number;
 }
 
 /**
@@ -274,7 +283,7 @@ export function usePlayback(
 				const at = stepAt(timeline, now.t);
 				const next = frames[at + 1];
 				// On the last step there is only its own move left to finish.
-				if (!next) return { ...now, t: frames[at].settled, until: null };
+				if (!next) return { t: frames[at].settled, until: null, run: now.run };
 				// The step's own sounds are heard, from its start, once.
 				const run = { from: next.start, included: true };
 				return reducedMotion()
@@ -298,7 +307,8 @@ export function usePlayback(
 	const toggle = useCallback(
 		() =>
 			setClock((now) => {
-				if (now.until === duration) return { t: now.t, until: null, run: null };
+				if (now.until === duration)
+					return { t: now.t, until: null, run: null, played: now.played };
 				// Play from where a step forward left the clock carries that
 				// run on, so what its move still has to sound (a check's second
 				// knock) isn't hushed; after a pause or a seek there is no run.
@@ -307,21 +317,36 @@ export function usePlayback(
 						t: now.t,
 						until: duration,
 						run: now.run ?? { from: now.t, included: false },
+						played: now.played ?? now.t,
 					};
 				// From the top, with the deal's sounds. Under reduced motion that
 				// is the deal already settled, not the start of its move.
+				const t = reducedMotion() ? frames[0].settled : 0;
 				return {
-					t: reducedMotion() ? frames[0].settled : 0,
+					t,
 					until: duration,
 					run: { from: 0, included: true },
+					played: t,
 				};
 			}),
 		[timeline, frames, duration, last],
 	);
 
+	// How the clock came to its step, for `sceneAt`: played into its hold
+	// from before the step settled, or not (a step forward, a jump, or Play
+	// from where the step stood settled).
+	const intoHold =
+		clock.played !== undefined && clock.played < frames[step].settled;
+	const played = useMemo<Played | undefined>(
+		() => (intoHold ? { speed, reduced: reducedMotion() } : undefined),
+		[intoHold, speed],
+	);
+
 	return {
 		t: clock.t,
 		step,
+		/** Pass to `sceneAt` with `t`, for the to-act bar's hand-off. */
+		played,
 		playing,
 		goTo,
 		stepForward,

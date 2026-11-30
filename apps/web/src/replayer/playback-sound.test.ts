@@ -2,7 +2,9 @@
 import {
 	buildTimeline,
 	type Cue,
+	handOffAt,
 	realTimeAt,
+	sceneAt,
 	soundCues,
 	type Timeline,
 } from "@hand-replayer/table";
@@ -372,5 +374,93 @@ describe("the sounds usePlayback plays", () => {
 		frames(view.api, FRAME);
 		const after = soundCues(timeline).filter((c) => c.at > t);
 		expect(heard.map((h) => h.sound)).toEqual(after.map((c) => c.sound));
+	});
+});
+
+/**
+ * The same hook on the same test clock, for what it tells `sceneAt` about
+ * the to-act bar (issue #166): a hold Play carried the clock into waits for
+ * the hand-off; a step forward, a jump or Play from a settled step doesn't.
+ */
+describe("the clock and the to-act bar's hand-off", () => {
+	const timeline = buildTimeline(sidePotShowdown);
+	const { record } = timeline;
+	/** The first betting action (not a fold) with someone to act after it. */
+	const bet = timeline.frames.find((f, i) => {
+		const action = record.actions[f.actions[0]];
+		return (
+			f.kind === "action" &&
+			action?.type !== "fold" &&
+			i > 0 &&
+			timeline.stills[i].toAct !== null &&
+			timeline.stills[i - 1].toAct !== timeline.stills[i].toAct
+		);
+	});
+	if (!bet) throw new Error("No betting action");
+	const actor = record.actions[bet.actions[0]].seat;
+	const next = timeline.stills[bet.step].toAct;
+	const toAct = (api: Api) =>
+		sceneAt(timeline, api.t, api.played).seats.find((s) => s.toAct)?.seat;
+	/** Draws frames until the clock is in `bet`'s hold. */
+	const intoHold = (api: () => Api) => {
+		while (api().t < bet.settled + 1) frame(FRAME);
+		return api();
+	};
+
+	it.each([1, 2])(
+		"waits in a hold played into at %dx, through a pause",
+		(speed) => {
+			const view = mount(timeline, speed);
+			view.press((a) => a.toggle());
+			const held = intoHold(view.api);
+			expect(held.played).toEqual({ speed, reduced: false });
+			expect(handOffAt(timeline, bet.step, held.played)).toBeCloseTo(
+				bet.end - 500,
+			);
+			expect(toAct(held)).toBe(actor);
+			// Paused and played again, the bar stays where it was.
+			view.press((a) => a.toggle());
+			expect(view.api().playing).toBe(false);
+			expect(toAct(view.api())).toBe(actor);
+			view.press((a) => a.toggle());
+			expect(toAct(view.api())).toBe(actor);
+			// Past the hand-off, the next player.
+			while (view.api().t < bet.end - 500) frame(FRAME);
+			expect(view.api().t).toBeLessThan(bet.end);
+		expect(toAct(view.api())).toBe(next);
+		},
+	);
+
+	it("lands on the next player after a jump or a step forward", () => {
+		const view = mount(timeline, 1);
+		view.press((a) => a.toggle());
+		intoHold(view.api);
+		view.press((a) => a.goTo(bet.step));
+		expect(view.api().played).toBeUndefined();
+		expect(toAct(view.api())).toBe(next);
+		view.press((a) => a.goTo(bet.step - 1));
+		view.press((a) => a.stepForward());
+		frames(view.api, FRAME);
+		expect(view.api().t).toBe(bet.settled);
+		expect(view.api().played).toBeUndefined();
+		expect(toAct(view.api())).toBe(next);
+		// Play from there: this step's bar stays, the next held step waits.
+		view.press((a) => a.toggle());
+		frame(FRAME);
+		expect(view.api().played).toBeUndefined();
+		expect(toAct(view.api())).toBe(next);
+		while (view.api().step === bet.step) frame(FRAME);
+		expect(view.api().played).toEqual({ speed: 1, reduced: false });
+	});
+
+	it("waits to the end of the hold under reduced motion", () => {
+		reduced = true;
+		const view = mount(timeline, 1);
+		view.press((a) => a.toggle());
+		while (view.api().step < bet.step) frame(FRAME);
+		expect(view.api().t).toBe(bet.settled);
+		expect(view.api().played).toEqual({ speed: 1, reduced: true });
+		expect(toAct(view.api())).toBe(actor);
+		expect(handOffAt(timeline, bet.step, view.api().played)).toBe(bet.end);
 	});
 });
