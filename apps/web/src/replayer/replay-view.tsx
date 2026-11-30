@@ -388,7 +388,8 @@ function Replay(props: {
 	const [sound, setSound] = useSoundChoice(props.embed);
 	useSoundGestures(sound);
 	const playback = usePlayback(timeline, speed, sound ? player : undefined);
-	const { t, step, playing, goTo, stepForward, stepBack, toggle } = playback;
+	const { t, step, played, playing, goTo, stepForward, stepBack, toggle } =
+		playback;
 	const frame = frames[step];
 	const last = frames.length - 1;
 	const theme = usePageTheme();
@@ -403,7 +404,11 @@ function Replay(props: {
 			logRows(timeline, names, (n) => formatAmount(n, timeline.record, units)),
 		[timeline, names, units],
 	);
-	const scene = useMemo(() => sceneAt(timeline, t), [timeline, t]);
+	// The bar waits for the hand-off in a hold the clock played into.
+	const scene = useMemo(
+		() => sceneAt(timeline, t, played),
+		[timeline, t, played],
+	);
 	// The page's numbers are those of the step standing still.
 	const settled = useMemo(
 		() => sceneAt(timeline, timeline.frames[step].settled),

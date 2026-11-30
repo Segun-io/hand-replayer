@@ -57,9 +57,10 @@ export function turnStats(
 
 /**
  * The figures `scene` shows beside its seat to act, if any. They go with the
- * to-act bar: while a step's move runs, the bar is still on the seat it was
- * on in the step before (`SceneSeat.toAct`), and so are the figures; once
- * the step has settled, its chips landed, both are the step's.
+ * to-act bar (`SceneSeat.toAct`): while a step's move runs, and while a
+ * betting action's hold plays up to its hand-off (`handOffAt`), the bar is
+ * still on the seat it was on in the step before, and so are that step's
+ * figures; once the bar has moved on, both are the step's.
  */
 export function turnAt(
 	turn: TurnStats,
@@ -67,9 +68,15 @@ export function turnAt(
 ): TurnFigures | null {
 	const seat = scene.seats.find((s) => s.toAct)?.seat;
 	if (seat === undefined) return null;
-	const figures =
-		turn.steps[scene.progress >= 1 ? scene.step : scene.step - 1] ?? null;
-	return figures?.seat === seat ? figures : null;
+	// Settled, the bar is on the step's seat unless it is still on the
+	// player who acted; in the move, it is always on the step before's.
+	const steps =
+		scene.progress >= 1 ? [scene.step, scene.step - 1] : [scene.step - 1];
+	for (const step of steps) {
+		const figures = turn.steps[step];
+		if (figures?.seat === seat) return figures;
+	}
+	return null;
 }
 
 /** One figure of the callout: its label, as drawn, and its value. */
