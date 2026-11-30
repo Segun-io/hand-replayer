@@ -16,8 +16,9 @@
 //   dashboard is up (START_LOCK_PORT). The web server and the tests don't
 //   wait for it.
 // - Each server, and the tests, run in a process group of their own, led by
-//   this script run as `--lead`. Only that leader signals the group, and only
-//   while it is alive, so the group is still this run's. A leader stops its
+//   this script run as `--lead`. The runner and cleanup guardian signal these
+//   groups; the guardian checks for a member that still names this run folder
+//   before signaling, to avoid acting on a reused group id. A leader stops its
 //   group when its command ends or when the pipe from this script closes,
 //   which happens however this script ends, even by SIGKILL.
 //
@@ -126,18 +127,26 @@ function sweepEndedRuns() {
 	}
 }
 
+function requirePs() {
+	const ps = spawnSync("ps", ["-axo", "command="], { encoding: "utf8" });
+	if (ps.status !== 0)
+		throw new Error("The e2e runner needs `ps` to check and clean up its server processes; `ps -axo command=` failed.");
+}
+
 /**
  * Copies what `convex dev` reads from packages/backend into the run's folder:
- * the functions and package.json. node_modules is a link to the checkout's,
- * so the functions are bundled with the checkout's own dependencies.
+ * the functions, package.json, and convex.json when present. node_modules is
+ * a link to the checkout's, so functions use its own dependencies.
  */
-function copyBackend(folder) {
+export function copyBackend(folder, source = BACKEND) {
 	const copy = join(folder, "backend");
 	mkdirSync(copy);
-	cpSync(join(BACKEND, "convex"), join(copy, "convex"), { recursive: true });
-	cpSync(join(BACKEND, "package.json"), join(copy, "package.json"));
+	cpSync(join(source, "convex"), join(copy, "convex"), { recursive: true });
+	cpSync(join(source, "package.json"), join(copy, "package.json"));
+	const convexJson = join(source, "convex.json");
+	if (existsSync(convexJson)) cpSync(convexJson, join(copy, "convex.json"));
 	symlinkSync(
-		join(BACKEND, "node_modules"),
+		join(source, "node_modules"),
 		join(copy, "node_modules"),
 		POSIX ? "dir" : "junction",
 	);
@@ -250,7 +259,7 @@ async function tidyAfter(group, folder) {
 function startGroup(name, command, args, { cwd, env, backend = false, inherit = false }) {
 	const child = spawn(
 		process.execPath,
-		[SELF, "--lead", backend ? "backend" : "-", command, ...args],
+		[SELF, "--lead", backend ? "backend" : "-", env?.E2E_RUN_FOLDER ?? "", command, ...args],
 		{
 			cwd,
 			env,
@@ -260,6 +269,10 @@ function startGroup(name, command, args, { cwd, env, backend = false, inherit = 
 	);
 	child.stdin.on("error", () => {});
 	const group = { name, child, output: [], exited: undefined };
+	if (env?.E2E_RUN_FOLDER) {
+		const pidsFile = join(env.E2E_RUN_FOLDER, "groups");
+		writeFileSync(pidsFile, `${group.child.pid}\n`, { flag: "a" });
+	}
 	group.done = new Promise((done) =>
 		child.on("exit", (code, signal) => {
 			group.exited = signal ?? `code ${code}`;
@@ -292,26 +305,40 @@ function printOutput(server) {
 }
 
 /** Waits until `ready()` is true, or the server exits, or time runs out. */
-async function waitFor(server, ready, timeoutMessage) {
+export function serverExitMessage(server, phase = "") {
+	return `${server.name} exited (${server.exited})${phase ? ` ${phase}` : ""}.`;
+}
+
+export async function waitFor(server, ready, timeoutMessage) {
 	const deadline = Date.now() + TIMEOUT;
-	while (!(await ready())) {
-		if (server.exited) throw new Error(`${server.name} exited (${server.exited}).`);
+	for (;;) {
+		if (server.exited) throw new Error(serverExitMessage(server));
+		if (await ready()) {
+			if (server.exited) throw new Error(serverExitMessage(server));
+			return;
+		}
 		if (Date.now() > deadline) throw new Error(timeoutMessage);
 		await sleep(250);
 	}
 }
 
-async function main(args) {
+export async function main(args) {
+	try {
+		requirePs();
+	} catch (error) {
+		process.exitCode = fail(error.message);
+		return;
+	}
 	const noBackend = args.includes("--no-backend") || Boolean(process.env.E2E_NO_BACKEND);
 	const playwrightArgs = args.filter((arg) => arg !== "--no-backend");
 
 	let folder;
 	let backendDir;
-	if (!noBackend) {
+	{
 		// With no data of its own, the Convex CLI would use this shared folder
 		// instead, the same one for every run.
 		const shared = join(homedir(), ".convex/anonymous-convex-backend-state/anonymous-agent");
-		if (existsSync(shared)) {
+		if (!noBackend && existsSync(shared)) {
 			process.exitCode = fail(
 				`${shared} exists, and the Convex CLI would use it for every run's backend. Move it away and run the tests again.`,
 			);
@@ -320,7 +347,12 @@ async function main(args) {
 		sweepEndedRuns();
 		folder = mkdtempSync(join(RUNS, PREFIX));
 		writeFileSync(join(folder, "runner.pid"), String(process.pid));
-		backendDir = copyBackend(folder);
+		spawn(process.execPath, [SELF, "--cleanup", String(process.pid), folder], {
+			detached: true,
+			stdio: "ignore",
+			env: { ...process.env },
+		}).unref();
+		if (!noBackend) backendDir = copyBackend(folder);
 	}
 
 	const webPort = await freePort();
@@ -329,7 +361,7 @@ async function main(args) {
 		: [await freePort(), await freePort()];
 	const webUrl = `http://127.0.0.1:${webPort}`;
 	const convexUrl = `http://127.0.0.1:${cloudPort}`;
-	const env = { ...process.env, E2E_WEB_URL: webUrl };
+	const env = { ...process.env, E2E_WEB_URL: webUrl, E2E_RUN_FOLDER: folder };
 	if (noBackend) {
 		env.E2E_NO_BACKEND = "1";
 		delete env.E2E_CONVEX_URL;
@@ -343,8 +375,16 @@ async function main(args) {
 	const servers = [];
 	const web = startGroup(
 		"Web server",
-		"pnpm",
-		["dev", "--host", "127.0.0.1", "--port", String(webPort), "--strictPort"],
+		process.execPath,
+		[
+			join(WEB, "node_modules/vite/bin/vite.js"),
+			"dev",
+			"--host",
+			"127.0.0.1",
+			"--port",
+			String(webPort),
+			"--strictPort",
+		],
 		{
 			cwd: WEB,
 			env: {
@@ -355,6 +395,7 @@ async function main(args) {
 				// Cloudflare's always-pass test site key; the backend has the
 				// matching test secret (scripts/local-turnstile-secret.mjs).
 				VITE_TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+				E2E_VITE_CACHE_DIR: join(folder, "vite-cache"),
 			},
 		},
 	);
@@ -381,16 +422,19 @@ async function main(args) {
 	};
 	let tests;
 	let stopping = false;
+	let stopCode;
 	// Closing a leader's pipe tells it to stop its group; it exits once that's
 	// done. The backend's leader removes the run's folder; this does too, for
 	// a run that stopped before its backend started.
 	const stop = async (code) => {
+		if (stopCode === undefined || (stopCode === 0 && code !== 0)) stopCode = code;
 		if (stopping) return;
 		stopping = true;
 		for (const group of groups) group.child.stdin.end();
+		for (const group of groups) await stopProcessGroup(group.child.pid);
 		await Promise.all(groups.map((group) => group.done));
 		removeRunFolder(folder);
-		process.exit(code);
+		process.exit(stopCode);
 	};
 	for (const [signal, code] of [
 		["SIGINT", 130],
@@ -444,16 +488,45 @@ async function main(args) {
 
 	if (stopping) return;
 	console.log(`Testing this checkout on ${webUrl}${noBackend ? "" : `, Convex on ${convexUrl}`}.`);
-	tests = startGroup("Tests", "pnpm", ["exec", "playwright", "test", ...playwrightArgs], {
+	tests = startGroup(
+		"Tests",
+		process.execPath,
+		[join(WEB, "node_modules/@playwright/test/cli.js"), "test", ...playwrightArgs],
+		{
 		cwd: WEB,
 		env,
 		inherit: true,
-	});
+		},
+	);
 	groups.push(tests);
-	const code = await tests.done;
+	const first = await Promise.race([
+		tests.done.then((code) => ({ code })),
+		Promise.race(servers.map((server) => server.done.then(() => ({ server })))),
+	]);
+	let code = "code" in first ? first.code : 1;
+	const died = ("server" in first ? first.server : undefined) ?? servers.find((server) => server.exited);
+	if (died) {
+		const message = serverExitMessage(died, "during the tests");
+		if (code === 0) code = fail(message);
+		else console.error(`\n${message}`);
+	}
 	if (code !== 0) for (const server of servers) printOutput(server);
-	const died = servers.find((server) => server.exited);
-	await stop(died && code === 0 ? fail(`${died.name} exited during the tests.`) : code);
+	await stop(code);
+}
+
+async function stopProcessGroup(group) {
+	if (!POSIX || !group) return;
+	try { process.kill(-group, "SIGTERM"); } catch (error) { if (error.code === "ESRCH") return; }
+	const deadline = Date.now() + 5_000;
+	while (Date.now() < deadline) {
+		try { process.kill(-group, 0); } catch { return; }
+		await sleep(100);
+	}
+	try { process.kill(-group, "SIGKILL"); } catch {}
+	while (true) {
+		try { process.kill(-group, 0); } catch { return; }
+		await sleep(100);
+	}
 }
 
 /**
@@ -541,9 +614,31 @@ async function servesFunctions(url) {
 }
 
 if (process.argv[2] === "--lead") {
-	lead(process.argv[3] === "backend", process.argv[4], process.argv.slice(5));
+	lead(process.argv[3] === "backend", process.argv[5], process.argv.slice(6));
 } else if (process.argv[2] === "--tidy") {
 	await tidyAfter(Number(process.argv[3]), process.argv[4]);
-} else {
+} else if (process.argv[2] === "--cleanup") {
+	await cleanupAfterRunner(Number(process.argv[3]), process.argv[4]);
+} else if (process.argv[1] && realpathSync(process.argv[1]) === SELF) {
 	await main(process.argv.slice(2));
+}
+
+async function cleanupAfterRunner(runner, folder) {
+	while (alive(runner)) await sleep(250);
+	let groups = [];
+	try { groups = readFileSync(join(folder, "groups"), "utf8").trim().split(/\s+/).map(Number).filter(Number.isFinite); } catch {}
+	const ownsGroup = (group) => {
+		const ps = spawnSync("ps", ["-axo", "pid=,pgid=,command="], { encoding: "utf8" });
+		if (ps.status !== 0) return false;
+		return ps.stdout.split("\n").some((line) => {
+			const match = line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
+			return match && Number(match[2]) === group && match[3].includes(folder);
+		});
+	};
+	for (const group of groups) if (ownsGroup(group)) { try { process.kill(-group, "SIGTERM"); } catch {} }
+	const deadline = Date.now() + 5_000;
+	while (Date.now() < deadline && groups.some(ownsGroup)) await sleep(100);
+	for (const group of groups) if (ownsGroup(group)) { try { process.kill(-group, "SIGKILL"); } catch {} }
+	await sleep(300);
+	removeRunFolder(folder);
 }

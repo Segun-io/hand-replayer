@@ -555,13 +555,17 @@ export function EditorPage(props: {
 	};
 
 	/** "Save" in the dialog: a refusal is thrown back to it, and the draft stays. */
-	const saveNew = async (record: HandRecord, turnstileToken: string) => {
+	const saveNew = async (
+		record: HandRecord,
+		turnstileToken: string,
+		editToken: string,
+	) => {
 		setSaving(true);
 		try {
 			// Never reached: without a backend the dialog that calls this is
 			// not opened (see where `creating` is set). It narrows the type.
 			if (!createHand) throw new Error(NO_BACKEND);
-			const publicId = await createHand(record, turnstileToken);
+			const publicId = await createHand(record, turnstileToken, editToken);
 			const copied = await copy(absolute(handPath(publicId)));
 			await leave(publicId, { shared: copied ? "copied" : "saved" });
 			// The page is leaving: it stays "Saving…" until it has.
@@ -756,7 +760,8 @@ export function EditorPage(props: {
 				}
 				onSave={
 					creating
-						? (turnstileToken) => saveNew(creating, turnstileToken)
+						? (turnstileToken, editToken) =>
+								saveNew(creating, turnstileToken, editToken)
 						: undefined
 				}
 			/>
