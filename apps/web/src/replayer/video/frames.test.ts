@@ -5,8 +5,12 @@ import {
 	plateForm,
 	playLength,
 	readingTime,
+	render,
 	sceneAt,
 	stepAt,
+	type TurnStats,
+	turnAt,
+	turnStats,
 } from "@hand-replayer/table";
 import {
 	fixtures,
@@ -201,15 +205,19 @@ describe("the caption band", () => {
 		}
 	});
 
-	it("has no equity line with stats off or without equity", () => {
+	it("goes with the equity, not with Stats, as the page's line does (#160)", () => {
 		const timeline = buildTimeline(sidePotShowdown, { showCards: "known" });
+		const equity = timeline.frames.map(() => ({ 1: 0.5 }));
+		const on = videoPlan(timeline, options(1), namesOf(timeline, true), equity);
 		const off = videoPlan(
 			timeline,
 			{ ...options(1), stats: false },
 			namesOf(timeline, true),
-			timeline.frames.map(() => ({ 1: 0.5 })),
+			equity,
 		);
-		expect(off.captions).toEqual([]);
+		expect(on.captions.length).toBeGreaterThan(0);
+		expect(off.captions).toEqual(on.captions);
+		expect(off.equity).toEqual(on.equity);
 		expect(planOf(sidePotShowdown, 1).captions).toEqual([]);
 	});
 });
@@ -243,6 +251,36 @@ const textsAt = (plan: ReturnType<typeof videoPlan>, t: number) => {
 	);
 	drawAt(ctx as Parameters<typeof drawAt>[0], plan, t);
 	return texts;
+};
+/**
+ * Every call a drawing makes on a context that only records, with its
+ * arguments, and the texts it writes.
+ */
+const callsOf = (draw: (ctx: CanvasRenderingContext2D) => void) => {
+	const calls: unknown[][] = [];
+	const ctx = new Proxy(
+		{},
+		{
+			get(_, name: string) {
+				if (name === "letterSpacing") return "0px";
+				if (name === "measureText")
+					return (text: string) => ({ width: text.length * 5 });
+				return (...args: unknown[]) => {
+					calls.push([name, ...args]);
+				};
+			},
+			set(_, name: string, value: unknown) {
+				calls.push(["set", name, value]);
+				return true;
+			},
+			has: () => true,
+		},
+	) as CanvasRenderingContext2D;
+	draw(ctx);
+	const texts = calls.flatMap((c) =>
+		c[0] === "fillText" ? [String(c[1])] : [],
+	);
+	return { calls, texts };
 };
 /** The text frame `i` draws. */
 const textsOf = (plan: ReturnType<typeof videoPlan>, i: number) =>
@@ -291,6 +329,42 @@ describe("equity on a video's plates", () => {
 			// Most of the video has equity on its plates.
 			expect(seen).toBeGreaterThan(plan.frameCount / 2);
 		}
+	});
+});
+
+describe("equity on a video's plates with Stats off (#160, review R2)", () => {
+	// The same hand as above: both hands face up, an equity on every step.
+	const record: HandRecord = {
+		...headsUpCash,
+		seats: headsUpCash.seats.map((s) =>
+			s.seat === 2 ? { ...s, cards: ["Jc", "Jd"] as const } : s,
+		),
+	};
+	const timeline = buildTimeline(record, { showCards: "known" });
+	const equity = timeline.frames.map(() => ({ 1: 0.7912, 2: 0.2088 }));
+	const planWith = (stats: boolean) =>
+		videoPlan(
+			timeline,
+			{ ...options(1), stats },
+			namesOf(timeline, true),
+			equity,
+		);
+
+	it("is drawn on the plates as it is with Stats on", () => {
+		const off = planWith(false);
+		const on = planWith(true);
+		// The equity's own texts: the callout's pot odds is a percent too.
+		const shares = (texts: string[]) =>
+			texts.filter((text) => text === "79.1%" || text === "20.9%");
+		let drawn = 0;
+		for (const f of timeline.frames) {
+			const t = (f.settled + f.end) / 2;
+			const texts = shares(textsAt(off, t));
+			expect(texts, `step ${f.step}`).toEqual(shares(textsAt(on, t)));
+			if (texts.length === 2) drawn++;
+		}
+		// Most steps have both hands' equity on their plates.
+		expect(drawn).toBeGreaterThan(timeline.frames.length / 2);
 	});
 });
 
@@ -499,7 +573,7 @@ describe("a video of a cash hand in each currency (#106)", () => {
 		["CAD", /(^| )C\$\d/],
 		["CHF", /(^| )\d[\d,]*\.\d\d CHF$/],
 		["INR", /(^| )\d[\d,]*\.\d\d INR$/],
-	])("writes %s on the table and in the stats strip", (currency, mark) => {
+	])("writes %s on the table", (currency, mark) => {
 		const record = { ...headsUpCash, currency };
 		const timeline = buildTimeline(record, { showCards: "known" });
 		const plan = videoPlan(timeline, options(1), namesOf(timeline, true), []);
@@ -508,5 +582,105 @@ describe("a video of a cash hand in each currency (#106)", () => {
 		const amounts = drawn.filter((t) => /\d\.\d\d/.test(t));
 		expect(amounts.length).toBeGreaterThan(2);
 		for (const text of amounts) expect(text).toMatch(mark);
+	});
+});
+
+describe("Stats in a video (#160)", () => {
+	// The labels of the to-act callout, and of the strip above the table that
+	// the video drew before: a frame with either has some of them.
+	const CALLOUT = ["EFFECTIVE", "SPR", "TO CALL", "POT ODDS", "BET SIZE"];
+	const timeline = buildTimeline(headsUpCash, { showCards: "known" });
+	const names = namesOf(timeline, true);
+	const planWith = (stats: boolean) =>
+		videoPlan(timeline, { ...options(1), stats }, names);
+	/** What the page's canvas draws for time `t`, with or without `turn`. */
+	const pageDraws = (
+		plan: ReturnType<typeof videoPlan>,
+		t: number,
+		turn: TurnStats | undefined,
+	) =>
+		callsOf((ctx) => {
+			ctx.setTransform(1, 0, 0, 1, 0, 0);
+			const scene = sceneAt(plan.timeline, t);
+			render(
+				ctx,
+				{
+					...scene,
+					seats: scene.seats.map((s) => ({ ...s, name: names.short[s.seat] })),
+				},
+				{
+					width: plan.width,
+					height: plan.height,
+					theme: "dark",
+					units: "chips",
+					plates: plan.plates,
+					overlay: { note: undefined, equity: undefined },
+					turn,
+				},
+			);
+		});
+	/** The settled middle of every step where somebody is to act. */
+	const acting = timeline.frames.flatMap((f) => {
+		const t = (f.settled + f.end) / 2;
+		const figures = turnAt(turnStats(timeline), sceneAt(timeline, t));
+		return figures ? [{ t, figures }] : [];
+	});
+
+	it("passes the hand's to-act figures with Stats on, and none with it off", () => {
+		expect(acting.length).toBeGreaterThan(3);
+		expect(planWith(true).turn).toEqual(turnStats(timeline));
+		expect(planWith(false).turn).toBeUndefined();
+	});
+
+	it("draws every frame with Stats on as the page draws it with Stats on", () => {
+		const plan = planWith(true);
+		for (let i = 0; i < plan.frameCount; i += 7) {
+			const t = frameTime(plan, i);
+			expect(callsOf((ctx) => drawAt(ctx, plan, t)).calls).toEqual(
+				pageDraws(plan, t, turnStats(timeline)).calls,
+			);
+		}
+	});
+
+	it("has the callout beside the seat to act, and no strip", () => {
+		const plan = planWith(true);
+		for (const { t, figures } of acting) {
+			const { texts } = callsOf((ctx) => drawAt(ctx, plan, t));
+			// The callout's first row: the effective stack, then the SPR.
+			expect(texts).toContain("EFFECTIVE");
+			if (figures.facing) expect(texts).toContain("TO CALL");
+			else expect(texts).not.toContain("TO CALL");
+			// The strip had all six at every step, the pot's label among them.
+			expect(texts.filter((text) => text === "EFFECTIVE")).toHaveLength(1);
+		}
+	});
+
+	it("draws no callout and no strip with Stats off", () => {
+		// Four moments of every step, not every frame: drawing a whole video
+		// twice took more than vitest's 5 s on CI's runner (review R1). Each
+		// step's start, the middle of its tween, its settled scene and the
+		// middle of its hold cover what any frame of it can show.
+		const plan = planWith(false);
+		const moments = plan.timeline.frames.flatMap((f) => [
+			f.start,
+			(f.start + f.settled) / 2,
+			f.settled,
+			(f.settled + f.end) / 2,
+		]);
+		expect(moments.length).toBe(plan.timeline.frames.length * 4);
+		for (const t of moments) {
+			const { texts, calls } = callsOf((ctx) => drawAt(ctx, plan, t));
+			for (const label of CALLOUT) expect(texts).not.toContain(label);
+			expect(calls).toEqual(pageDraws(plan, t, undefined).calls);
+		}
+		// The steps where somebody is to act are among them, and a plan with
+		// Stats on draws the callout at those same moments.
+		const on = planWith(true);
+		for (const { t } of acting) {
+			expect(callsOf((ctx) => drawAt(ctx, plan, t)).texts).not.toContain(
+				"EFFECTIVE",
+			);
+			expect(callsOf((ctx) => drawAt(ctx, on, t)).texts).toContain("EFFECTIVE");
+		}
 	});
 });
