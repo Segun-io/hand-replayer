@@ -1037,36 +1037,93 @@ describe("hands", () => {
 			expect(await usage(t)).toEqual(counted);
 		});
 
-		it("gives the hand again when this hour's saves are used up", async () => {
+		it("gives the hand to a retry of a record stored at an older version, sent in either form", async () => {
+			// The stored record is brought to the engine's version before it is
+			// compared, and a migrated record's keys come in another order than
+			// an imported one's: the comparison mustn't depend on it.
+			for (const record of [mtt, twice]) {
+				for (const sentFirst of [record, asVersion1(record)]) {
+					const t = setup();
+					const editToken = newToken();
+					const first = await save(t, sentFirst, editToken);
+					// The document as a backend at version 1 stored it.
+					await t.run(async (ctx) => {
+						const doc = await ctx.db.query("hands").unique();
+						if (!doc) throw new Error("The hand is stored");
+						await ctx.db.patch(doc._id, { record: asVersion1(record) });
+					});
+					const [stored] = await hands(t);
+					const counted = await usage(t);
+					for (const again of [record, asVersion1(record)])
+						expect(await save(t, again, editToken)).toEqual(first);
+					expect(await hands(t)).toEqual([stored]);
+					expect(await usage(t)).toEqual(counted);
+				}
+			}
+		});
+
+		it("refuses every retry once this hour's saves are used up, before the record is looked at", async () => {
 			const t = setup();
 			const editToken = newToken();
 			const first = await save(t, mtt, editToken);
+			const now = Date.now();
 			await setUsage(t, {
 				savesThisHour: MAX_SAVES_PER_HOUR,
 				bytes: bytes(mtt),
 			});
-			// A new save is refused, the one already stored is given back.
+			const full = await usage(t);
+			vi.mocked(migrate).mockClear();
+			// A retry passes the hour's guard as a first save does: the same
+			// record, another one and junk are all refused as busy, unread.
 			expect(await failure(save(t, cash, newToken()))).toEqual(BUSY);
-			expect(await save(t, mtt, editToken)).toEqual(first);
-			expect(await usage(t)).toMatchObject({
+			for (const record of [mtt, cash, { junk: true }])
+				expect(await failure(save(t, record, editToken))).toEqual(BUSY);
+			expect(migrate).not.toHaveBeenCalled();
+			expect(await usage(t)).toEqual(full);
+			// In the next hour the same record gets its hand, and counts nothing.
+			await setUsage(t, {
+				hourStart: now - (now % HOUR) - HOUR,
 				savesThisHour: MAX_SAVES_PER_HOUR,
 				bytes: bytes(mtt),
 			});
+			const lastHour = await usage(t);
+			expect(await save(t, mtt, editToken)).toEqual(first);
+			expect(await usage(t)).toEqual(lastHour);
 		});
 
-		it("refuses the same token with another record, and keeps the first hand", async () => {
+		it("refuses the same token with another record, counted like a bad record, and keeps the first hand", async () => {
 			const t = setup();
 			const editToken = newToken();
 			const first = await save(t, mtt, editToken);
 			const [stored] = await hands(t);
-			const counted = await usage(t);
-			for (const other of [cash, { ...mtt, bb: mtt.bb * 2 }, { junk: true }])
+			const others = [cash, { ...mtt, bb: mtt.bb * 2 }, { junk: true }];
+			for (const other of others)
 				expect(await failure(save(t, other, editToken))).toEqual(TOKEN_USED);
 			expect(await hands(t)).toEqual([stored]);
-			expect(await usage(t)).toEqual(counted);
+			// Each refusal counts against the hour; nothing is added to the total.
+			expect(await usage(t)).toMatchObject({
+				savesThisHour: 1 + others.length,
+				bytes: bytes(mtt),
+			});
 			expect(
 				(await t.query(api.hands.get, { publicId: first.publicId }))?.record,
 			).toEqual(mtt);
+		});
+
+		it("stops refused retries at the hour's ceiling, as it stops bad first saves", async () => {
+			const t = setup();
+			const editToken = newToken();
+			await save(t, mtt, editToken);
+			await setUsage(t, {
+				savesThisHour: MAX_SAVES_PER_HOUR - 1,
+				bytes: bytes(mtt),
+			});
+			expect(await failure(save(t, cash, editToken))).toEqual(TOKEN_USED);
+			expect((await usage(t))?.savesThisHour).toBe(MAX_SAVES_PER_HOUR);
+			vi.mocked(migrate).mockClear();
+			expect(await failure(save(t, cash, editToken))).toEqual(BUSY);
+			expect(migrate).not.toHaveBeenCalled();
+			expect((await usage(t))?.savesThisHour).toBe(MAX_SAVES_PER_HOUR);
 		});
 
 		it("makes two hands of two saves with their own tokens, same record or not", async () => {
@@ -1101,7 +1158,20 @@ describe("hands", () => {
 
 		it("refuses a token that isn't 32 bytes as base64url, after the person check", async () => {
 			const t = setup();
-			for (const editToken of ["", "short", `${newToken()}=`, "+".repeat(43)])
+			// The 43rd character holds the last 4 bits of the 32 bytes and 2
+			// bits that must be 0: "A" ends in 0 bits, "B" doesn't, so a token
+			// ending in "B" is no 32 bytes' base64url, only a string that looks
+			// like one.
+			const canonical = `${newToken().slice(0, 42)}A`;
+			const trailingBits = `${canonical.slice(0, 42)}B`;
+			for (const editToken of [
+				"",
+				"short",
+				`${newToken()}=`,
+				"+".repeat(43),
+				trailingBits,
+				`${newToken()}A`,
+			])
 				expect(await failure(save(t, mtt, editToken))).toEqual(BAD_EDIT_TOKEN);
 			expect(await hands(t)).toHaveLength(0);
 			expect(await usage(t)).toBeNull();
@@ -1109,6 +1179,9 @@ describe("hands", () => {
 			// The person check still comes first.
 			vi.stubEnv("TURNSTILE_SECRET_KEY", FAIL_SECRET);
 			expect(await failure(save(t, mtt, "short"))).toEqual(UNVERIFIED);
+			// The same token with its last bits clear is one.
+			vi.stubEnv("TURNSTILE_SECRET_KEY", PASS_SECRET);
+			expect((await save(t, mtt, canonical)).editToken).toBe(canonical);
 		});
 
 		it("without a token, makes one and a new hand each time, as before", async () => {
@@ -1117,7 +1190,9 @@ describe("hands", () => {
 			const b = await save(t, mtt);
 			expect(a.publicId).not.toBe(b.publicId);
 			expect(a.editToken).not.toBe(b.editToken);
-			expect(a.editToken).toMatch(/^[0-9A-Za-z_-]{43}$/);
+			// 32 bytes as base64url, its last 2 bits clear.
+			for (const { editToken } of [a, b])
+				expect(editToken).toMatch(/^[0-9A-Za-z_-]{42}[AEIMQUYcgkosw048]$/);
 			const docs = await hands(t);
 			expect(docs.map((d) => d.editTokenHash).sort()).toEqual(
 				[await sha256(a.editToken), await sha256(b.editToken)].sort(),
