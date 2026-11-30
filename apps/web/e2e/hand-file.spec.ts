@@ -158,22 +158,28 @@ async function holdSlowReads(page: Page) {
 	await page.addInitScript(() => {
 		const text = File.prototype.text;
 		const held: Array<() => void> = [];
+		const reads: Array<Promise<string>> = [];
 		const w = window as unknown as {
 			heldReads: () => number;
 			releaseReads: () => Promise<void>;
 		};
 		w.heldReads = () => held.length;
-		// Lets every held read finish, then waits until the page has taken it.
+		// Lets every held read finish, waits until each one has given the page
+		// its text, then lets the page's own updates run before the test looks.
 		w.releaseReads = async () => {
 			for (const go of held.splice(0)) go();
-			for (let i = 0; i < 5; i++)
-				await new Promise((done) => setTimeout(done, 20));
+			await Promise.allSettled(reads.splice(0));
+			for (let i = 0; i < 2; i++)
+				await new Promise((done) => setTimeout(done, 0));
+			await new Promise((done) => requestAnimationFrame(() => done(null)));
 		};
 		File.prototype.text = function (this: File) {
 			if (!this.name.startsWith("slow")) return text.call(this);
-			return new Promise<void>((go) => held.push(go)).then(() =>
+			const read = new Promise<void>((go) => held.push(go)).then(() =>
 				text.call(this),
 			);
+			reads.push(read);
+			return read;
 		};
 	});
 }
