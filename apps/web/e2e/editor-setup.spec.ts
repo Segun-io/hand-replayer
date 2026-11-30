@@ -372,9 +372,10 @@ test("a new hand has eight players, the hero first as Hero, and who the hero is 
 	]);
 	const rows = setup(page).locator("li[data-seat]");
 	await expect(rows).toHaveCount(8);
-	// The hero first, named Hero; the others have no name, and say "Villain".
+	// The hero first; nobody has a name, and the placeholders say what the
+	// record will call them: "Hero" for the hero, "Villain" for the others.
 	const names = rows.locator('input[aria-label^="Name of"]');
-	await expect(names.first()).toHaveValue("Hero");
+	await expect(names.first()).toHaveValue("");
 	await expect(names.first()).toHaveAttribute("placeholder", "Hero");
 	for (let i = 1; i < 8; i++) {
 		await expect(names.nth(i)).toHaveValue("");
@@ -394,7 +395,7 @@ test("a new hand has eight players, the hero first as Hero, and who the hero is 
 	// The players with no name are listed as the record will name them.
 	await expect(hero.locator("option")).toHaveText([
 		"No hero",
-		"Hero",
+		"Hero (BTN)",
 		"Villain 1 (SB)",
 		"Villain 2 (BB)",
 		"Villain 3 (UTG)",
@@ -409,11 +410,27 @@ test("a new hand has eight players, the hero first as Hero, and who the hero is 
 	await expect(rows.first()).toHaveAttribute("data-position", "UTG");
 	await expect(rows.first().getByText("Hero", { exact: true })).toBeVisible();
 	await expect(field(page, "Hero's position")).toHaveValue("UTG");
-	// The name Hero went with the hero: the old hero has no name now.
-	await expect(names.first()).toHaveValue("Hero");
-	await expect(
-		setup(page).locator('li[data-seat="1"] input[aria-label^="Name of"]'),
-	).toHaveValue("");
+	// Hero is the hero's: the new hero's placeholder says it, and the old
+	// hero's says "Villain". Nobody has a name yet, and the picker lists them
+	// from the hero, as the rows are.
+	const oldHero = setup(page).locator(
+		'li[data-seat="1"] input[aria-label^="Name of"]',
+	);
+	await expect(names.first()).toHaveValue("");
+	await expect(names.first()).toHaveAttribute("placeholder", "Hero");
+	await expect(oldHero).toHaveValue("");
+	await expect(oldHero).toHaveAttribute("placeholder", "Villain");
+	await expect(hero.locator("option")).toHaveText([
+		"No hero",
+		"Hero (UTG)",
+		"Villain 4 (UTG+1)",
+		"Villain 5 (LJ)",
+		"Villain 6 (HJ)",
+		"Villain 7 (CO)",
+		"Villain 1 (BTN)",
+		"Villain 2 (SB)",
+		"Villain 3 (BB)",
+	]);
 	// No hero: the closed row says so, and the first select asks for the button.
 	await hero.selectOption({ label: "No hero" });
 	await button.click();
@@ -429,13 +446,16 @@ test("villains with no name are saved as Villain 1, Villain 2, …, and two play
 	const name = (seat: number) =>
 		setup(page).locator(`li[data-seat="${seat}"] input[aria-label^="Name of"]`);
 	// Two players typed with the same name: refused at the second.
-	await name(5).fill("Hero");
+	await name(1).fill("Ben");
+	await name(5).fill("Ben");
 	await expect(name(5)).toHaveAttribute("aria-invalid", "true");
 	await expect(setup(page).locator('li[data-seat="5"]')).toContainText(
 		"Two players can't have the same name.",
 	);
 	await expect(tab(page, "Setup")).toContainText("1 problem");
 	await name(5).fill("Alice");
+	// The hero's name emptied again: the record calls them Hero.
+	await name(1).fill("");
 	await expect(problemCounts(page)).toHaveCount(0);
 
 	// The actions and the preview name the players with no name as the

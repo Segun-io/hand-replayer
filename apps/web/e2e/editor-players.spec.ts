@@ -220,7 +220,7 @@ test("a six-player cash hand is built from the hero's position at 360px by keybo
 			seat: i + 1,
 			position: name,
 			hero: i === 0,
-			name: i === 0 ? "Hero" : "",
+			name: "",
 		})),
 	);
 

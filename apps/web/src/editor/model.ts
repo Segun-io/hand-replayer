@@ -466,9 +466,10 @@ export function recordNames(draft: Draft): Record<number, string> {
 }
 
 /**
- * A new hand: an eight-handed cash game that is valid as it stands. The hero
- * is "Hero" and the others have no name: the record names them
- * (`recordNames`).
+ * A new hand: an eight-handed cash game that is valid as it stands. Nobody
+ * has a name, the hero included: the record calls the hero "Hero" and the
+ * others "Villain 1", "Villain 2", … (`recordNames`), and the name fields say
+ * so in their placeholders.
  */
 export function newDraft(): Draft {
 	return {
@@ -493,7 +494,7 @@ export function newDraft(): Draft {
 		stackUnit: "bb",
 		seats: [1, 2, 3, 4, 5, 6, 7, 8].map((seat) => ({
 			seat,
-			name: seat === 1 ? "Hero" : "",
+			name: "",
 			stack: "100",
 			stackIn: "bb",
 			cards: null,
@@ -1890,28 +1891,15 @@ export function setPosition(draft: Draft, position: string): Draft {
 }
 
 /**
- * Who the hero is, or nobody. No seat moves. In a hand built here the name
- * "Hero" goes with the hero (issue #152): a new hand gives it to its first
- * player, so when another player is made the hero it leaves the old hero, and
- * the new one gets it unless they have a name. A loaded hand's names stay as
- * they are.
+ * Who the hero is, or nobody. It changes only that: no seat moves and no name
+ * changes. A new hand's players have no name, so the record calls whoever is
+ * the hero "Hero" (`recordNames`), and a name a player typed stays theirs
+ * (issue #152).
  */
-export function setHero(draft: Draft, heroSeat: number | null): Draft {
-	if (heroSeat === draft.heroSeat) return draft;
-	const was = draft.seats.find((s) => s.seat === draft.heroSeat);
-	if (loaded(draft) || was?.name !== "Hero") return { ...draft, heroSeat };
-	return {
-		...draft,
-		heroSeat,
-		seats: draft.seats.map((s) =>
-			s.seat === was.seat
-				? { ...s, name: "" }
-				: s.seat === heroSeat && !s.name.trim()
-					? { ...s, name: "Hero" }
-					: s,
-		),
-	};
-}
+export const setHero = (draft: Draft, heroSeat: number | null): Draft => ({
+	...draft,
+	heroSeat,
+});
 
 /**
  * The unit stacks are shown in, and read in when one is typed. It changes no

@@ -1,8 +1,9 @@
 import { expect, type Page } from "@playwright/test";
 
-// A new hand in the editor has eight players, the hero named "Hero" and the
-// others with no name (issue #152; `editor-setup.spec.ts` tests that). Tests
-// written for the six named players a new hand had before use these.
+// A new hand in the editor has eight players with no name, which the record
+// calls "Hero" and "Villain 1", … (issue #152; `editor-setup.spec.ts` tests
+// that). Tests written for the six named players a new hand had before use
+// these.
 
 /** The name field of the player in `seat` of the record, in the Setup tab. */
 export const nameField = (page: Page, seat: number) =>

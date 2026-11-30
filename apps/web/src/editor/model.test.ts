@@ -205,9 +205,9 @@ describe("amounts as text", () => {
 describe("players with no name (issue #152)", () => {
 	const names = (d: Draft) => compile(d).record?.seats.map((s) => s.name);
 
-	test("a new hand's hero is Hero and the others have no name, which the record fills in seat order", () => {
+	test("a new hand's players have no name, which the record fills in: the hero Hero, the others in seat order", () => {
 		const d = newDraft();
-		expect(d.seats.map((s) => s.name)).toEqual(["Hero", ...Array(7).fill("")]);
+		expect(d.seats.map((s) => s.name)).toEqual(Array(8).fill(""));
 		expect(names(d)).toEqual([
 			"Hero",
 			...[1, 2, 3, 4, 5, 6, 7].map((n) => `Villain ${n}`),
@@ -236,7 +236,7 @@ describe("players with no name (issue #152)", () => {
 	});
 
 	test("a nameless hero is Hero, unless a player typed that name", () => {
-		const nameless = setSeat(newDraft(), 1, { name: "" });
+		const nameless = newDraft();
 		expect(names(nameless)?.[0]).toBe("Hero");
 		const taken = setSeat(nameless, 4, { name: "Hero" });
 		expect(names(taken)?.slice(0, 4)).toEqual([
@@ -250,7 +250,7 @@ describe("players with no name (issue #152)", () => {
 		expect(names({ ...nameless, heroSeat: null })?.[0]).toBe("Villain 1");
 	});
 
-	test("the name Hero goes with the hero chosen in a new hand (review R1)", () => {
+	test("the hero chosen in a new hand is Hero, and the old hero a villain (review R1)", () => {
 		// Villain 3 (UTG) is made the hero: the record calls them Hero, and the
 		// old hero is a villain.
 		const d = setHero(newDraft(), 4);
@@ -277,7 +277,7 @@ describe("players with no name (issue #152)", () => {
 			"Alice",
 		]);
 		expect(names(setHero(newDraft(), null))?.[0]).toBe("Villain 1");
-		// A name typed in place of Hero stays with its player.
+		// A name typed for the hero stays with its player.
 		const ben = setHero(setSeat(newDraft(), 1, { name: "Ben" }), 4);
 		expect(names(ben)?.slice(0, 4)).toEqual([
 			"Ben",
@@ -285,6 +285,31 @@ describe("players with no name (issue #152)", () => {
 			"Villain 2",
 			"Hero",
 		]);
+	});
+
+	test("choosing a hero changes no name, so a player who typed Hero keeps it (review R3)", () => {
+		// Ben is the hero; the UTG typed "Hero" as a villain.
+		const typed = setSeat(setSeat(newDraft(), 1, { name: "Ben" }), 4, {
+			name: "Hero",
+		});
+		const expected = [
+			"Ben",
+			"Villain 1",
+			"Villain 2",
+			"Hero",
+			"Villain 3",
+			"Villain 4",
+			"Villain 5",
+			"Villain 6",
+		];
+		expect(names(typed)).toEqual(expected);
+		// Made the hero and then not, by "No hero" or by choosing Ben again.
+		for (const back of [null, 1]) {
+			const d = setHero(setHero(typed, 4), back);
+			expect(d.seats).toEqual(typed.seats);
+			expect(compile(d).problems).toEqual([]);
+			expect(names(d)).toEqual(expected);
+		}
 	});
 
 	test("a loaded hand's names stay when another hero is chosen", () => {
@@ -489,7 +514,9 @@ describe("problems are shown where the engine points", () => {
 		]);
 		// A name may be empty (issue #152); two players with the same one can't.
 		expect(places(compile(setSeat(newDraft(), 3, { name: " " })))).toEqual([]);
-		const twice = compile(setSeat(newDraft(), 3, { name: "Hero" }));
+		const twice = compile(
+			setSeat(setSeat(newDraft(), 1, { name: "Ben" }), 3, { name: "Ben" }),
+		);
 		expect(twice.problems).toEqual([
 			{
 				at: { tab: "setup", id: "seat-3-name" },
