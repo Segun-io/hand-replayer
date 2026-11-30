@@ -3,17 +3,53 @@ import { useEffect, useId, useState } from "react";
 import { SavedHands } from "./saved-section";
 import { TopBar } from "./ui";
 
+/** The start screen's heading, which only screen readers are given. */
+const START_HEADING = "Start a hand";
+
+/** "Replay a hand history": a play mark in a ring. */
+const ReplayIcon = () => (
+	<svg
+		aria-hidden="true"
+		data-way-icon=""
+		width="24"
+		height="24"
+		viewBox="0 0 24 24"
+		fill="currentColor"
+		fillRule="evenodd"
+		className="shrink-0"
+	>
+		<path d="M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 1 1 0-16zM10 7.5v9l6.5-4.5z" />
+	</svg>
+);
+
+/** "Build a hand": a pencil. */
+const BuildIcon = () => (
+	<svg
+		aria-hidden="true"
+		data-way-icon=""
+		width="24"
+		height="24"
+		viewBox="0 0 24 24"
+		fill="currentColor"
+		className="shrink-0"
+	>
+		<path d="M3 21l1.5-5.5 4 4zM5.6 14.4 15.6 4.4l4 4-10 10zM16.7 3.3l1.4-1.4a1 1 0 0 1 1.4 0l2.6 2.6a1 1 0 0 1 0 1.4l-1.4 1.4z" />
+	</svg>
+);
+
 /** The two ways to get a hand on the table, in the order they are offered. */
 const WAYS = [
 	{
 		to: "/replay",
 		title: "Replay a hand history",
 		line: "Paste a PokerStars or GGPoker hand history and watch it back.",
+		Icon: ReplayIcon,
 	},
 	{
 		to: "/new",
 		title: "Build a hand",
 		line: "Enter the players, the cards and each action yourself, with no hand history.",
+		Icon: BuildIcon,
 	},
 ] as const;
 
@@ -36,16 +72,8 @@ export default function StartPage() {
 				data-ready={ready}
 				className="mx-auto flex w-full max-w-[720px] flex-col gap-6 px-4 pt-8 pb-12 sm:px-6"
 			>
-				<div className="flex flex-col gap-3">
-					<h1 className="text-[32px] leading-[1.05] font-bold md:text-[44px]">
-						Two ways to start
-					</h1>
-					<p className="text-[15px] leading-[1.4] text-muted-foreground">
-						Either way the hand opens on the table, to step through one action
-						at a time with its pot odds, SPR and equity. Nothing is saved unless
-						you save a hand.
-					</p>
-				</div>
+				{/* The page's heading, for screen readers only: the two choices say it. */}
+				<h1 className="sr-only">{START_HEADING}</h1>
 				<div className="grid gap-3 sm:grid-cols-2">
 					{WAYS.map((way) => (
 						<Way key={way.to} {...way} />
@@ -68,8 +96,9 @@ function Way(props: (typeof WAYS)[number]) {
 			aria-describedby={line}
 			className="group flex flex-col gap-2 border border-input bg-card p-4 outline-none hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px sm:p-6"
 		>
-			<div className="flex items-start justify-between gap-3">
-				<h2 id={title} className="text-[22px] leading-[1.1] font-bold">
+			<div className="flex items-start gap-3">
+				<props.Icon />
+				<h2 id={title} className="flex-1 text-[22px] leading-[1.1] font-bold">
 					{props.title}
 				</h2>
 				<svg
