@@ -25,7 +25,6 @@ import {
 import { ConvexHttpClient } from "convex/browser";
 import { useConvex } from "convex/react";
 import {
-	type CSSProperties,
 	type Ref,
 	useCallback,
 	useEffect,
@@ -43,6 +42,7 @@ import {
 } from "@/replayer/hand-text";
 import { Stage } from "@/replayer/replay-view";
 import { editedHand } from "@/replayer/saved-hands";
+import { Scrubber, scrubMarks } from "@/replayer/scrubber";
 import { SaveNotSent, SaveUnanswered, sendSave } from "@/replayer/send-save";
 import {
 	absolute,
@@ -1048,6 +1048,7 @@ function Preview(props: {
 		() => logRows(timeline, names, amount),
 		[timeline, names, amount],
 	);
+	const marks = useMemo(() => scrubMarks(timeline), [timeline]);
 	const description = [
 		`Poker table, ${STREET_NAMES[frame.street].toLowerCase()}, step ${step + 1} of ${frames.length}.`,
 		frame.kind === "action" || frame.kind === "award"
@@ -1093,22 +1094,13 @@ function Preview(props: {
 					>
 						{STREET_NAMES[frame.street]} · Step {step + 1} of {frames.length}
 					</output>
-					<input
+					<Scrubber
 						id={scrubberId}
-						type="range"
-						aria-label="Step"
-						className="scrubber"
-						style={
-							{
-								"--fill": `${last ? (step / last) * 100 : 0}%`,
-							} as CSSProperties
-						}
-						min={0}
-						max={last}
-						step={1}
-						value={step}
-						aria-valuetext={`Step ${step + 1} of ${frames.length}: ${rows[step].text}`}
-						onChange={(event) => props.onStep(Number(event.target.value))}
+						marks={marks}
+						step={step}
+						last={last}
+						valueText={`Step ${step + 1} of ${frames.length}: ${rows[step].text}`}
+						onStep={props.onStep}
 					/>
 				</div>
 				<div className="flex flex-wrap items-center gap-x-2 gap-y-3">
