@@ -593,7 +593,11 @@ describe("Stats in a video (#160)", () => {
 	const names = namesOf(timeline, true);
 	const planWith = (stats: boolean) =>
 		videoPlan(timeline, { ...options(1), stats }, names);
-	/** What the page's canvas draws for time `t`, with or without `turn`. */
+	/**
+	 * What the page's canvas draws for time `t` while Play runs at the
+	 * video's speed, with or without `turn`: the to-act bar waits for the
+	 * hand-off in a betting action's hold (issue #166).
+	 */
 	const pageDraws = (
 		plan: ReturnType<typeof videoPlan>,
 		t: number,
@@ -601,7 +605,9 @@ describe("Stats in a video (#160)", () => {
 	) =>
 		callsOf((ctx) => {
 			ctx.setTransform(1, 0, 0, 1, 0, 0);
-			const scene = sceneAt(plan.timeline, t);
+			const scene = sceneAt(plan.timeline, t, {
+				speed: plan.options.speed,
+			});
 			render(
 				ctx,
 				{
@@ -619,10 +625,17 @@ describe("Stats in a video (#160)", () => {
 				},
 			);
 		});
-	/** The settled middle of every step where somebody is to act. */
+	/**
+	 * The settled middle of every step where somebody has the to-act bar as
+	 * the video plays: before a betting action's hand-off, the player who
+	 * acted (issue #166).
+	 */
 	const acting = timeline.frames.flatMap((f) => {
 		const t = (f.settled + f.end) / 2;
-		const figures = turnAt(turnStats(timeline), sceneAt(timeline, t));
+		const figures = turnAt(
+			turnStats(timeline),
+			sceneAt(timeline, t, { speed: 1 }),
+		);
 		return figures ? [{ t, figures }] : [];
 	});
 
