@@ -1,9 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import {
-	restorePassWhenGone,
-	setLocalTurnstileSecret,
-} from "../../../scripts/local-turnstile-secret.mjs";
+import { setLocalTurnstileSecret } from "../../../scripts/local-turnstile-secret.mjs";
 import { openPaste } from "./paste";
 import { CLOUDFLARE_WAIT, saveInDialog } from "./person-check";
 import { BACKEND } from "./servers";
@@ -20,9 +17,6 @@ const mttText = readFileSync(
 
 test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
-	// If this run is killed before afterAll, the pass secret comes back once
-	// this process is gone, so a later `pnpm dev` can still save.
-	restorePassWhenGone(process.pid);
 	await setLocalTurnstileSecret("fail");
 });
 test.afterAll(() => setLocalTurnstileSecret("pass"));
