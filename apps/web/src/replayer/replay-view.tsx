@@ -159,8 +159,9 @@ export function ReplayView(props: {
 		wide.addEventListener("change", onChange);
 		return () => wide.removeEventListener("change", onChange);
 	}, [moreOpen, exportOpen]);
-	/** Where the focus goes when a menu closes: its own button while the bar
-	 * shows it, else the one that stands in its place. */
+	/** Where the focus goes when a menu or an export dialog closes: the
+	 * button the bar shows at the width it has then, which may not be the one
+	 * that opened it. */
 	const backTo = () =>
 		window.matchMedia(WIDE_BAR).matches
 			? (exportButton.current ?? true)
@@ -313,6 +314,7 @@ export function ReplayView(props: {
 					timeline={built.timeline}
 					anonymize={anonymize}
 					onClose={() => setExporting(null)}
+					finalFocus={backTo}
 				/>
 			)}
 			{built.timeline && exporting === "video" && (
@@ -325,6 +327,7 @@ export function ReplayView(props: {
 					speed={speed}
 					theme={theme}
 					onClose={() => setExporting(null)}
+					finalFocus={backTo}
 				/>
 			)}
 			{built.timeline ? (
