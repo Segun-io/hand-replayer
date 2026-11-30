@@ -19,6 +19,9 @@ export async function openStart(page: Page) {
 	await expect(page.locator("main")).toHaveAttribute("data-ready", "true");
 }
 
-/** The start screen's heading: on screen only at `/`. */
+/**
+ * The start screen's heading, which only screen readers are given (issue
+ * #162): on the page only at `/`.
+ */
 export const startScreen = (page: Page) =>
-	page.getByRole("heading", { name: "Two ways to start" });
+	page.getByRole("heading", { level: 1, name: "Start a hand", exact: true });
