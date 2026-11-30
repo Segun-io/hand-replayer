@@ -16,6 +16,8 @@ import {
 	stepAt,
 	type ThemeName,
 	type Timeline,
+	turnAt,
+	turnStats,
 	type Units,
 } from "@hand-replayer/table";
 import { fixtures } from "@hand-replayer/table/fixtures";
@@ -43,6 +45,8 @@ export interface TableLabSearch {
 	cards?: Cards;
 	anon?: boolean;
 	overlay?: boolean;
+	/** Draws the to-act stats beside the seat whose turn it is. */
+	turn?: boolean;
 	/** A note to draw in place of the record's, as a caller's own note would be. */
 	note?: string;
 	/** Width of the drawing in px, for the fixed shapes. */
@@ -164,6 +168,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 	const [cards, setCards] = useState<Cards>(initial.cards ?? "shown");
 	const [anonymize, setAnonymize] = useState(initial.anon ?? false);
 	const [overlay, setOverlay] = useState(initial.overlay ?? false);
+	const [turn, setTurn] = useState(initial.turn ?? false);
 	const [playing, setPlaying] = useState(false);
 	const [fontsReady, setFontsReady] = useState(false);
 	const [fontError, setFontError] = useState<string | null>(null);
@@ -195,6 +200,11 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 	// One way to write the plates for the whole hand, as the page and a
 	// video pass it.
 	const plates = useMemo(() => plateForm(timeline, units), [timeline, units]);
+	// The to-act figures of every step, worked out once for the hand.
+	const turnFigures = useMemo(
+		() => (turn ? turnStats(timeline) : undefined),
+		[timeline, turn],
+	);
 
 	// The font has to be there before the first draw.
 	useEffect(() => {
@@ -251,6 +261,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 			anonymize,
 			plates,
 			overlay: overlayData,
+			turn: turnFigures,
 		});
 		canvas.dataset.ready = "true";
 	}, [
@@ -263,6 +274,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 		anonymize,
 		plates,
 		overlayData,
+		turnFigures,
 		fontsReady,
 	]);
 
@@ -304,6 +316,8 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 		setTime(settledAt(target));
 	};
 	const actor = scene.seats.find((s) => s.tag?.fresh);
+	// The seat the callout is drawn beside, for the tests to read.
+	const turnSeat = turnFigures ? turnAt(turnFigures, scene)?.seat : undefined;
 	const description = [
 		`Poker table, step ${step + 1} of ${timeline.frames.length} (${frame.kind}, ${frame.street}${frame.run ? `, run ${frame.run}` : ""}).`,
 		actor &&
@@ -384,6 +398,11 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 						onChange={setAnonymize}
 					/>
 					<Toggle label="Overlay" checked={overlay} onChange={setOverlay} />
+					<Toggle
+						label="Stats on the table"
+						checked={turn}
+						onChange={setTurn}
+					/>
 				</form>
 
 				<div
@@ -399,6 +418,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 						role="img"
 						aria-label={description}
 						data-step={step}
+						data-turn-seat={turnSeat}
 						data-settled={scene.progress >= 1}
 						className="block"
 						style={

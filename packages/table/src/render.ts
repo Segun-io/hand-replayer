@@ -18,6 +18,7 @@ import {
 	textWidth,
 } from "./draw";
 import {
+	type CalloutForm,
 	layoutTable,
 	type Point,
 	type Rect,
@@ -38,6 +39,7 @@ import {
 	type Tag,
 	type Timeline,
 } from "./timeline";
+import { type TurnCell, type TurnStats, turnAt, turnCells } from "./turn";
 
 /** Amounts are drawn in chips (or the hand's currency) or in big blinds. */
 export type Units = "chips" | "bb";
@@ -159,6 +161,15 @@ export interface RenderOptions {
 	 */
 	plates?: PlateForm;
 	overlay?: Overlay;
+	/**
+	 * Draws the to-act callout: the figures of the player whose turn it is,
+	 * beside that player's seat. Pass what `turnStats` gives for the hand's
+	 * timeline on every scene of it, as `plates` is passed: the layout keeps
+	 * a room for the callout beside every seat for the whole hand, so the
+	 * table may be drawn smaller with it. Left out, nothing of it is drawn
+	 * and nothing moves.
+	 */
+	turn?: TurnStats;
 }
 
 /** What the pot tag says when a hand is over and the record names no winner. */
@@ -333,9 +344,110 @@ export function plateForm(
 /** Where the middle of a plate's two lines is, in `u` below its top edge. */
 const PLATE_LINES = { name: 2.1, stack: 4.55 };
 
+/**
+ * The cells of the callout in an arrangement, in rows: the wide one has the
+ * depth on one row and the price on the next; the narrow one puts a row's
+ * cells two to a row.
+ */
+const calloutRows = (rows: TurnCell[][], form: CalloutForm) =>
+	form === "wide"
+		? rows
+		: rows.flatMap((row) =>
+				Array.from({ length: Math.ceil(row.length / 2) }, (_, i) =>
+					row.slice(2 * i, 2 * i + 2),
+				),
+			);
+
+/** How wide a cell's label and value are, in `u`, from the font's advances. */
+const cellWidth = (cell: TurnCell) =>
+	Math.max(
+		TYPE.label * (boldWidth(cell.label) + 0.06 * cell.label.length),
+		TYPE.bet * boldWidth(cell.value),
+	);
+
+/**
+ * The callout's columns in each arrangement, in `u`: each as wide as the
+ * widest label or value it holds on any step of the hand, in `units`, so
+ * the callout keeps one grid for the whole hand. Its rows: the most any
+ * step has. Null when nobody is to act on any step.
+ *
+ * The widths are the font's advances at weight 700 (`metrics.ts`), which a
+ * canvas draws at or a little under, and the labels are drawn at 600, which
+ * is narrower still, so nothing drawn is wider than its column.
+ */
+function calloutGrid(
+	turn: TurnStats,
+	record: Pick<Scene, "currency" | "bb">,
+	units: Units,
+): CalloutGrid | null {
+	// Asked on every frame, and the same for the whole hand: worked out once
+	// for each hand's figures in each way of writing them.
+	const key = `${units} ${record.currency} ${record.bb}`;
+	const known = grids.get(turn) ?? new Map<string, CalloutGrid | null>();
+	grids.set(turn, known);
+	if (!known.has(key)) known.set(key, workOutGrid(turn, record, units));
+	return known.get(key) ?? null;
+}
+type CalloutGrid = Record<CalloutForm, { columns: number[]; rows: number }>;
+const grids = new WeakMap<TurnStats, Map<string, CalloutGrid | null>>();
+
+function workOutGrid(
+	turn: TurnStats,
+	record: Pick<Scene, "currency" | "bb">,
+	units: Units,
+): CalloutGrid | null {
+	const hands = turn.steps.flatMap((figures) =>
+		figures ? [turnCells(figures, record, units)] : [],
+	);
+	if (!hands.length) return null;
+	const grid = (form: CalloutForm) => {
+		const columns: number[] = [];
+		let rows = 0;
+		for (const cells of hands) {
+			const laid = calloutRows(cells, form);
+			rows = Math.max(rows, laid.length);
+			for (const row of laid)
+				for (const [i, cell] of row.entries())
+					columns[i] = Math.max(columns[i] ?? 0, cellWidth(cell));
+		}
+		return { columns, rows };
+	};
+	return { wide: grid("wide"), narrow: grid("narrow") };
+}
+
+/** The size of a callout with these columns and rows, in `u`. */
+const calloutSize = (columns: readonly number[], rows: number) => ({
+	w:
+		2 * SIZE.calloutPadX +
+		columns.reduce((a, b) => a + b, 0) +
+		Math.max(0, columns.length - 1) * SIZE.calloutGap,
+	h:
+		2 * SIZE.calloutPadY +
+		rows * SIZE.calloutRow +
+		Math.max(0, rows - 1) * SIZE.calloutRowGap,
+});
+
+/**
+ * The room a callout takes in the layout, in `u`: its size, its pointer
+ * (which may be on any side, so the room has its length both ways) and its
+ * air.
+ */
+function calloutRooms(
+	grid: Record<CalloutForm, { columns: number[]; rows: number }>,
+) {
+	const room = ({ columns, rows }: { columns: number[]; rows: number }) => {
+		const { w, h } = calloutSize(columns, rows);
+		const more = SIZE.calloutPointer + 2 * ROOM.calloutAir;
+		return { w: w + more, h: h + more };
+	};
+	return { wide: room(grid.wide), narrow: room(grid.narrow) };
+}
+
 /** The layout `render` uses for a scene, for callers that need its geometry. */
 export function layoutFor(scene: Scene, options: RenderOptions): TableLayout {
 	const stats = options.overlay?.stats?.length ?? 0;
+	const grid =
+		options.turn && calloutGrid(options.turn, scene, options.units ?? "chips");
 	return layoutTable({
 		width: options.width,
 		height: options.height,
@@ -344,6 +456,7 @@ export function layoutFor(scene: Scene, options: RenderOptions): TableLayout {
 		note: scene.hasNotes || typeof options.overlay?.note === "string",
 		...roomFor(scene, options.units ?? "chips"),
 		...(scene.runs && { runs: { shared: scene.runs.shared } }),
+		...(grid && { callout: calloutRooms(grid) }),
 	});
 }
 
@@ -820,6 +933,137 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 		fillRect(ctx, box, radius, theme.tag);
 		drawText(ctx, text, box.x + 0.9 * u, slot.bet.y, style);
 		drawChip(ctx, { x: x + chipR, y: slot.bet.y }, chipR, theme, u);
+	}
+
+	// The to-act callout, beside the seat whose turn it is, in its room.
+	const figures = options.turn && turnAt(options.turn, scene);
+	const turnSlot = figures && slotBySeat.get(figures.seat);
+	const grid =
+		figures &&
+		calloutGrid(options.turn as TurnStats, scene, options.units ?? "chips");
+	if (figures && turnSlot?.callout && grid) {
+		const { room, form } = turnSlot.callout;
+		const { columns } = grid[form];
+		const rows = calloutRows(
+			turnCells(figures, scene, options.units ?? "chips"),
+			form,
+		);
+		const used = columns.slice(0, Math.max(...rows.map((r) => r.length)));
+		const size = calloutSize(used, rows.length);
+		const [w, h] = [size.w * u, size.h * u];
+		// At the end of its room nearest the seat's plate, with its pointer
+		// on the side towards the plate, pointing at the plate's middle as
+		// near as that side allows.
+		const air = ROOM.calloutAir * u;
+		const reach = SIZE.calloutPointer * u;
+		const { plate } = turnSlot;
+		const mid = centreOf(plate);
+		const clampTo = (n: number, from: number, to: number) =>
+			Math.min(Math.max(n, from), to);
+		const inner = inset(room, air);
+		const placed = (r: Rect) => ({
+			x: clampTo(mid.x - w / 2, r.x, r.x + r.w - w),
+			y: clampTo(mid.y - h / 2, r.y, r.y + r.h - h),
+			w,
+			h,
+		});
+		const first = placed(inner);
+		const side =
+			first.y + h <= plate.y
+				? "bottom"
+				: first.y >= plate.y + plate.h
+					? "top"
+					: first.x + w <= plate.x
+						? "right"
+						: "left";
+		const box = placed({
+			x: inner.x + (side === "left" ? reach : 0),
+			y: inner.y + (side === "top" ? reach : 0),
+			w: inner.w - (side === "left" || side === "right" ? reach : 0),
+			h: inner.h - (side === "top" || side === "bottom" ? reach : 0),
+		});
+		// The pointer: a triangle on that side, its base on the box's edge,
+		// clear of the rounded corners.
+		const half = (SIZE.calloutPointerBase * u) / 2;
+		const across = side === "top" || side === "bottom";
+		const at = across
+			? clampTo(mid.x, box.x + radius + half, box.x + w - radius - half)
+			: clampTo(mid.y, box.y + radius + half, box.y + h - radius - half);
+		const edge = {
+			top: box.y,
+			bottom: box.y + h,
+			left: box.x,
+			right: box.x + w,
+		}[side];
+		const out = side === "top" || side === "left" ? -reach : reach;
+		const pointer: [Point, Point, Point] = across
+			? [
+					{ x: at - half, y: edge },
+					{ x: at, y: edge + out },
+					{ x: at + half, y: edge },
+				]
+			: [
+					{ x: edge, y: at - half },
+					{ x: edge + out, y: at },
+					{ x: edge, y: at + half },
+				];
+		fillRect(ctx, { ...box, y: box.y + 0.3 * u }, radius, theme.shadow);
+		fillRect(ctx, box, radius, theme.plate);
+		strokeRect(ctx, box, radius, theme.accent, hairline);
+		// Its fill covers the box's border along its base, and its two other
+		// sides take the border on.
+		// The fill starts a hairline inside the box, so that it covers the
+		// whole width of the border there.
+		const back = (p: Point): Point =>
+			across
+				? { x: p.x, y: p.y - Math.sign(out) * hairline }
+				: { x: p.x - Math.sign(out) * hairline, y: p.y };
+		const path = (points: Point[]) => {
+			ctx.beginPath();
+			ctx.moveTo(points[0].x, points[0].y);
+			for (const p of points.slice(1)) ctx.lineTo(p.x, p.y);
+		};
+		path([
+			back(pointer[0]),
+			pointer[0],
+			pointer[1],
+			pointer[2],
+			back(pointer[2]),
+		]);
+		ctx.closePath();
+		ctx.fillStyle = theme.plate;
+		ctx.fill();
+		path(pointer);
+		ctx.strokeStyle = theme.accent;
+		ctx.lineWidth = hairline;
+		ctx.stroke();
+		const valueStyle: TextStyle = {
+			size: TYPE.bet * u,
+			weight: 700,
+			color: theme.text,
+		};
+		for (const [r, row] of rows.entries()) {
+			const labelY =
+				box.y +
+				(SIZE.calloutPadY +
+					r * (SIZE.calloutRow + SIZE.calloutRowGap) +
+					TYPE.label / 2) *
+					u;
+			let x = box.x + SIZE.calloutPadX * u;
+			for (const [i, cell] of row.entries()) {
+				const columnW = columns[i] * u;
+				drawText(ctx, cell.label, x, labelY, label(theme.muted), columnW);
+				drawText(
+					ctx,
+					cell.value,
+					x,
+					labelY + SIZE.calloutLine * u,
+					valueStyle,
+					columnW,
+				);
+				x += columnW + SIZE.calloutGap * u;
+			}
+		}
 	}
 
 	// Chips in flight, above everything on the table.

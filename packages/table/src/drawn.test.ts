@@ -18,6 +18,7 @@ import {
 	statsPerRow,
 } from "./render";
 import { buildTimeline, type Scene, sceneAt, type Tag } from "./timeline";
+import { type TurnStats, turnAt, turnCells, turnStats } from "./turn";
 
 /**
  * The proof that nothing on the table overlaps or leaves the canvas, on what
@@ -95,6 +96,8 @@ interface Case {
 	currency: string;
 	showCards: "shown" | "known";
 	theme: "dark" | "light";
+	/** Whether the to-act callout is asked for (`turn` in `render`'s options). */
+	turn?: boolean;
 	/**
 	 * Whether the record names who won. Without it no pot is paid, so no
 	 * stack grows past 100.4 big blinds; with it the winner's stack is a
@@ -124,6 +127,9 @@ const counts = {
 	potOver: 0,
 	/** `whole in AUD`, `tab in CHF, to act` and so on. */
 	seen: new Set<string>(),
+	/** Callouts checked, and in which arrangement and currency. */
+	callouts: 0,
+	calloutsSeen: new Set<string>(),
 };
 
 /** How far the pot tag may reach past its room, in units (see `check`). */
@@ -134,8 +140,12 @@ function must(ok: boolean, what: () => string): asserts ok {
 	if (!ok) throw new Error(what());
 }
 
-/** The rooms of a layout are inside the canvas, and none touches another. */
-function checkRooms(layout: TableLayout, where: string) {
+/**
+ * The rooms of a layout are inside the canvas, and none touches another.
+ * With callouts, so is each seat's callout room, which may touch only the
+ * callout rooms of other seats: one seat is to act at a time.
+ */
+function checkRooms(layout: TableLayout, where: string, turn: boolean) {
 	must(layout.fits, () => `${where}: the layout doesn't fit`);
 	const rooms = roomsOf(layout);
 	const canvas = { x: 0, y: 0, w: layout.width, h: layout.height };
@@ -143,6 +153,23 @@ function checkRooms(layout: TableLayout, where: string) {
 		must(within(room, canvas), () => `${where}: room ${i} leaves the canvas`);
 		for (const other of rooms.slice(i + 1))
 			must(!overlaps(room, other), () => `${where}: room ${i} touches another`);
+	}
+	for (const [i, seat] of layout.seats.entries()) {
+		must(
+			turn === (seat.callout !== undefined),
+			() => `${where}: seat ${i} ${turn ? "has no" : "has a"} callout room`,
+		);
+		if (!seat.callout) continue;
+		const room = seat.callout.room;
+		must(
+			within(room, canvas),
+			() => `${where}: seat ${i}'s callout room leaves the canvas`,
+		);
+		for (const other of rooms)
+			must(
+				!overlaps(room, other),
+				() => `${where}: seat ${i}'s callout room touches another room`,
+			);
 	}
 	return rooms;
 }
@@ -164,7 +191,46 @@ function check(
 	const parts = marks.slice(4);
 	// The pot tag's room, the last but the bands: see `roomsOf`.
 	const potRoom = rooms[2 * layout.seats.length + 1];
-	for (const mark of parts) {
+	// The callout of the seat to act, when it is asked for, has its room.
+	const figures = options.turn && turnAt(options.turn, scene);
+	const toAct = figures
+		? layout.seats[
+				(scene.seats.findIndex((s) => s.seat === figures.seat) -
+					first(scene) +
+					scene.seats.length) %
+					scene.seats.length
+			].callout?.room
+		: undefined;
+	// What the callout draws: the marks this scene has over the same scene
+	// drawn with the same rooms and nobody's figures (`unclaimed`), which are
+	// one run in drawing order. Each of them, texts and shapes alike, has to
+	// be in the callout's own room, wherever else it might fit.
+	const callout = figures
+		? calloutMarks(
+				parts,
+				drawn(scene, {
+					...options,
+					turn: unclaimed(options.turn as TurnStats),
+				}).slice(4),
+				where,
+			)
+		: [];
+	if (figures) {
+		must(
+			toAct !== undefined,
+			() => `${where}: the seat to act has no callout room`,
+		);
+		checkCallout(scene, options, figures, toAct, callout, u, where);
+	} else
+		for (const seat of layout.seats)
+			must(
+				!seat.callout ||
+					!parts.some((m) => within(m, seat.callout?.room as Rect)),
+				() => `${where}: a callout is drawn with nobody to act`,
+			);
+	const rest = new Set(parts);
+	for (const mark of callout) rest.delete(mark);
+	for (const mark of rest) {
 		if (rooms.some((room) => within(mark, room))) continue;
 		// The pot tag's room is worked out with no character wider than 0.55em
 		// (`widthOf` in `render.ts`), which the marks of some currencies are:
@@ -363,6 +429,104 @@ function check(
 }
 
 /**
+ * The same figures with nobody's seat on them: the layout keeps the same
+ * callout rooms (they come from the figures alone), and no callout is drawn.
+ */
+function unclaimed(turn: TurnStats): TurnStats {
+	const known = unclaimedOf.get(turn);
+	if (known) return known;
+	const made = {
+		steps: turn.steps.map((step) => step && { ...step, seat: -1 }),
+	};
+	unclaimedOf.set(turn, made);
+	return made;
+}
+const unclaimedOf = new WeakMap<TurnStats, TurnStats>();
+
+const sameMark = (a: Mark, b: Mark) =>
+	a.x === b.x &&
+	a.y === b.y &&
+	a.w === b.w &&
+	a.h === b.h &&
+	a.color === b.color &&
+	a.text === b.text &&
+	a.size === b.size;
+
+/**
+ * The marks `withIt` has over `without`: one run of them, everything before
+ * and after it the same in both.
+ */
+function calloutMarks(withIt: Mark[], without: Mark[], where: string) {
+	const extra = withIt.length - without.length;
+	must(extra > 0, () => `${where}: the callout draws nothing`);
+	let from = 0;
+	while (from < without.length && sameMark(withIt[from], without[from])) from++;
+	for (let i = from; i < without.length; i++)
+		must(
+			sameMark(withIt[i + extra], without[i]),
+			() => `${where}: the callout moves something else on the table`,
+		);
+	return withIt.slice(from, from + extra);
+}
+
+/**
+ * The to-act callout: everything it draws, its shadow, surface, border,
+ * pointer and texts, is in its room; its texts are the step's cells, label
+ * over value, each as wide as the font sets it (never narrowed), and no two
+ * touch.
+ */
+function checkCallout(
+	scene: Scene,
+	options: RenderOptions,
+	figures: NonNullable<ReturnType<typeof turnAt>>,
+	room: Rect,
+	marks: Mark[],
+	u: number,
+	where: string,
+) {
+	const inU = (r: Rect) =>
+		[r.x, r.y, r.w, r.h].map((n) => (n / u).toFixed(2)).join(", ");
+	for (const m of marks)
+		must(
+			within(m, room),
+			() =>
+				`${where}: the callout's ${m.text ?? "shape"} (${inU(m)} u) leaves its room (${inU(room)} u)`,
+		);
+	// Its shadow, surface and border, and its pointer's fill and outline.
+	const shapes = marks.filter((m) => m.text === undefined).length;
+	must(shapes === 5, () => `${where}: the callout draws ${shapes} shapes`);
+	const units = options.units ?? "chips";
+	const cells = turnCells(figures, scene, units).flat();
+	const texts = marks.filter((m) => m.text !== undefined);
+	must(
+		texts.map((m) => m.text).join("|") ===
+			cells.flatMap((c) => [c.label, c.value]).join("|"),
+		() =>
+			`${where}: the callout reads ${texts.map((m) => m.text)}, not ${cells.map((c) => `${c.label} ${c.value}`)}`,
+	);
+	for (const [k, m] of texts.entries()) {
+		const isLabel = k % 2 === 0;
+		const full =
+			(isLabel
+				? textWidthEm(m.text ?? "", 600, 0.06)
+				: textWidthEm(m.text ?? "", 700)) * (m.size ?? 0);
+		must(
+			Math.abs(m.w - full) < 1e-6 * u &&
+				Math.abs((m.size ?? 0) - (isLabel ? TYPE.label : TYPE.bet) * u) <
+					1e-6 * u,
+			() => `${where}: "${m.text}" in the callout is narrowed or resized`,
+		);
+		for (const other of texts.slice(k + 1))
+			must(
+				!overlaps(m, other),
+				() => `${where}: "${m.text}" touches "${other.text}" in the callout`,
+			);
+	}
+	counts.callouts++;
+	counts.calloutsSeen.add(units === "bb" ? "BB" : scene.currency);
+}
+
+/**
  * The equity's tab, in a hand whose stacks leave the equity no room beside
  * them: it stands behind the plate's top edge at the end away from the
  * dealer button's corner, inside the seat's footprint, as wide as its text
@@ -463,11 +627,12 @@ function checkHand(
 		units: c.units,
 		plates: plateForm(timeline, c.units),
 		overlay: { equity, ...(video && { stats }) },
+		...(c.turn && { turn: turnStats(timeline) }),
 	};
 	const where = `${name}, ${JSON.stringify(c)}`;
 	// A hand is laid out once: every step has the same layout.
 	const layout = layoutFor(sceneAt(timeline, 0), options);
-	const rooms = checkRooms(layout, where);
+	const rooms = checkRooms(layout, where, c.turn === true);
 	let boxes = 0;
 	for (const frame of timeline.frames)
 		boxes += check(
@@ -566,6 +731,29 @@ describe("everything drawn has room", () => {
 			expect(boxes).toBeGreaterThan(200_000);
 		},
 	);
+
+	// The same hands with the to-act callout: every seat has a room for it,
+	// and every step with a seat to act draws it there.
+	it.each(shapes)(
+		"with the to-act callout, in a %s (%i x %i), for 2 to 9 seats, in every currency the editor offers, in chips and in big blinds",
+		{ timeout: 120_000 },
+		(...shape) => {
+			const before = counts.callouts;
+			let boxes = 0;
+			for (const seats of seatCounts)
+				for (const hand of hands(seats))
+					boxes += checkHand(shape, { ...hand, turn: true });
+			expect(boxes).toBeGreaterThan(200_000);
+			expect(counts.callouts - before).toBeGreaterThan(1000);
+		},
+	);
+
+	it("drew a callout in every currency the editor offers, and in big blinds", () => {
+		// Runs after the shapes above.
+		expect([...counts.calloutsSeen].sort()).toEqual(
+			[...currencies, "BB"].sort(),
+		);
+	});
 
 	it("kept the dealer's tag clear of the button wherever the tag had the room, and drew no button under a tag that hadn't", () => {
 		// Runs after the shapes above. A tag wider than 16.85u can't clear a
@@ -1101,7 +1289,13 @@ describe("a stack of any length on its plate", () => {
 						};
 						const layout = layoutFor(scene, options);
 						const where = `${name}, ${seats} seats, ${text}, turn ${turn}`;
-						check(scene, options, layout, checkRooms(layout, where), where);
+						check(
+							scene,
+							options,
+							layout,
+							checkRooms(layout, where, false),
+							where,
+						);
 						for (const s of scene.seats)
 							seen.add(
 								`${plates.equity}, ${shares[s.seat] === 1 ? "100%" : "44%"}${s.toAct ? ", to act" : ""}`,

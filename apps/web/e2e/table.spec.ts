@@ -1,4 +1,11 @@
-import { buildTimeline, type Timeline } from "@hand-replayer/table";
+import {
+	buildTimeline,
+	sceneAt,
+	type Timeline,
+	turnAt,
+	turnCells,
+	turnStats,
+} from "@hand-replayer/table";
 import {
 	finalTable,
 	foldShows,
@@ -537,6 +544,141 @@ test("the dev route scrubs a fixture through its timeline", async ({
 	await page.getByLabel("Anonymize").check();
 	await page.getByRole("button", { name: "Step forward" }).click();
 	await expect(canvas).toHaveAccessibleName(/Pot 1\.5 BB\./);
+});
+
+/**
+ * Keeps the texts of the table's last picture, as the canvas was asked to
+ * draw them, with the step the canvas was on. A picture starts when the
+ * whole canvas is painted over, the first thing the table's `render` does.
+ */
+async function recordTableTexts(page: Page) {
+	await page.addInitScript(() => {
+		const store = window as unknown as {
+			tableTexts: { step?: string; texts: string[] };
+		};
+		store.tableTexts = { texts: [] };
+		const proto = CanvasRenderingContext2D.prototype;
+		const { fillRect, fillText } = proto;
+		proto.fillRect = function (this: CanvasRenderingContext2D, x, y, w, h) {
+			if (x === 0 && y === 0 && w >= this.canvas.clientWidth - 1)
+				store.tableTexts = { step: this.canvas.dataset.step, texts: [] };
+			return fillRect.call(this, x, y, w, h);
+		};
+		proto.fillText = function (
+			this: CanvasRenderingContext2D,
+			text: string,
+			x: number,
+			y: number,
+			maxWidth?: number,
+		) {
+			store.tableTexts.texts.push(String(text));
+			return maxWidth === undefined
+				? fillText.call(this, text, x, y)
+				: fillText.call(this, text, x, y, maxWidth);
+		};
+	});
+}
+
+/** The texts of the last picture drawn on step `step`. */
+async function textsOn(page: Page, step: number) {
+	let texts: string[] = [];
+	await expect
+		.poll(async () => {
+			const pass = await page.evaluate(
+				() =>
+					(
+						window as unknown as {
+							tableTexts: { step?: string; texts: string[] };
+						}
+					).tableTexts,
+			);
+			texts = pass.texts;
+			return pass.step;
+		})
+		.toBe(String(step));
+	return texts;
+}
+
+/** Whether `texts` holds `run` one after another. */
+const holds = (texts: string[], run: string[]) =>
+	texts.some((_, i) => run.every((t, k) => texts[i + k] === t));
+
+/** The callout's labels: none of them is drawn anywhere else on the table. */
+const CALLOUT_LABELS = ["EFFECTIVE", "SPR", "TO CALL", "POT ODDS", "BET SIZE"];
+
+test("the dev route draws the to-act stats beside the seat to act on every step that has one, for 2, 6 and 9 seats", async ({
+	page,
+}) => {
+	await recordTableTexts(page);
+	const canvas = page.locator('canvas[data-ready="true"]');
+	/** The callout's texts on a settled step, label over value, if any. */
+	const calloutOf = (timeline: Timeline, step: number) => {
+		const figures = turnAt(
+			turnStats(timeline),
+			sceneAt(timeline, timeline.frames[step].settled),
+		);
+		return (
+			figures &&
+			turnCells(figures, timeline.record, "chips")
+				.flat()
+				.flatMap((c) => [c.label, c.value])
+		);
+	};
+	for (const [fixture, timeline] of [
+		["heads-up", headsUp],
+		["side-pot", sidePot],
+		["nine-handed", nine],
+	] as const) {
+		await page.goto(`/dev/table?fixture=${fixture}&turn=true&step=0`);
+		await expect(page.getByLabel("Stats on the table")).toBeChecked();
+		let drawnOn = 0;
+		for (const frame of timeline.frames) {
+			if (frame.step > 0)
+				await page.getByRole("button", { name: "Step forward" }).click();
+			await expect(canvas).toHaveAttribute("data-step", String(frame.step));
+			await expect(canvas).toHaveAttribute("data-settled", "true");
+			const texts = await textsOn(page, frame.step);
+			const callout = calloutOf(timeline, frame.step);
+			const toAct = sceneAt(timeline, frame.settled).seats.find((s) => s.toAct);
+			if (callout && toAct) {
+				drawnOn++;
+				expect(
+					holds(texts, callout),
+					`${fixture}, step ${frame.step}: ${callout} in ${texts}`,
+				).toBe(true);
+				await expect(canvas).toHaveAttribute(
+					"data-turn-seat",
+					String(toAct.seat),
+				);
+			} else {
+				expect(texts.filter((t) => CALLOUT_LABELS.includes(t))).toEqual([]);
+				await expect(canvas).not.toHaveAttribute("data-turn-seat");
+			}
+		}
+		expect(drawnOn).toBeGreaterThan(2);
+	}
+	// The switch turns it off and on, on a step with a seat to act.
+	const step = nine.frames.findIndex(
+		(f) => f.step > 0 && calloutOf(nine, f.step) !== null,
+	);
+	const callout = calloutOf(nine, step) as string[];
+	await page.goto(`/dev/table?fixture=nine-handed&step=${step}`);
+	await expect(canvas).not.toHaveAttribute("data-turn-seat");
+	expect(
+		(await textsOn(page, step)).filter((t) => CALLOUT_LABELS.includes(t)),
+	).toEqual([]);
+	await page.getByLabel("Stats on the table").check();
+	await expect(canvas).toHaveAttribute("data-turn-seat", /\d/);
+	await expect
+		.poll(async () => holds(await textsOn(page, step), callout))
+		.toBe(true);
+	await page.getByLabel("Stats on the table").uncheck();
+	await expect(canvas).not.toHaveAttribute("data-turn-seat");
+	await expect
+		.poll(async () =>
+			(await textsOn(page, step)).filter((t) => CALLOUT_LABELS.includes(t)),
+		)
+		.toEqual([]);
 });
 
 test.describe("with reduced motion", () => {

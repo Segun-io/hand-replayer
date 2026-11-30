@@ -56,6 +56,23 @@ export const SIZE = {
 	mark: 2.6,
 	/** From one line of a note to the next: 1.3 of the Name level. */
 	noteLine: 3.1,
+	/**
+	 * The to-act callout: padding left and right and top and bottom, the
+	 * room between its columns and between its rows, how far below a
+	 * label's middle its value's middle is, and the height of a row.
+	 */
+	calloutPadX: 0.9,
+	calloutPadY: 0.7,
+	calloutGap: 1.1,
+	calloutRowGap: 0.6,
+	calloutLine: 2.2,
+	calloutRow: 4.3,
+	/**
+	 * The callout's pointer, on its side towards the seat: how far it
+	 * stands out, and how wide its base is.
+	 */
+	calloutPointer: 1,
+	calloutPointerBase: 1.8,
 } as const;
 
 /** Type sizes, in units of `u` (the brief's "Type"). */
@@ -99,6 +116,15 @@ export const ROOM = {
 	potH: 5.9,
 	statsRow: 6.4,
 	noteBand: 14,
+	/** The air around the to-act callout in its room. */
+	calloutAir: 0.4,
+	/** The most a seat's callout room may be from the seat's own room. */
+	calloutReach: 6,
+	/**
+	 * How much of the seat's room the callout's room lies beside, level
+	 * with it or before it, at least.
+	 */
+	calloutShare: 4,
 	/**
 	 * The sizes a wide amount's extra room is worked out at (`roomFor` in
 	 * `render.ts`): the chip's radius and the Amount, Bet and Label levels as
@@ -131,7 +157,21 @@ export interface SeatSlot {
 	room: Rect;
 	/** The room kept for the seat's bet marker, around `bet`. */
 	betRoom: Rect;
+	/**
+	 * Only when the layout was asked for callouts (`LayoutInput.callout`):
+	 * the room kept for the to-act callout beside the seat, towards the
+	 * centre of the table, and the arrangement that has room there. It
+	 * touches no other part's room, but may touch another seat's callout
+	 * room: only one seat is to act at a time.
+	 */
+	callout?: { room: Rect; form: CalloutForm };
 }
+
+/**
+ * The to-act callout's arrangements: three columns, or two, which take a
+ * third row.
+ */
+export type CalloutForm = "wide" | "narrow";
 
 export interface TableLayout {
 	/** The unit every size is a multiple of, in px. */
@@ -196,6 +236,13 @@ export interface LayoutInput {
 	 * the run marks beside the rows when the runs share no card.
 	 */
 	runs?: { shared: number };
+	/**
+	 * Set to keep room for the to-act callout beside every seat: the size of
+	 * its room, in `u`, in each arrangement. Each seat takes the wide one
+	 * where it has room, else the narrow one, and the unit shrinks until
+	 * every seat has one or the other.
+	 */
+	callout?: Record<CalloutForm, { w: number; h: number }>;
 }
 
 const rect = (cx: number, cy: number, w: number, h: number): Rect => ({
@@ -441,6 +488,26 @@ function place(input: LayoutInput, u: number): TableLayout {
 			),
 	);
 
+	// The callouts' rooms, for a layout that keeps them. A seat whose callout
+	// has no room makes the layout not fit, so the unit shrinks.
+	let calloutsFit = true;
+	if (input.callout && fits) {
+		const avoid = [
+			...seats.flatMap((s) => [s.room, s.betRoom]),
+			boardBlock,
+			// The pot tag grows down to the board: the strip between them too.
+			{ ...potBlock, h: boardBlock.y - potBlock.y },
+		];
+		for (const seat of seats) {
+			const found = calloutRoom(seat, centre, area, avoid, input.callout, u);
+			if (!found) {
+				calloutsFit = false;
+				break;
+			}
+			seat.callout = found;
+		}
+	}
+
 	const tableW = 2 * rx + 4 * u;
 	const tableH = 2 * ry + 3 * u;
 	return {
@@ -468,8 +535,76 @@ function place(input: LayoutInput, u: number): TableLayout {
 		rooms: { board: boardBlock, pot: potBlock },
 		stats: top ? { x: 0, y: 0, w: width, h: top } : null,
 		note: bottom ? { x: 0, y: height - bottom, w: width, h: bottom } : null,
-		fits,
+		fits: fits && calloutsFit,
 	};
+}
+
+/**
+ * The room for a seat's to-act callout: of the spots beside the seat that
+ * are towards the centre of the table, no further than `ROOM.calloutReach`
+ * from the seat's room, inside the table's area and touching no room in
+ * `avoid`, and level with the seat or over it by `ROOM.calloutShare`, the
+ * nearest to the seat in the wide arrangement, or else in the narrow one.
+ * Nearest counts the gap between the two rooms, and 4u more for a spot
+ * beside the seat than for one straight towards the centre. Spots are tried
+ * a unit apart, measured from the middle of the seat's room. Null when
+ * there is none.
+ */
+function calloutRoom(
+	seat: SeatSlot,
+	centre: Point,
+	area: Rect,
+	avoid: Rect[],
+	sizes: Record<CalloutForm, { w: number; h: number }>,
+	u: number,
+): { room: Rect; form: CalloutForm } | null {
+	const sx = seat.room.x + seat.room.w / 2;
+	const sy = seat.room.y + seat.room.h / 2;
+	const [ix, iy] = [centre.x - sx, centre.y - sy];
+	const inward = Math.hypot(ix, iy) || 1;
+	const reach = ROOM.calloutReach;
+	let best: { room: Rect; form: CalloutForm; score: number } | null = null;
+	for (const form of ["wide", "narrow"] as const) {
+		const { w, h } = sizes[form];
+		const spanX = Math.ceil((w + seat.room.w / u) / 2 + reach);
+		const spanY = Math.ceil((h + seat.room.h / u) / 2 + reach);
+		for (let dx = -spanX; dx <= spanX; dx++)
+			for (let dy = -spanY; dy <= spanY; dy++) {
+				// Towards the centre: the spot's middle is on the centre's side.
+				const along = (dx * ix + dy * iy) / inward;
+				if (along <= 0) continue;
+				// Beside the seat and level with it, or before it and over it,
+				// by `ROOM.calloutShare` at least, so that it reads as the seat's
+				// and not a neighbour's: never off a corner.
+				const share = ROOM.calloutShare;
+				const level = Math.abs(dy) <= (h + seat.room.h / u) / 2 - share;
+				const over = Math.abs(dx) <= (w + seat.room.w / u) / 2 - share;
+				if (!level && !over) continue;
+				// How far its room is from the seat's, and how far off the line
+				// to the centre it is: straight towards the centre costs nothing,
+				// beside the seat costs as much as 4u further away.
+				const gapX = Math.max(0, Math.abs(dx) - (w + seat.room.w / u) / 2);
+				const gapY = Math.max(0, Math.abs(dy) - (h + seat.room.h / u) / 2);
+				const gap = Math.hypot(gapX, gapY);
+				if (gap > reach) continue;
+				// The narrow arrangement only where the wide one has no spot.
+				const score =
+					gap +
+					4 * (1 - along / Math.hypot(dx, dy)) +
+					(form === "narrow" ? 100 : 0);
+				if (best && score >= best.score - 1e-9) continue;
+				const room = rect(sx + dx * u, sy + dy * u, w * u, h * u);
+				const inside =
+					room.x >= area.x &&
+					room.y >= area.y &&
+					room.x + room.w <= area.x + area.w &&
+					room.y + room.h <= area.y + area.h;
+				if (!inside || avoid.some((other) => overlaps(room, other, 0.3 * u)))
+					continue;
+				best = { room, form, score };
+			}
+	}
+	return best && { room: best.room, form: best.form };
 }
 
 /**
@@ -488,9 +623,24 @@ export function baseUnit(width: number, height: number, bands = 0): number {
  * unit is as large as the canvas allows: it starts at its largest and
  * shrinks 3% at a time until no part's room (`ROOM`) touches another's.
  * Wider bet markers or a wider pot tag (`betW`, `potW`) take their room the
- * same way.
+ * same way, and so does the to-act callout beside every seat (`callout`).
  */
 export function layoutTable(input: LayoutInput): TableLayout {
+	// A layout with callouts searches every seat's surroundings, which is
+	// too slow to do on every frame; the same input always gives the same
+	// layout, so the last few are kept.
+	if (!input.callout) return search(input);
+	const key = JSON.stringify(input);
+	const kept = laidOut.get(key);
+	if (kept) return kept;
+	const layout = search(input);
+	laidOut.set(key, layout);
+	if (laidOut.size > 32) laidOut.delete(laidOut.keys().next().value as string);
+	return layout;
+}
+const laidOut = new Map<string, TableLayout>();
+
+function search(input: LayoutInput): TableLayout {
 	const bands =
 		(input.statRows ?? 0) * ROOM.statsRow + (input.note ? ROOM.noteBand : 0);
 	const u = baseUnit(
