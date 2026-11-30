@@ -17,7 +17,12 @@ import {
 	type WebSocketRoute,
 } from "@playwright/test";
 import { openPaste } from "./paste";
-import { CLOUDFLARE_WAIT, failingCheck, saveInDialog } from "./person-check";
+import {
+	CLOUDFLARE_WAIT,
+	failingCheck,
+	saveInDialog,
+	switchableCheck,
+} from "./person-check";
 import { BACKEND } from "./servers";
 
 // The words, once: the dialog says what a lost answer leaves (issue #129),
@@ -25,7 +30,17 @@ import { BACKEND } from "./servers";
 const NO_ANSWER_NEW =
 	"No answer came from the server, so this page can't tell whether the hand was saved. Save again from this dialog: if the first save went through, a save that goes through now gets its link, not a second copy. If saving is paused, keep this dialog open and save again once it starts again. Once the dialog is closed, this page can't get that link.";
 const afterNoAnswer = (message: string, then = false) =>
-	`${message} The save that got no answer may have gone through. Keep this dialog open and save again${then ? " then" : ""}: if it went through, you get its link, not a second copy. Once the dialog is closed, this page can't get that link.`;
+	`${message} The save that got no answer may have gone through. Keep this dialog open and save again${then ? " then" : ""}: if the first save went through, a save that goes through now gets its link, not a second copy. Once the dialog is closed, this page can't get that link.`;
+// The backend's refusal of a token that has a hand with another record, as
+// `hands.ts` words it (the deployed backend's own message says to close the
+// dialog), and what the page says instead (#135's review, R1).
+const TOKEN_USED = {
+	code: "token_used",
+	message:
+		"This save's edit token already belongs to another hand, so the hand wasn't saved. Close the dialog and save again.",
+};
+const TOKEN_USED_NEW =
+	"This save's edit token already belongs to another hand, so the hand wasn't saved. Save again: the next save that goes through makes a new hand, with an edit token of its own.";
 // The backend's refusal once the hour's saves are used up, as `hands.ts`
 // words it.
 const BUSY = {
@@ -623,11 +638,10 @@ test("a save that gets no answer gives up at its time limit, says the hand may h
 	await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
+type Refusal = { code: string; message: string };
+
 /** What the backend answers a call it refuses with. */
-const refusedWith = (
-	route: Route,
-	refusal: { code: string; message: string },
-) =>
+const refusedWith = (route: Route, refusal: Refusal) =>
 	route.fulfill({
 		status: 560,
 		headers: CORS,
@@ -644,20 +658,20 @@ const refusedWith = (
  * Lets the first call to `hands:create` reach the backend, which saves the
  * hand, and then drops its answer, as a connection lost in the second the
  * save takes would; later calls go through, except that with `thenRefuse`
- * the second is answered with that refusal and never reaches the backend.
+ * the second is answered with that refusal (the second and those after it,
+ * in order, with a list) and never reaches the backend.
  * Returns the arguments each call sent and the hand the first one made,
  * which the page never heard of.
  */
-async function loseFirstAnswer(
-	page: Page,
-	thenRefuse?: { code: string; message: string },
-) {
+async function loseFirstAnswer(page: Page, thenRefuse?: Refusal | Refusal[]) {
+	const refusals = thenRefuse === undefined ? [] : [thenRefuse].flat();
 	const sent: { record: unknown; editToken?: unknown }[] = [];
 	const lost: { publicId?: string } = {};
 	const calls = await routeCreate(page, async (route) => {
 		// The HTTP client sends the arguments as a list of one.
 		sent.push(route.request().postDataJSON().args[0]);
-		if (sent.length === 2 && thenRefuse) return refusedWith(route, thenRefuse);
+		const refusal = refusals[sent.length - 2];
+		if (refusal) return refusedWith(route, refusal);
 		if (sent.length > 1) return route.continue();
 		const response = await route.fetch();
 		const body = (await response.json()) as { value?: { publicId: string } };
@@ -771,6 +785,94 @@ test("after a lost answer, a save refused as busy still says to keep the dialog 
 		sent[0].editToken,
 	]);
 	expect(sent[0].editToken).toMatch(/^[0-9A-Za-z_-]{43}$/);
+	expect(link.slice(-16)).toBe(lost.publicId);
+	expect(await editTokens(page)).toEqual({
+		[link.slice(-16)]: sent[0].editToken,
+	});
+	await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("after a lost answer, a save refused as token_used never says to close the dialog, the next save sends a new token, and a refusal of it promises nothing about the old one's link (#135's review, R1)", async ({
+	page,
+}) => {
+	const { calls, sent, lost } = await loseFirstAnswer(page, [TOKEN_USED, BUSY]);
+	const { dialog, save } = await openSaveDialog(page);
+	await save.click();
+	await expect(dialog).toHaveAccessibleName("The hand may have been saved", {
+		timeout: CLOUDFLARE_WAIT,
+	});
+	await expect(dialog.getByRole("alert")).toHaveText(NO_ANSWER_NEW);
+	expect(lost.publicId).toMatch(/^[0-9A-Za-z]{16}$/);
+
+	// The save sent again is refused as `token_used`, in the backend's words:
+	// the page says it in its own, which say to save again and not to close.
+	await saveInDialog(dialog);
+	await expect(dialog.getByRole("alert")).toHaveText(TOKEN_USED_NEW);
+	await expect(dialog.getByRole("alert")).not.toContainText(/close/i);
+	await expect(dialog).toHaveAccessibleName("The hand wasn't saved");
+	expect(calls.count).toBe(2);
+	expect(sent[1].editToken).toBe(sent[0].editToken);
+
+	// The next save sends a new token, and its refusal says only its own
+	// words: nothing about the link of the hand under the old token.
+	await saveInDialog(dialog);
+	await expect(dialog.getByRole("alert")).toHaveText(BUSY.message);
+	await expect(dialog).toHaveAccessibleName("The hand wasn't saved");
+	expect(calls.count).toBe(3);
+	expect(sent[2].editToken).toMatch(/^[0-9A-Za-z_-]{43}$/);
+	expect(sent[2].editToken).not.toBe(sent[0].editToken);
+
+	// The one after it goes through, with that new token, and makes a new
+	// hand, whose token is the one this browser keeps.
+	await saveInDialog(dialog);
+	const link = await savedLink(dialog);
+	expect(calls.count).toBe(4);
+	expect(sent[3].editToken).toBe(sent[2].editToken);
+	expect(link.slice(-16)).not.toBe(lost.publicId);
+	expect(await editTokens(page)).toEqual({
+		[link.slice(-16)]: sent[2].editToken,
+	});
+	await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("after a lost answer, a person check that fails says nothing about closing the dialog, and tried again in place it lets a save get the hand the first one made (#133)", async ({
+	page,
+}) => {
+	const fail = await switchableCheck(page);
+	const { calls, sent, lost } = await loseFirstAnswer(page);
+	const { dialog, save } = await openSaveDialog(page);
+	// The check drawn for the next attempt fails.
+	await fail(true);
+	await save.click();
+	await expect(dialog).toHaveAccessibleName("The hand may have been saved", {
+		timeout: CLOUDFLARE_WAIT,
+	});
+	expect(lost.publicId).toMatch(/^[0-9A-Za-z]{16}$/);
+	const check = dialog.locator("[data-person-check]");
+	await expect(check).toHaveAttribute("data-person-check", "failed", {
+		timeout: CLOUDFLARE_WAIT,
+	});
+	// Two alerts, the lost answer's and the check's, and neither says to
+	// close the dialog, which would drop the token that gets the hand's link.
+	await expect(dialog.getByRole("alert")).toHaveText([
+		NO_ANSWER_NEW,
+		"The check that you're a person didn't work. Try it again; the hand stays on the page.",
+	]);
+	for (const alert of await dialog.getByRole("alert").allTextContents())
+		expect(alert).not.toMatch(/\b(close|open) (this|it)\b/i);
+	await expect(save).toBeDisabled();
+
+	// Tried again in place, the check passes, and the save gets the first hand.
+	await fail(false);
+	await dialog.getByRole("button", { name: "Try the check again" }).click();
+	await expect(check).toHaveAttribute("data-person-check", "passed", {
+		timeout: CLOUDFLARE_WAIT,
+	});
+	await expect(dialog.getByRole("alert")).toHaveText([NO_ANSWER_NEW]);
+	await saveInDialog(dialog);
+	const link = await savedLink(dialog);
+	expect(calls.count).toBe(2);
+	expect(sent[1].editToken).toBe(sent[0].editToken);
 	expect(link.slice(-16)).toBe(lost.publicId);
 	expect(await editTokens(page)).toEqual({
 		[link.slice(-16)]: sent[0].editToken,
@@ -1060,8 +1162,14 @@ test("Save waits for the person check, and says so when Cloudflare can't be reac
 	await expect(
 		dialog.getByRole("button", { name: "Save", exact: true }),
 	).toBeDisabled();
-	// Closing and opening again tries again.
+	await expect(dialog.getByRole("alert")).not.toContainText(/close|open this/i);
+	// "Try the check again" loads it again in place, and so does closing and
+	// opening the dialog again.
 	await page.unroute(CLOUDFLARE);
+	await dialog.getByRole("button", { name: "Try the check again" }).click();
+	await expect(
+		dialog.getByRole("button", { name: "Save", exact: true }),
+	).toBeEnabled({ timeout: CLOUDFLARE_WAIT });
 	await dialog.getByRole("button", { name: "Cancel" }).click();
 	await page.getByRole("button", { name: "Save & share" }).click();
 	await expect(
