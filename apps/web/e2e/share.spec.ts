@@ -60,6 +60,13 @@ const mtt: HandRecord = parsePokerStars(mttText).hands[0];
 const hero = mtt.seats.find((s) => s.seat === mtt.heroSeat);
 if (!hero) throw new Error("The fixture has a hero");
 
+const cashText = read("docs/research/samples/pokerstars_cash.txt");
+const ggText = read("docs/research/samples/ggpoker_cash.txt");
+/** Three hands in one paste: hand 2 is the PokerStars cash hand. */
+const threeText = `${mttText}\n\n${cashText}\n\n${ggText}`;
+/** Hand 2's line in the list of pasted hands, as the dialog names it. */
+const HAND_2 = /^Hand 2 · #999000000302 · Q♥\uFE0E? J♥\uFE0E?$/;
+
 const handNumber = mtt.source?.originalHandId ?? "";
 const tournamentNumber = mtt.tournament?.id ?? "";
 
@@ -1305,4 +1312,130 @@ test("Save waits for the person check, and says so when Cloudflare can't be reac
 	await expect(
 		dialog.getByRole("button", { name: "Save", exact: true }),
 	).toBeEnabled({ timeout: CLOUDFLARE_WAIT });
+});
+
+/** Pastes the three hands, replays them and gives back the list to pick from. */
+async function replayThree(page: Page) {
+	const box = await openPaste(page);
+	await box.fill(threeText);
+	await page.getByRole("button", { name: "Replay hand" }).click();
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	return page.getByLabel(/^Hand \d of 3$/);
+}
+
+/** In a save dialog that just saved: waits for the link, and gives it back. */
+async function linkOnceSaved(dialog: Locator) {
+	await expect(dialog).toHaveAccessibleName(
+		/^(Saved\. The link is copied\.|Share hand 2 of 3)$/,
+		{ timeout: CLOUDFLARE_WAIT },
+	);
+	const link = await dialog.getByRole("textbox", { name: "Link" }).inputValue();
+	expect(link).toMatch(/\/h\/[0-9A-Za-z]{16}$/);
+	return link;
+}
+
+test("with several hands, Save names the hand, and a hand saved once is shared again when it is picked again, never saved twice (#164)", async ({
+	page,
+}) => {
+	const calls = await routeCreate(page, (route) => route.continue());
+	const picker = await replayThree(page);
+	await picker.selectOption("1");
+	await expect(page.getByRole("button", { name: "Save & share" })).toHaveCount(
+		0,
+	);
+	await page.getByRole("button", { name: "Save hand 2 of 3" }).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toHaveAccessibleName("Save hand 2 of 3");
+	await expect(dialog.getByText(HAND_2)).toBeVisible();
+	await saveInDialog(dialog);
+	const link = await linkOnceSaved(dialog);
+	await expect(dialog.getByText(HAND_2)).toBeVisible();
+	expect(calls.count).toBe(1);
+	await dialog.getByRole("button", { name: "Close" }).click();
+
+	// The list marks the hand saved, and only that one.
+	const saved = page.getByRole("button", { name: "Saved · Share" });
+	await expect(saved).toBeVisible();
+	await expect(picker.locator("option")).toHaveText([
+		/^1 · #999000000301 · [^·]+$/,
+		/^2 · #999000000302 · Q♥\uFE0E? J♥\uFE0E? · saved$/,
+		/^3 · #HD9990000201 · [^·]+$/,
+	]);
+
+	// Another hand is a hand to save; back on hand 2, it is shared.
+	await picker.selectOption("2");
+	await expect(
+		page.getByRole("button", { name: "Save hand 3 of 3" }),
+	).toBeVisible();
+	await picker.selectOption("1");
+	await saved.click();
+	await expect(dialog).toHaveAccessibleName("Share hand 2 of 3");
+	await expect(dialog.getByText(HAND_2)).toBeVisible();
+	await expect(dialog.getByRole("textbox", { name: "Link" })).toHaveValue(link);
+	await expect(
+		dialog.getByRole("button", { name: "Save", exact: true }),
+	).toHaveCount(0);
+	expect(calls.count).toBe(1);
+});
+
+test("the same hand pasted again in a new visit offers the link this browser saved it under, and Save another copy makes a new one; a summary without its key is listed and never matched (#164)", async ({
+	page,
+}) => {
+	const calls = await routeCreate(page, (route) => route.continue());
+	let picker = await replayThree(page);
+	await picker.selectOption("1");
+	await page.getByRole("button", { name: "Save hand 2 of 3" }).click();
+	const dialog = page.getByRole("dialog");
+	await saveInDialog(dialog);
+	const first = await linkOnceSaved(dialog);
+	expect(calls.count).toBe(1);
+
+	// A new visit: the page knows nothing of the save, the browser does.
+	picker = await replayThree(page);
+	await picker.selectOption("2");
+	await page.getByRole("button", { name: "Save hand 3 of 3" }).click();
+	await expect(dialog).toHaveAccessibleName("Save hand 3 of 3");
+	await dialog.getByRole("button", { name: "Cancel" }).click();
+	await picker.selectOption("1");
+	await page.getByRole("button", { name: "Save hand 2 of 3" }).click();
+	await expect(dialog).toHaveAccessibleName("You saved this hand before");
+	await expect(dialog.getByText(HAND_2)).toBeVisible();
+	await expect(dialog).toContainText(
+		"This browser saved this same hand before, under this link. Share it, or save another copy with a link of its own.",
+	);
+	await expect(dialog.getByRole("textbox", { name: "Link" })).toHaveValue(
+		first,
+	);
+	expect(calls.count).toBe(1);
+
+	await dialog.getByRole("button", { name: "Save another copy" }).click();
+	await expect(dialog).toHaveAccessibleName("Save hand 2 of 3");
+	await saveInDialog(dialog);
+	const second = await linkOnceSaved(dialog);
+	expect(second).not.toBe(first);
+	expect(calls.count).toBe(2);
+	await dialog.getByRole("button", { name: "Close" }).click();
+	await expect(
+		page.getByRole("button", { name: "Saved · Share" }),
+	).toBeVisible();
+
+	// Summaries as a tab of the app before #164 writes them back: with their
+	// known fields only. Both hands are still listed, and neither is offered.
+	const ids = await page.evaluate(() => {
+		const key = "hand-replayer.savedHands";
+		const kept = JSON.parse(localStorage.getItem(key) ?? "{}");
+		for (const summary of Object.values(kept))
+			delete (summary as { content?: string }).content;
+		localStorage.setItem(key, JSON.stringify(kept));
+		return Object.keys(kept);
+	});
+	expect(ids.sort()).toEqual([first.slice(-16), second.slice(-16)].sort());
+	await page.goto("/");
+	for (const id of ids)
+		await expect(page.locator(`[data-saved-hand="${id}"]`)).toBeVisible();
+	picker = await replayThree(page);
+	await picker.selectOption("1");
+	await page.getByRole("button", { name: "Save hand 2 of 3" }).click();
+	await expect(dialog).toHaveAccessibleName("Save hand 2 of 3");
+	expect(calls.count).toBe(2);
 });

@@ -107,14 +107,17 @@ export function ReplayView(props: {
 	hands: HandRecord[];
 	index: number;
 	onPick: (index: number) => void;
+	/** The hands saved in this visit, by their place: marked in the list. */
+	saved?: ReadonlyMap<number, string>;
 	/** How many problems the pasted text had besides the hands it gave. */
 	problems: number;
 	onReview: () => void;
 	/**
 	 * The page's own buttons in the top bar, after the exports. A button that
-	 * goes into "More actions" below 768px hides itself there.
+	 * goes into "More actions" below 768px hides itself there. A function is
+	 * given whether names are hidden, for buttons that name the hand.
 	 */
-	actions: ReactNode;
+	actions: ReactNode | ((anonymize: boolean) => ReactNode);
 	/** The page's own items in "More actions" below 768px, after the exports. */
 	moreItems?: ReactNode;
 	/** For another site's iframe: the replay alone, with no top bar. */
@@ -225,6 +228,7 @@ export function ReplayView(props: {
 							// biome-ignore lint/suspicious/noArrayIndexKey: see above.
 							<option key={i} value={i}>
 								{handOption(h, i, anonymize)}
+								{props.saved?.has(i) && " · saved"}
 							</option>
 						))}
 					</select>
@@ -277,7 +281,9 @@ export function ReplayView(props: {
 								</MenuContent>
 							</Menu>
 						)}
-						{props.actions}
+						{typeof props.actions === "function"
+							? props.actions(anonymize)
+							: props.actions}
 						{built.timeline && (
 							<Menu open={moreOpen} onOpenChange={setMoreOpen}>
 								<MenuTrigger
