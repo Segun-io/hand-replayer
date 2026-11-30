@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { openPaste } from "./paste";
+import { openPaste, startScreen } from "./paste";
 
 // Made-up hands (HRdoc_ players, hand numbers from 999000000000): never a
 // copy of a real hand history.
@@ -148,4 +148,94 @@ test("a file that isn't text is turned down with a message, and nothing changes"
 		.locator('input[type="file"]')
 		.setInputFiles(textFile("hand.txt", mttText));
 	await expect(table(page)).toHaveAttribute("data-step", "0");
+});
+
+/**
+ * Holds the read of every file whose name starts with "slow" until the test
+ * lets it go, so a test can act while a file is still being read.
+ */
+async function holdSlowReads(page: Page) {
+	await page.addInitScript(() => {
+		const text = File.prototype.text;
+		const held: Array<() => void> = [];
+		const w = window as unknown as {
+			heldReads: () => number;
+			releaseReads: () => Promise<void>;
+		};
+		w.heldReads = () => held.length;
+		// Lets every held read finish, then waits until the page has taken it.
+		w.releaseReads = async () => {
+			for (const go of held.splice(0)) go();
+			for (let i = 0; i < 5; i++)
+				await new Promise((done) => setTimeout(done, 20));
+		};
+		File.prototype.text = function (this: File) {
+			if (!this.name.startsWith("slow")) return text.call(this);
+			return new Promise<void>((go) => held.push(go)).then(() =>
+				text.call(this),
+			);
+		};
+	});
+}
+const heldReads = (page: Page) =>
+	page.waitForFunction(
+		() => (window as unknown as { heldReads: () => number }).heldReads() > 0,
+	);
+const releaseReads = (page: Page) =>
+	page.evaluate(() =>
+		(window as unknown as { releaseReads: () => Promise<void> }).releaseReads(),
+	);
+
+test("a file read that ends after the text was changed is dropped", async ({
+	page,
+}) => {
+	await holdSlowReads(page);
+	const box = await openPaste(page);
+	const url = page.url();
+	await page
+		.locator('input[type="file"]')
+		.setInputFiles(textFile("slow.txt", mttText));
+	await heldReads(page);
+	await box.fill("newer typed text");
+	await releaseReads(page);
+	await expect(box).toHaveValue("newer typed text");
+	await expect(table(page)).toHaveCount(0);
+	expect(page.url()).toBe(url);
+});
+
+test("a file read that ends after another file was read is dropped", async ({
+	page,
+}) => {
+	await holdSlowReads(page);
+	await openPaste(page);
+	const picker = page.locator('input[type="file"]');
+	await picker.setInputFiles(textFile("slow.txt", mttText));
+	await heldReads(page);
+	await picker.setInputFiles(textFile("hand.txt", cashText));
+	await expect(
+		page.getByRole("heading", { name: "$0.02/$0.05 cash game" }),
+	).toBeVisible();
+	await releaseReads(page);
+	await expect(
+		page.getByRole("heading", { name: "$0.02/$0.05 cash game" }),
+	).toBeVisible();
+	await expect(
+		page.getByRole("heading", { name: "Tournament #999000301" }),
+	).toHaveCount(0);
+});
+
+test("a file read that ends after leaving the view is dropped", async ({
+	page,
+}) => {
+	await holdSlowReads(page);
+	await openPaste(page);
+	await page
+		.locator('input[type="file"]')
+		.setInputFiles(textFile("slow.txt", mttText));
+	await heldReads(page);
+	await page.getByRole("link", { name: "Hand Replayer" }).click();
+	await expect(startScreen(page)).toBeVisible();
+	await releaseReads(page);
+	await expect(startScreen(page)).toBeVisible();
+	expect(new URL(page.url()).pathname).toBe("/");
 });

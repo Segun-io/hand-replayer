@@ -1,6 +1,8 @@
 import { Button } from "@hand-replayer/ui/components/button";
+import { useRouter } from "@tanstack/react-router";
 import {
 	type DragEvent,
+	useCallback,
 	useEffect,
 	useId,
 	useMemo,
@@ -105,9 +107,23 @@ export function PasteView(props: {
 	const latest = useRef(props);
 	latest.current = props;
 
+	// A file read belongs to the box as it was when the read began, as an
+	// import does: another file, any change to the text, "Replay hand",
+	// "Cancel", a move in the history or leaving the view stops it, and a read
+	// that ends after that is dropped, its text and its message alike.
+	const fileRead = useRef(0);
+	const stopFileRead = useCallback(() => {
+		fileRead.current++;
+	}, []);
+	const { history } = useRouter();
+	useEffect(() => history.subscribe(stopFileRead), [history, stopFileRead]);
+	useEffect(() => stopFileRead, [stopFileRead]);
+
 	/** Reads a file and imports its text, or says why it can't. */
 	const takeFile = async (file: File) => {
+		const id = ++fileRead.current;
 		const read = await readHandFile(file);
+		if (fileRead.current !== id) return;
 		if ("problem" in read) {
 			setFileMessage(read.problem);
 			return;
@@ -119,6 +135,7 @@ export function PasteView(props: {
 	const takeFiles = (files: FileList | null) => {
 		if (!files?.length) return;
 		if (files.length > 1) {
+			stopFileRead();
 			setFileMessage("Choose one file at a time.");
 			return;
 		}
@@ -144,6 +161,7 @@ export function PasteView(props: {
 					pasted.current = true;
 				}}
 				onChange={(event) => {
+					stopFileRead();
 					setFileMessage(null);
 					latest.current.onChange(event.target.value);
 					if (pasted.current) latest.current.onImport(event.target.value);
@@ -166,7 +184,7 @@ export function PasteView(props: {
 				}}
 			/>
 		),
-		[boxId, ready, text],
+		[boxId, ready, text, stopFileRead],
 	);
 
 	const heading = problems.length
@@ -193,6 +211,7 @@ export function PasteView(props: {
 					className="flex flex-col gap-3"
 					onSubmit={(event) => {
 						event.preventDefault();
+						stopFileRead();
 						props.onImport(text);
 					}}
 				>
@@ -293,7 +312,10 @@ export function PasteView(props: {
 								type="button"
 								variant="ghost"
 								size="touch"
-								onClick={props.onStop}
+								onClick={() => {
+									stopFileRead();
+									props.onStop();
+								}}
 							>
 								Cancel
 							</Button>
