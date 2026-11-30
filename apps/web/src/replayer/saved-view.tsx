@@ -2,14 +2,15 @@ import { convexQuery } from "@convex-dev/react-query";
 import { api } from "@hand-replayer/backend/api";
 import type { HandRecord } from "@hand-replayer/engine";
 import { Button } from "@hand-replayer/ui/components/button";
+import { MenuItem, MenuSeparator } from "@hand-replayer/ui/components/menu";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { asStored, sameAsStored, sentKey } from "@/editor/own-save";
 import { ReplayView } from "./replay-view";
 import { forgetHand, newer, useEditToken } from "./saved-hands";
-import { DeleteButton, ShareDialog } from "./share";
-import { TopBar } from "./ui";
+import { DeleteDialog, ShareDialog } from "./share";
+import { DeleteIcon, TopBar } from "./ui";
 
 /**
  * A saved hand, at `/h/<id>`, or alone for an iframe at `/embed/<id>`. Names
@@ -24,6 +25,7 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 	const shared = useRouterState({ select: (s) => s.location.state.shared });
 	const [sharing, setSharing] = useState(shared !== undefined);
 	const [copied, setCopied] = useState(shared === "copied");
+	const [deleting, setDeleting] = useState(false);
 	// Opened by "Save changes" in the editor: the record that save sent.
 	const ownSave = useRouterState({
 		select: (s) => s.location.state.ownSave,
@@ -126,6 +128,17 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 				onReview={() => {}}
 				embed={embed}
 				hideNames
+				moreItems={
+					editToken && (
+						<>
+							<MenuSeparator />
+							<MenuItem onClick={() => setDeleting(true)}>
+								<DeleteIcon />
+								Delete
+							</MenuItem>
+						</>
+					)
+				}
 				actions={
 					<>
 						{editToken && (
@@ -137,7 +150,22 @@ export function SavedHand(props: { publicId: string; embed?: boolean }) {
 								>
 									Edit
 								</Link>
-								<DeleteButton publicId={publicId} editToken={editToken} />
+								{/* Below 768px Delete is in "More actions" (docs/design/
+								    replayer.md, "Top bar"). */}
+								<Button
+									variant="outline"
+									size="touch"
+									className="max-md:hidden"
+									onClick={() => setDeleting(true)}
+								>
+									Delete
+								</Button>
+								<DeleteDialog
+									publicId={publicId}
+									editToken={editToken}
+									open={deleting}
+									onOpenChange={setDeleting}
+								/>
 							</>
 						)}
 						<Button
