@@ -18,7 +18,7 @@ import {
 	statsPerRow,
 } from "./render";
 import { buildTimeline, type Scene, sceneAt, type Tag } from "./timeline";
-import { turnAt, turnCells, turnStats } from "./turn";
+import { type TurnStats, turnAt, turnCells, turnStats } from "./turn";
 
 /**
  * The proof that nothing on the table overlaps or leaves the canvas, on what
@@ -201,13 +201,26 @@ function check(
 					scene.seats.length
 			].callout?.room
 		: undefined;
-	const scenesRooms = toAct ? [...rooms, toAct] : rooms;
+	// What the callout draws: the marks this scene has over the same scene
+	// drawn with the same rooms and nobody's figures (`unclaimed`), which are
+	// one run in drawing order. Each of them, texts and shapes alike, has to
+	// be in the callout's own room, wherever else it might fit.
+	const callout = figures
+		? calloutMarks(
+				parts,
+				drawn(scene, {
+					...options,
+					turn: unclaimed(options.turn as TurnStats),
+				}).slice(4),
+				where,
+			)
+		: [];
 	if (figures) {
 		must(
 			toAct !== undefined,
 			() => `${where}: the seat to act has no callout room`,
 		);
-		checkCallout(scene, options, figures, toAct, parts, u, where);
+		checkCallout(scene, options, figures, toAct, callout, u, where);
 	} else
 		for (const seat of layout.seats)
 			must(
@@ -215,8 +228,10 @@ function check(
 					!parts.some((m) => within(m, seat.callout?.room as Rect)),
 				() => `${where}: a callout is drawn with nobody to act`,
 			);
-	for (const mark of parts) {
-		if (scenesRooms.some((room) => within(mark, room))) continue;
+	const rest = new Set(parts);
+	for (const mark of callout) rest.delete(mark);
+	for (const mark of rest) {
+		if (rooms.some((room) => within(mark, room))) continue;
 		// The pot tag's room is worked out with no character wider than 0.55em
 		// (`widthOf` in `render.ts`), which the marks of some currencies are:
 		// `€`, and the `M` and `X` of `MX$`. In those the tag can be a
@@ -414,21 +429,75 @@ function check(
 }
 
 /**
- * The to-act callout: its texts are the step's cells, label over value,
- * each as wide as the font sets it (never narrowed), and no two touch.
+ * The same figures with nobody's seat on them: the layout keeps the same
+ * callout rooms (they come from the figures alone), and no callout is drawn.
+ */
+function unclaimed(turn: TurnStats): TurnStats {
+	const known = unclaimedOf.get(turn);
+	if (known) return known;
+	const made = {
+		steps: turn.steps.map((step) => step && { ...step, seat: -1 }),
+	};
+	unclaimedOf.set(turn, made);
+	return made;
+}
+const unclaimedOf = new WeakMap<TurnStats, TurnStats>();
+
+const sameMark = (a: Mark, b: Mark) =>
+	a.x === b.x &&
+	a.y === b.y &&
+	a.w === b.w &&
+	a.h === b.h &&
+	a.color === b.color &&
+	a.text === b.text &&
+	a.size === b.size;
+
+/**
+ * The marks `withIt` has over `without`: one run of them, everything before
+ * and after it the same in both.
+ */
+function calloutMarks(withIt: Mark[], without: Mark[], where: string) {
+	const extra = withIt.length - without.length;
+	must(extra > 0, () => `${where}: the callout draws nothing`);
+	let from = 0;
+	while (from < without.length && sameMark(withIt[from], without[from])) from++;
+	for (let i = from; i < without.length; i++)
+		must(
+			sameMark(withIt[i + extra], without[i]),
+			() => `${where}: the callout moves something else on the table`,
+		);
+	return withIt.slice(from, from + extra);
+}
+
+/**
+ * The to-act callout: everything it draws, its shadow, surface, border,
+ * pointer and texts, is in its room; its texts are the step's cells, label
+ * over value, each as wide as the font sets it (never narrowed), and no two
+ * touch.
  */
 function checkCallout(
 	scene: Scene,
 	options: RenderOptions,
 	figures: NonNullable<ReturnType<typeof turnAt>>,
 	room: Rect,
-	parts: Mark[],
+	marks: Mark[],
 	u: number,
 	where: string,
 ) {
+	const inU = (r: Rect) =>
+		[r.x, r.y, r.w, r.h].map((n) => (n / u).toFixed(2)).join(", ");
+	for (const m of marks)
+		must(
+			within(m, room),
+			() =>
+				`${where}: the callout's ${m.text ?? "shape"} (${inU(m)} u) leaves its room (${inU(room)} u)`,
+		);
+	// Its shadow, surface and border, and its pointer's fill and outline.
+	const shapes = marks.filter((m) => m.text === undefined).length;
+	must(shapes === 5, () => `${where}: the callout draws ${shapes} shapes`);
 	const units = options.units ?? "chips";
 	const cells = turnCells(figures, scene, units).flat();
-	const texts = parts.filter((m) => m.text !== undefined && within(m, room));
+	const texts = marks.filter((m) => m.text !== undefined);
 	must(
 		texts.map((m) => m.text).join("|") ===
 			cells.flatMap((c) => [c.label, c.value]).join("|"),
