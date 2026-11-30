@@ -1172,10 +1172,13 @@ const Log = memo(function Log(props: {
 		if (!box || !current) return;
 		// The list is the row's offset parent (it is positioned).
 		const top = current.offsetTop;
-		const bottom = top + current.offsetHeight;
-		// Show the row with one row's room around it where the box allows.
-		const room = current.offsetHeight;
-		if (top - room < box.scrollTop) box.scrollTop = Math.max(0, top - room);
+		const height = current.offsetHeight;
+		const bottom = top + height;
+		// Show the row whole, with up to one row's room around it where the box
+		// has room to spare; a row taller than the box shows its start.
+		const room = Math.max(0, Math.min(height, (box.clientHeight - height) / 2));
+		if (height > box.clientHeight || top - room < box.scrollTop)
+			box.scrollTop = Math.max(0, top - room);
 		else if (bottom + room > box.scrollTop + box.clientHeight)
 			box.scrollTop = bottom + room - box.clientHeight;
 	}, [step]);
