@@ -2051,6 +2051,44 @@ const asksBeforeUnload = (page: Page) =>
 	});
 
 /**
+ * Records whether a reload would ask at the very moment the notice of a lost
+ * save that went through changes on the page, before anything else the page
+ * does after drawing it (its effects): what it says and what leaving does
+ * must agree from then on (issue #136). The returned function gives, for the
+ * document open now, each text the notice had and whether a reload asked
+ * then. Set it up before the page opens.
+ */
+async function recordNoticeAsks(page: Page) {
+	await page.addInitScript(() => {
+		const seen: { text: string; asks: boolean }[] = [];
+		(window as unknown as { noticeAsks: typeof seen }).noticeAsks = seen;
+		let last = "";
+		// A mutation's observers run as soon as the task that drew it ends,
+		// before any other task: before the page's effects, and before a
+		// test could press anything.
+		new MutationObserver(() => {
+			const notice = document.querySelector("[data-saved-earlier]");
+			const text = (notice?.textContent ?? "").replace(/\s+/g, " ").trim();
+			if (text === last) return;
+			last = text;
+			const event = new Event("beforeunload", { cancelable: true });
+			window.dispatchEvent(event);
+			seen.push({ text, asks: event.defaultPrevented });
+		}).observe(document, {
+			subtree: true,
+			childList: true,
+			characterData: true,
+		});
+	});
+	return () =>
+		page.evaluate(
+			() =>
+				(window as unknown as { noticeAsks: { text: string; asks: boolean }[] })
+					.noticeAsks,
+		);
+}
+
+/**
  * Presses "Save changes" over a socket that lets the save land and loses its
  * answer, with the page hearing nothing more from the server until
  * released, and closes the "may not have been saved" dialog: that is touching the page.
@@ -2388,6 +2426,7 @@ test("a second “Save changes” that finds its lost save stored stays when the
 test("a page in use stays where it is when it hears that its lost save went through", async ({
 	page,
 }) => {
+	const noticeAsks = await recordNoticeAsks(page);
 	await openEditor(page);
 	await tab(page, "Actions").click();
 	// Not finished: the composer asks for the next action.
@@ -2417,8 +2456,10 @@ test("a page in use stays where it is when it hears that its lost save went thro
 	await expect(amount).toHaveValue("77");
 	await expect(page.getByRole("alert")).toHaveCount(0);
 
-	// Everything is saved: a reload asks nothing, and "Save changes" has
-	// nothing to save. It goes to the hand, as with no changes at all.
+	// Everything is saved: a reload asks nothing, from the moment the notice
+	// says so, and "Save changes" has nothing to save. It goes to the hand,
+	// as with no changes at all.
+	expect(await noticeAsks()).toEqual([{ text: SAVED_EARLIER, asks: false }]);
 	expect(await asksBeforeUnload(page)).toBe(false);
 	const at = await storedAt(page, publicId);
 	await page.getByRole("button", { name: "Save changes" }).click();
@@ -2431,15 +2472,16 @@ test("a page in use stays where it is when it hears that its lost save went thro
 	await loseSave(page, socket, publicId, "Twice");
 	socket.release();
 	await expect(savedEarlier(page)).toHaveText(SAVED_EARLIER);
+	expect(await noticeAsks()).toEqual([{ text: SAVED_EARLIER, asks: false }]);
+	// A question would be answered Leave, so that the reload goes on and the
+	// test fails on `asked` below. Answered Stay, it would keep the page, and
+	// the reload would wait for a document that never comes (issue #136).
 	const asked: string[] = [];
 	page.on("dialog", (dialog) => {
 		asked.push(dialog.type());
-		void dialog.dismiss();
+		void dialog.accept();
 	});
-	// The original timeout was waiting for the reload's `load` event (all
-	// subresources), not a beforeunload prompt. This editor needs only the new
-	// document's DOM before we check it is ready.
-	await page.reload({ waitUntil: "domcontentloaded", timeout: 10_000 });
+	await page.reload();
 	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
 	expect(asked).toEqual([]);
 	expect(await storedAt(page, publicId)).toBeGreaterThan(at);

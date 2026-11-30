@@ -250,9 +250,20 @@ export function EditorPage(props: {
 	// block says the work is still here, and only this page has it (R12 of
 	// #86's review, issue #95).
 	const unsaved = dirty || (elsewhere !== null && draft !== initial);
+	// Whether leaving asks, as the page is drawn: set while the drawing is
+	// put on the page, before any event can come, so a link, a reload or a
+	// closed tab asks exactly when the page says something is unsaved. The
+	// blocker's own functions are registered in an effect, a frame or more
+	// after the drawing, and would answer for the page as it was before
+	// (issue #136).
+	const asks = useRef(unsaved);
+	useLayoutEffect(() => {
+		asks.current = unsaved;
+	});
+	const shouldAsk = useCallback(() => asks.current && !leaving.current, []);
 	const blocker = useBlocker({
-		shouldBlockFn: () => unsaved && !leaving.current,
-		enableBeforeUnload: () => unsaved && !leaving.current,
+		shouldBlockFn: shouldAsk,
+		enableBeforeUnload: shouldAsk,
 		withResolver: true,
 	});
 
