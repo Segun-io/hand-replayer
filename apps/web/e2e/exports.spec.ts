@@ -220,6 +220,50 @@ test.describe("at 1280px", () => {
 		await exportButton.click();
 		await expect(menu.getByRole("menuitem")).toHaveText(["Text", "Video"]);
 	});
+
+	test("an export dialog closed after the page crossed 768px gives the focus to the button the bar shows then", async ({
+		page,
+	}) => {
+		await replayHand(page);
+		const exportButton = bar(page).getByRole("button", {
+			name: "Export",
+			exact: true,
+		});
+		const more = page.getByRole("button", { name: "More actions" });
+		const menu = page.getByRole("menu");
+
+		// Opened from Export, closed below 768px: on More actions.
+		await exportButton.focus();
+		await page.keyboard.press("Enter");
+		await page.keyboard.press("Enter");
+		await expect(
+			page.getByRole("dialog", { name: "Export hand history" }),
+		).toBeVisible();
+		await page.setViewportSize({ width: 360, height: 740 });
+		await page.keyboard.press("Escape");
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+		await expect(more).toBeFocused();
+
+		// Opened from More actions, closed from 768px: on Export.
+		await page.keyboard.press("Enter");
+		await menu.getByRole("menuitem", { name: "Export video" }).click();
+		await expect(
+			page.getByRole("dialog", { name: "Export video" }),
+		).toBeVisible();
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await page.keyboard.press("Escape");
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+		await expect(exportButton).toBeFocused();
+
+		// At the same width it is back on its opener, as before.
+		await page.keyboard.press("Enter");
+		await menu.getByRole("menuitem", { name: "Video" }).press("Enter");
+		await expect(
+			page.getByRole("dialog", { name: "Export video" }),
+		).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(exportButton).toBeFocused();
+	});
 });
 
 test.describe("at 360px", () => {
