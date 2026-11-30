@@ -270,8 +270,10 @@ for (const c of CASES)
 			),
 		).toBe(true);
 
-		// The export dialog: the text, or the exporter's refusal.
-		await page.getByRole("button", { name: "Export text" }).click();
+		// The export dialog: the text, or the exporter's refusal. At 360px
+		// Export text is in the top bar's "More actions".
+		await page.getByRole("button", { name: "More actions" }).click();
+		await page.getByRole("menuitem", { name: "Export text" }).click();
 		const dialog = page.getByRole("dialog", { name: "Export hand history" });
 		for (const format of ["PokerStars", "GGPoker"] as const) {
 			await dialog.getByText(format, { exact: true }).click();

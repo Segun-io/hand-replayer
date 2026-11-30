@@ -70,31 +70,12 @@ const megabytes = (bytes: number) =>
 	`${(bytes / 1_000_000).toLocaleString("en-US", { maximumFractionDigits: 1 })} MB`;
 
 /**
- * "Export video" in the replay, and its dialog: the video's shape, speed and
- * what it shows, then the progress, and the file to download. The video is
- * made in this browser; nothing is sent anywhere.
+ * The "Export video" dialog, opened from the replay's top bar or its "More
+ * actions" menu: the video's shape, speed and what it shows, then the
+ * progress, and the file to download. The video is made in this browser;
+ * nothing is sent anywhere.
  */
-export function ExportVideoButton(props: {
-	timeline: Timeline;
-	units: Units;
-	anonymize: boolean;
-	/** Whether `timeline` has every known hand face up from the deal. */
-	showAll: boolean;
-	speed: Speed;
-	theme: ThemeName;
-}) {
-	const [open, setOpen] = useState(false);
-	return (
-		<>
-			<Button variant="outline" size="touch" onClick={() => setOpen(true)}>
-				Export video
-			</Button>
-			{open && <ExportDialog {...props} onClose={() => setOpen(false)} />}
-		</>
-	);
-}
-
-function ExportDialog(props: {
+export function ExportVideoDialog(props: {
 	timeline: Timeline;
 	units: Units;
 	anonymize: boolean;

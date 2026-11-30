@@ -481,22 +481,6 @@ function CopyField(props: {
 }
 
 /**
- * "Delete" for the browser that saved the hand. Asks first; once the hand is
- * gone its page turns into "not found" by itself, for everyone.
- */
-export function DeleteButton(props: { publicId: string; editToken: string }) {
-	const [open, setOpen] = useState(false);
-	return (
-		<>
-			<Button variant="outline" size="touch" onClick={() => setOpen(true)}>
-				Delete
-			</Button>
-			<DeleteDialog {...props} open={open} onOpenChange={setOpen} />
-		</>
-	);
-}
-
-/**
  * The confirmation every delete goes through, and the one call that deletes:
  * on the saved hand's page and in the start screen's list. A hand the server
  * no longer has (or a token that unlocks nothing) is forgotten like one just

@@ -799,6 +799,8 @@ test.describe("on a 360px phone", () => {
 			.locator(
 				"header button, [aria-label=Replay] button, select, input[type=range], label:has([role=switch])",
 			)
+			// The bar's buttons for wider screens aren't drawn here.
+			.filter({ visible: true })
 			.all();
 		expect(controls.length).toBeGreaterThanOrEqual(13);
 		await expect(

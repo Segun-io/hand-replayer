@@ -569,6 +569,8 @@ test("every control in the top bar shows its whole focus outline on every page a
 		]) {
 			await page.setViewportSize({ width, height });
 			const inside = width < 1024;
+			// Below 768px the exports, New hand and Delete are in "More actions".
+			const narrow = width < 768;
 			const at = (name: string) => `${name}, at ${width}px`;
 
 			/** Tabs through the bar from the wordmark; gives what was drawn. */
@@ -624,12 +626,18 @@ test("every control in the top bar shows its whole focus outline on every page a
 			await paste.fill(mttText);
 			await page.getByRole("button", { name: "Replay hand" }).click();
 			await expect(table(page)).toHaveAttribute("data-step", "0");
-			expect(await throughTheBar()).toEqual([
-				"Hand Replayer",
-				"New hand",
-				"Save & share",
-				theme,
-			]);
+			expect(await throughTheBar()).toEqual(
+				narrow
+					? ["Hand Replayer", "Save & share", "More actions", theme]
+					: [
+							"Hand Replayer",
+							"Export text",
+							"Export video",
+							"New hand",
+							"Save & share",
+							theme,
+						],
+			);
 
 			// The editor's Save is the bar's one accent fill.
 			await page.goto("/new");
@@ -640,16 +648,23 @@ test("every control in the top bar shows its whole focus outline on every page a
 				theme,
 			]);
 
-			// The fullest bar: the browser that saved the hand has three buttons.
+			// The fullest bar: the browser that saved the hand has its own
+			// three buttons beside the exports.
 			await page.goto(`/h/${hand.publicId}`);
 			await expect(table(page)).toHaveAttribute("data-step", "0");
-			expect(await throughTheBar()).toEqual([
-				"Hand Replayer",
-				"Edit",
-				"Delete",
-				"Share",
-				theme,
-			]);
+			expect(await throughTheBar()).toEqual(
+				narrow
+					? ["Hand Replayer", "Edit", "Share", "More actions", theme]
+					: [
+							"Hand Replayer",
+							"Export text",
+							"Export video",
+							"Edit",
+							"Delete",
+							"Share",
+							theme,
+						],
+			);
 
 			await page.goto(`/h/${hand.publicId}/edit`);
 			await expect(editor(page)).toBeVisible();

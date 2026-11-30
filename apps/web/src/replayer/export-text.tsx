@@ -124,32 +124,12 @@ function download(text: string, name: string) {
 }
 
 /**
- * "Export text" in the replay, and its dialog: the hand as PokerStars or
- * GGPoker hand-history text, to copy or download, with what GTO Wizard may
- * make of it and where the text is known to differ from the site's.
+ * The "Export text" dialog, opened from the replay's top bar or its "More
+ * actions" menu: the hand as PokerStars or GGPoker hand-history text, to
+ * copy or download, with what GTO Wizard may make of it and where the text
+ * is known to differ from the site's.
  */
-export function ExportTextButton(props: {
-	timeline: Timeline;
-	anonymize: boolean;
-}) {
-	const [open, setOpen] = useState(false);
-	return (
-		<>
-			<Button variant="outline" size="touch" onClick={() => setOpen(true)}>
-				Export text
-			</Button>
-			{open && (
-				<ExportTextDialog
-					timeline={props.timeline}
-					anonymize={props.anonymize}
-					onClose={() => setOpen(false)}
-				/>
-			)}
-		</>
-	);
-}
-
-function ExportTextDialog(props: {
+export function ExportTextDialog(props: {
 	timeline: Timeline;
 	anonymize: boolean;
 	onClose: () => void;

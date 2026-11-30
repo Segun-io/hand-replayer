@@ -511,7 +511,9 @@ test.describe("at 360px", () => {
 						return {
 							text: part.hasAttribute("data-theme-control")
 								? "the theme control"
-								: (part.textContent ?? "").trim(),
+								: // An icon button by its name.
+									(part.textContent ?? "").trim() ||
+									(part.getAttribute("aria-label") ?? ""),
 							left: box.left,
 							right: box.right,
 							width: box.width,
@@ -577,16 +579,18 @@ test.describe("at 360px", () => {
 		await box.fill(mttText);
 		await page.getByRole("button", { name: "Replay hand" }).click();
 		await expect(table(page)).toHaveAttribute("data-step", "0");
-		await fits(["New hand", "Save & shareShare"]);
+		// New hand and the exports are in "More actions" at this width.
+		await fits(["Save & shareShare", "More actions"]);
 
 		await page.goto("/new");
 		await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
 		await fits(["Save & shareSave"]);
 
-		// The fullest bar: the browser that saved the hand has three buttons.
+		// The fullest bar: the browser that saved the hand has Edit and Share,
+		// with Delete and the exports in "More actions".
 		await page.goto(saved);
 		await expect(table(page)).toHaveAttribute("data-step", "0");
-		await fits(["Edit", "Delete", "Share"]);
+		await fits(["Edit", "Share", "More actions"]);
 
 		await page.goto(`${saved}/edit`);
 		await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();

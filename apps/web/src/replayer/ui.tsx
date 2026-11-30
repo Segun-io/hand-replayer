@@ -165,3 +165,34 @@ export const StepBackIcon = () => (
 		<path d="M13 2.5v11L6 8zM3 2.5h2v11H3z" />
 	</svg>
 );
+
+/** "Export text": a page with lines on it. */
+export const ExportTextIcon = () => (
+	<svg aria-hidden="true" {...icon} fillRule="evenodd">
+		<path d="M3 1h7.1L13 3.9V15H3zm1.5 1.5v11h7V4.5L9.5 2.5zM6 6.5h4V8H6zm0 3h4V11H6z" />
+	</svg>
+);
+/** "Export video": a frame with a play triangle in it. */
+export const ExportVideoIcon = () => (
+	<svg aria-hidden="true" {...icon} fillRule="evenodd">
+		<path d="M1 3h14v10H1zm1.5 1.5v7h11v-7zM6.5 6v4L10 8z" />
+	</svg>
+);
+/** "More actions": three dots. */
+export const MoreIcon = () => (
+	<svg aria-hidden="true" {...icon}>
+		<path d="M1.5 6.5h3v3h-3zM6.5 6.5h3v3h-3zM11.5 6.5h3v3h-3z" />
+	</svg>
+);
+/** "New hand": a plus. */
+export const NewHandIcon = () => (
+	<svg aria-hidden="true" {...icon}>
+		<path d="M7.25 2h1.5v5.25H14v1.5H8.75V14h-1.5V8.75H2v-1.5h5.25z" />
+	</svg>
+);
+/** "Delete": a bin. */
+export const DeleteIcon = () => (
+	<svg aria-hidden="true" {...icon} fillRule="evenodd">
+		<path d="M5.5 1h5v2H14v1.5H2V3h3.5zM3 5.5h10L12 15H4zm1.6 1.5.75 6.5h5.3l.75-6.5z" />
+	</svg>
+);

@@ -25,6 +25,12 @@ import {
 	type Units,
 } from "@hand-replayer/table";
 import { Button } from "@hand-replayer/ui/components/button";
+import {
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuTrigger,
+} from "@hand-replayer/ui/components/menu";
 import { Switch } from "@hand-replayer/ui/components/switch";
 import {
 	type CSSProperties,
@@ -56,7 +62,7 @@ import {
 	turningMaskOf,
 	useEquity,
 } from "./equity";
-import { ExportTextButton } from "./export-text";
+import { ExportTextDialog } from "./export-text";
 import {
 	estimateLine,
 	handOption,
@@ -71,8 +77,11 @@ import {
 import { player } from "./sound/player";
 import {
 	CardFace,
+	ExportTextIcon,
+	ExportVideoIcon,
 	field,
 	label,
+	MoreIcon,
 	PauseIcon,
 	PlayIcon,
 	StepBackIcon,
@@ -80,7 +89,7 @@ import {
 	TopBar,
 } from "./ui";
 import { SPEEDS, type Speed, usePlayback } from "./use-playback";
-import { ExportVideoButton } from "./video/export-dialog";
+import { ExportVideoDialog } from "./video/export-dialog";
 
 const STREETS: Street[] = ["preflop", "flop", "turn", "river"];
 
@@ -95,8 +104,13 @@ export function ReplayView(props: {
 	/** How many problems the pasted text had besides the hands it gave. */
 	problems: number;
 	onReview: () => void;
-	/** The buttons on the right of the top bar. */
+	/**
+	 * The page's own buttons in the top bar, after the exports. A button that
+	 * goes into "More actions" below 768px hides itself there.
+	 */
 	actions: ReactNode;
+	/** The page's own items in "More actions" below 768px, after the exports. */
+	moreItems?: ReactNode;
 	/** For another site's iframe: the replay alone, with no top bar. */
 	embed?: boolean;
 	/**
@@ -121,6 +135,8 @@ export function ReplayView(props: {
 		setStatsOn(on);
 	}, []);
 	const [speed, setSpeed] = useState<Speed>(1);
+	const [exporting, setExporting] = useState<"text" | "video" | null>(null);
+	const theme = usePageTheme();
 	const handId = useId();
 	const { title, detail } = handTitle(record, anonymize);
 
@@ -191,14 +207,88 @@ export function ReplayView(props: {
 		<div className="flex min-h-dvh flex-col lg:h-dvh">
 			{!props.embed && (
 				<TopBar>
+					{/* The detail gives way first, then the title: the detail starts
+					    from nothing and takes what is left, so the title shrinks only
+					    once the detail is gone. */}
 					<div className="hidden min-w-0 flex-1 items-baseline gap-3 text-[15px] leading-[1.4] lg:flex">
-						<h1 className="shrink-0 font-bold">{title}</h1>
-						<p className="truncate text-muted-foreground">{detail}</p>
+						<h1 className="min-w-0 truncate font-bold">{title}</h1>
+						<p className="min-w-0 flex-1 truncate text-muted-foreground">
+							{detail}
+						</p>
 					</div>
 					<div className="flex shrink-0 items-center gap-2">
+						{/* The exports, labelled, from 768px (docs/design/replayer.md,
+						    "Top bar"); below that they are in "More actions". */}
+						{built.timeline && (
+							<>
+								<Button
+									variant="outline"
+									size="touch"
+									className="max-md:hidden"
+									onClick={() => setExporting("text")}
+								>
+									<ExportTextIcon />
+									Export text
+								</Button>
+								<Button
+									variant="outline"
+									size="touch"
+									className="max-md:hidden"
+									onClick={() => setExporting("video")}
+								>
+									<ExportVideoIcon />
+									Export video
+								</Button>
+							</>
+						)}
 						{props.actions}
+						{built.timeline && (
+							<Menu>
+								<MenuTrigger
+									render={
+										<Button
+											variant="outline"
+											size="icon-touch"
+											className="md:hidden"
+										/>
+									}
+									aria-label="More actions"
+								>
+									<MoreIcon />
+								</MenuTrigger>
+								<MenuContent>
+									<MenuItem onClick={() => setExporting("text")}>
+										<ExportTextIcon />
+										Export text
+									</MenuItem>
+									<MenuItem onClick={() => setExporting("video")}>
+										<ExportVideoIcon />
+										Export video
+									</MenuItem>
+									{props.moreItems}
+								</MenuContent>
+							</Menu>
+						)}
 					</div>
 				</TopBar>
+			)}
+			{built.timeline && exporting === "text" && (
+				<ExportTextDialog
+					timeline={built.timeline}
+					anonymize={anonymize}
+					onClose={() => setExporting(null)}
+				/>
+			)}
+			{built.timeline && exporting === "video" && (
+				<ExportVideoDialog
+					timeline={built.timeline}
+					units={units}
+					anonymize={anonymize}
+					showAll={showAll}
+					speed={speed}
+					theme={theme}
+					onClose={() => setExporting(null)}
+				/>
 			)}
 			{built.timeline ? (
 				<Replay
@@ -216,7 +306,6 @@ export function ReplayView(props: {
 					onStats={setStatsOn}
 					speed={speed}
 					onSpeed={setSpeed}
-					exportable={!props.embed}
 					embed={props.embed ?? false}
 				/>
 			) : (
@@ -251,8 +340,6 @@ function Replay(props: {
 	onStats: (stats: boolean) => void;
 	speed: Speed;
 	onSpeed: (speed: Speed) => void;
-	/** Offers the hand-history and video exports; the embed doesn't. */
-	exportable: boolean;
 	/** The embed's sound is off at first and kept nowhere. */
 	embed: boolean;
 }) {
@@ -510,19 +597,6 @@ function Replay(props: {
 								onChange={props.onAnonymize}
 							/>
 							<Toggle label="Sound" checked={sound} onChange={setSound} />
-							{props.exportable && (
-								<>
-									<ExportTextButton timeline={timeline} anonymize={anonymize} />
-									<ExportVideoButton
-										timeline={timeline}
-										units={units}
-										anonymize={anonymize}
-										showAll={props.showAll}
-										speed={speed}
-										theme={theme}
-									/>
-								</>
-							)}
 						</div>
 					</div>
 				</div>
