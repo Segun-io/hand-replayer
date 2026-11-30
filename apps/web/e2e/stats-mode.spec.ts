@@ -11,7 +11,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { openPaste } from "./paste";
 
 // Stats mode (issue #145): "Show all cards" and "Stats" are toggle buttons
-// on the board, and with Stats on the table draws the to-act figures beside
+// on the board, independent of each other (issue #156), and with Stats on the table draws the to-act figures beside
 // the seat to act (#144's callout). The test saves nothing.
 
 const text = readFileSync(
@@ -115,10 +115,10 @@ for (const [name, viewport] of [
 		await expect(table(page)).toHaveAttribute("data-step", String(raise.step));
 		await expect(table(page)).toHaveAttribute("data-settled", "true");
 
-		// The board has Show all cards, off, and no Stats; the row of switches
-		// has no Show all cards.
+		// The board has Show all cards and Stats, both off; the row of
+		// switches has no Show all cards.
 		await expect(showAll(page)).toHaveAttribute("aria-pressed", "false");
-		await expect(statsButton(page)).toHaveCount(0);
+		await expect(statsButton(page)).toHaveAttribute("aria-pressed", "false");
 		await expect(
 			page.getByRole("switch", { name: "Show all cards" }),
 		).toHaveCount(0);
@@ -138,49 +138,58 @@ for (const [name, viewport] of [
 			column.getByRole("region", { name: "Action log" }),
 		).toBeVisible();
 
-		// On: every known hand face up, Stats on, the callout beside the seat
-		// to act, and its figures in the description.
-		await showAll(page).click();
-		await expect(showAll(page)).toHaveAttribute("aria-pressed", "true");
+		// Stats with the cards hidden (issue #156): the callout beside the
+		// seat to act and its figures in the description, while the villain's
+		// cards stay face down and Show all cards stays off.
+		await statsButton(page).click();
 		await expect(statsButton(page)).toHaveAttribute("aria-pressed", "true");
-		await faceUp(page).toEqual([5, 8]);
+		await expect(showAll(page)).toHaveAttribute("aria-pressed", "false");
 		await expect(table(page)).toHaveAttribute(
 			"data-turn-seat",
 			String(toAct.seat),
 		);
 		await calloutDrawn(page).toBe(true);
+		await expect(table(page)).toHaveAccessibleName(/ Effective [\d,]+, /);
 		await expect(table(page)).toHaveAccessibleName(/, to call 1,100, /);
+		await faceUp(page).toEqual([8]);
 
-		// Stats alone: the callout goes and comes back; the cards stay up.
+		// Show all cards on and off: the cards turn up and down, and Stats
+		// stays on, its callout drawn.
+		await showAll(page).click();
+		await expect(showAll(page)).toHaveAttribute("aria-pressed", "true");
+		await faceUp(page).toEqual([5, 8]);
+		await expect(statsButton(page)).toHaveAttribute("aria-pressed", "true");
+		await calloutDrawn(page).toBe(true);
+		await showAll(page).click();
+		await expect(showAll(page)).toHaveAttribute("aria-pressed", "false");
+		await faceUp(page).toEqual([8]);
+		await expect(statsButton(page)).toHaveAttribute("aria-pressed", "true");
+		await expect(table(page)).toHaveAttribute(
+			"data-turn-seat",
+			String(toAct.seat),
+		);
+		await calloutDrawn(page).toBe(true);
+
+		// The other way round: Stats off and on leaves the cards as they are.
+		await showAll(page).click();
+		await faceUp(page).toEqual([5, 8]);
 		await statsButton(page).click();
 		await expect(statsButton(page)).toHaveAttribute("aria-pressed", "false");
 		await expect(table(page)).not.toHaveAttribute("data-turn-seat");
 		await noCallout(page).toEqual([]);
+		await expect(showAll(page)).toHaveAttribute("aria-pressed", "true");
 		await faceUp(page).toEqual([5, 8]);
 		await expect(table(page)).toHaveAccessibleName(
 			new RegExp(` To act: ${toAct.name}, UTG\\+1\\.$`),
 		);
 		await statsButton(page).click();
 		await expect(statsButton(page)).toHaveAttribute("aria-pressed", "true");
-		await expect(table(page)).toHaveAttribute(
-			"data-turn-seat",
-			String(toAct.seat),
-		);
+		await expect(showAll(page)).toHaveAttribute("aria-pressed", "true");
 		await calloutDrawn(page).toBe(true);
-
-		// Off: cards hidden, no callout, no Stats button; on again, Stats on.
+		// Both off again.
 		await statsButton(page).click();
 		await showAll(page).click();
-		await expect(showAll(page)).toHaveAttribute("aria-pressed", "false");
-		await expect(statsButton(page)).toHaveCount(0);
 		await faceUp(page).toEqual([8]);
-		await expect(table(page)).not.toHaveAttribute("data-turn-seat");
-		await noCallout(page).toEqual([]);
-		await showAll(page).click();
-		await expect(statsButton(page)).toHaveAttribute("aria-pressed", "true");
-		await calloutDrawn(page).toBe(true);
-		await showAll(page).click();
-		await expect(statsButton(page)).toHaveCount(0);
 		await noCallout(page).toEqual([]);
 
 		// By keyboard: Show all cards, then Stats, each pressed with Space.
@@ -192,7 +201,7 @@ for (const [name, viewport] of [
 		await page.keyboard.press("Tab");
 		await expect(statsButton(page)).toBeFocused();
 		await page.keyboard.press("Space");
-		await expect(statsButton(page)).toHaveAttribute("aria-pressed", "false");
+		await expect(statsButton(page)).toHaveAttribute("aria-pressed", "true");
 		await expect(table(page)).toHaveAttribute("data-step", String(raise.step));
 		for (const button of [showAll(page), statsButton(page)]) {
 			const at = await button.boundingBox();
