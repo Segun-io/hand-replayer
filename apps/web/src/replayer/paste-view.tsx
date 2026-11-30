@@ -1,6 +1,13 @@
 import { Button } from "@hand-replayer/ui/components/button";
-import { Link } from "@tanstack/react-router";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+	type DragEvent,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { readHandFile } from "./hand-file";
 import type { ImportProgress, ImportResult } from "./import-hands";
 import { field, label, TopBar } from "./ui";
 
@@ -9,9 +16,24 @@ const LINE_HEIGHT = 19.5;
 
 const count = (n: number) => n.toLocaleString("en-US");
 
+/** Whether a drag carries files, not text or a link. */
+const carriesFiles = (event: DragEvent) =>
+	event.dataTransfer.types.includes("Files");
+
+/**
+ * Marks the box while a file is dragged over it, on the element itself:
+ * drawing the box again is what the memo around it avoids.
+ */
+const markDrop = (event: DragEvent, on: boolean) => {
+	if (on) event.currentTarget.setAttribute("data-drop", "true");
+	else event.currentTarget.removeAttribute("data-drop");
+};
+
 /**
  * The paste box and what the last import said about its text. Pasting
- * imports at once; the button is for text that was typed or corrected.
+ * imports at once; the button is for text that was typed or corrected. A
+ * .txt file chosen with "Choose a file" or dropped on the box is read here,
+ * in the browser, and imported as a paste is.
  */
 export function PasteView(props: {
 	text: string;
@@ -30,6 +52,9 @@ export function PasteView(props: {
 	const boxId = useId();
 	const box = useRef<HTMLTextAreaElement>(null);
 	const pasted = useRef(false);
+	const picker = useRef<HTMLInputElement>(null);
+	/** Why the last file chosen or dropped wasn't read, until the text changes. */
+	const [fileMessage, setFileMessage] = useState<string | null>(null);
 	const problems = result?.errors ?? [];
 	// Only a problem needs the lines, and a long paste has a lot of them.
 	const lines = useMemo(
@@ -79,13 +104,35 @@ export function PasteView(props: {
 	// through its text for every frame drawn elsewhere on the page (27ms).
 	const latest = useRef(props);
 	latest.current = props;
+
+	/** Reads a file and imports its text, or says why it can't. */
+	const takeFile = async (file: File) => {
+		const read = await readHandFile(file);
+		if ("problem" in read) {
+			setFileMessage(read.problem);
+			return;
+		}
+		setFileMessage(null);
+		latest.current.onChange(read.text);
+		latest.current.onImport(read.text);
+	};
+	const takeFiles = (files: FileList | null) => {
+		if (!files?.length) return;
+		if (files.length > 1) {
+			setFileMessage("Choose one file at a time.");
+			return;
+		}
+		void takeFile(files[0]);
+	};
+	const takeDropped = useRef(takeFiles);
+	takeDropped.current = takeFiles;
 	const area = useMemo(
 		() => (
 			<textarea
 				id={boxId}
 				ref={box}
 				data-ready={ready}
-				className={`${field} contain-content min-h-60 w-full resize-y px-3 py-2 font-mono text-[13px] leading-[1.5] font-normal placeholder:text-muted-foreground`}
+				className={`${field} contain-content data-[drop=true]:outline-solid data-[drop=true]:outline-2 data-[drop=true]:outline-offset-2 data-[drop=true]:outline-ring min-h-60 w-full resize-y px-3 py-2 font-mono text-[13px] leading-[1.5] font-normal placeholder:text-muted-foreground`}
 				rows={12}
 				wrap="off"
 				spellCheck={false}
@@ -97,9 +144,25 @@ export function PasteView(props: {
 					pasted.current = true;
 				}}
 				onChange={(event) => {
+					setFileMessage(null);
 					latest.current.onChange(event.target.value);
 					if (pasted.current) latest.current.onImport(event.target.value);
 					pasted.current = false;
+				}}
+				// Text dragged onto the box goes in as the browser puts it; a
+				// file is read and imported in place of what the box holds.
+				onDragOver={(event) => {
+					if (!carriesFiles(event)) return;
+					event.preventDefault();
+					event.dataTransfer.dropEffect = "copy";
+					markDrop(event, true);
+				}}
+				onDragLeave={(event) => markDrop(event, false)}
+				onDrop={(event) => {
+					markDrop(event, false);
+					if (!carriesFiles(event)) return;
+					event.preventDefault();
+					takeDropped.current(event.dataTransfer.files);
 				}}
 			/>
 		),
@@ -121,8 +184,8 @@ export function PasteView(props: {
 					<p className="text-[15px] leading-[1.4] text-muted-foreground">
 						Paste a PokerStars or GGPoker hand history, from a cash game or a
 						tournament, and step through it with the pot odds, SPR and equity of
-						every street. Several hands in one paste are fine. Nothing is saved
-						or uploaded.
+						every street. You can also choose or drop a .txt file of it. Several
+						hands at once are fine. Nothing is saved or uploaded.
 					</p>
 				</div>
 
@@ -137,6 +200,15 @@ export function PasteView(props: {
 						Hand history
 					</label>
 					{area}
+
+					{fileMessage && (
+						<p
+							role="alert"
+							className="border-l-4 border-destructive bg-card px-3 py-3 text-[15px] leading-[1.4]"
+						>
+							{fileMessage}
+						</p>
+					)}
 
 					{heading && (
 						<div
@@ -191,14 +263,30 @@ export function PasteView(props: {
 						>
 							Replay hand
 						</Button>
-						{/* No hand history to paste: build the hand in the editor. */}
 						{!progress && (
-							<Link
-								to="/new"
-								className="inline-flex h-11 items-center px-4 text-sm font-semibold outline-none hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-							>
-								Build a hand
-							</Link>
+							<>
+								<Button
+									type="button"
+									variant="outline"
+									size="touch"
+									onClick={() => picker.current?.click()}
+								>
+									Choose a file
+								</Button>
+								{/* Read in the browser only; the button above opens it. */}
+								<input
+									ref={picker}
+									type="file"
+									accept=".txt,text/plain"
+									hidden
+									tabIndex={-1}
+									onChange={(event) => {
+										takeFiles(event.target.files);
+										// The same file can be chosen again.
+										event.target.value = "";
+									}}
+								/>
+							</>
 						)}
 						{progress && (
 							<Button
