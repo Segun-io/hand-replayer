@@ -41,7 +41,7 @@ test("the start screen's replay way works with no backend: a pasted hand replays
 	await expect(table).toHaveAttribute("data-step", "0");
 	await page.keyboard.press("ArrowRight");
 	await expect(table).toHaveAttribute("data-step", "1");
-	await expect(page.locator('[data-stat="pot"]')).toHaveText("1,290");
+	await expect(table).toHaveAccessibleName(/ Pot 1,290\./);
 
 	await page.getByRole("button", { name: "Save & share" }).click();
 	const dialog = page.getByRole("dialog", { name: "The hand wasn't saved" });

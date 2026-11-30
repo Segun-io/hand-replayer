@@ -106,7 +106,9 @@ test("production opens on the two ways to start, and replays a pasted hand with 
 	// The table draws, which needs the bundled font.
 	await expect(page.locator('canvas[data-ready="true"]')).toBeVisible();
 	await page.keyboard.press("ArrowRight");
-	await expect(page.locator('[data-stat="pot"]')).toHaveText("1,290");
+	await expect(page.locator('canvas[data-ready="true"]')).toHaveAccessibleName(
+		/ Pot 1,290\./,
+	);
 	// A replay opens with cards hidden until they were shown, so the hero in
 	// seat 8 has nothing to compare with yet and no player has an equity.
 	const equity = page.locator('tr[data-seat="8"] [data-col="equity"]');
@@ -116,6 +118,9 @@ test("production opens on the two ways to start, and replays a pasted hand with 
 	).toHaveCount(0);
 	// With every known hand shown, equity comes back from the Web Worker,
 	// which the build bundles apart.
-	await page.getByRole("switch", { name: "Show all cards" }).click();
+	await page
+		.getByRole("group", { name: "Cards and stats" })
+		.getByRole("button", { name: "Show all cards" })
+		.click();
 	await expect(equity).toHaveText(/^\d+(\.\d)?%$/);
 });

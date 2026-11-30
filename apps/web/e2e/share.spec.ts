@@ -7,7 +7,7 @@ import {
 	parsePokerStars,
 	replay,
 } from "@hand-replayer/engine";
-import { buildTimeline } from "@hand-replayer/table";
+import { buildTimeline, sceneAt } from "@hand-replayer/table";
 import {
 	expect,
 	type Locator,
@@ -99,7 +99,6 @@ async function routeConvex(
 }
 
 const table = (page: Page) => page.locator('canvas[data-ready="true"]');
-const stat = (page: Page, id: string) => page.locator(`[data-stat="${id}"]`);
 const cell = (page: Page, seat: number, column: string) =>
 	page.locator(`tr[data-seat="${seat}"] [data-col="${column}"]`);
 
@@ -145,7 +144,9 @@ async function checkRiver(page: Page) {
 		`River · Step ${river.step + 1} of ${timeline.frames.length}`,
 	);
 	const pot = state.pots.reduce((sum, p) => sum + p.amount, 0);
-	await expect(stat(page, "pot")).toHaveText(formatAmount(pot, mtt));
+	await expect(table(page)).toHaveAccessibleName(
+		new RegExp(` Pot ${formatAmount(pot, mtt)}\\.`),
+	);
 	for (const player of state.players)
 		await expect(cell(page, player.seat, "stack")).toHaveText(
 			formatAmount(player.stack, mtt),
@@ -317,11 +318,15 @@ test("a saved hand opens with cards hidden for every viewer, and one viewer's sw
 	// The hero is in seat 8; seat 5 is all in against them and shows.
 	expect(hero.seat).toBe(8);
 	const path = await saveDirectly(mtt);
+	const board = (p: Page) => p.getByRole("group", { name: "Cards and stats" });
 	const showAll = (p: Page) =>
-		p.getByRole("switch", { name: "Show all cards" });
+		board(p).getByRole("button", { name: "Show all cards" });
 	const hidden = async (p: Page) => {
 		await expect(table(p)).toHaveAttribute("data-step", "0");
-		await expect(showAll(p)).not.toBeChecked();
+		await expect(showAll(p)).toHaveAttribute("aria-pressed", "false");
+		await expect(board(p).getByRole("button", { name: "Stats" })).toHaveCount(
+			0,
+		);
 		await faceUp(p).toEqual([8]);
 		await expect(cell(p, 5, "equity")).toHaveText("");
 	};
@@ -355,8 +360,56 @@ test("a saved hand opens with cards hidden for every viewer, and one viewer's sw
 		await hidden(viewer);
 		await viewer.goto(`${path.replace("/h/", "/embed/")}?cards=all&showAll=1`);
 		await hidden(viewer);
+		// On a step with a seat to act, so the callout has somewhere to be.
+		const timeline = buildTimeline(mtt);
+		const acting = timeline.frames.find((f) =>
+			sceneAt(timeline, f.settled).seats.some((s) => s.toAct),
+		);
+		const actor = acting
+			? sceneAt(timeline, acting.settled).seats.find((s) => s.toAct)?.seat
+			: undefined;
+		if (!acting || actor === undefined)
+			throw new Error("Expected a step with a seat to act");
+		await viewer
+			.getByRole("slider", { name: "Step" })
+			.fill(String(acting.step));
+		await expect(table(viewer)).toHaveAttribute(
+			"data-step",
+			String(acting.step),
+		);
+		await expect(table(viewer)).not.toHaveAttribute("data-turn-seat");
+		const turnSeat = () =>
+			expect(table(viewer)).toHaveAttribute("data-turn-seat", String(actor));
 		await showAll(viewer).click();
 		await faceUp(viewer).toEqual([5, 8]);
+		// With Stats on the board, as on the page: the callout beside the seat
+		// to act, off and on again by itself while the cards stay up.
+		const stats = board(viewer).getByRole("button", { name: "Stats" });
+		await expect(stats).toHaveAttribute("aria-pressed", "true");
+		await turnSeat();
+		await stats.click();
+		await expect(stats).toHaveAttribute("aria-pressed", "false");
+		await expect(table(viewer)).not.toHaveAttribute("data-turn-seat");
+		await faceUp(viewer).toEqual([5, 8]);
+		await stats.click();
+		await expect(stats).toHaveAttribute("aria-pressed", "true");
+		await turnSeat();
+		await faceUp(viewer).toEqual([5, 8]);
+		// Show all cards off with Stats on: the cards, the callout and the
+		// Stats button go.
+		await showAll(viewer).click();
+		await expect(stats).toHaveCount(0);
+		await expect(table(viewer)).not.toHaveAttribute("data-turn-seat");
+		await faceUp(viewer).toEqual([8]);
+		// Stats off, then Show all cards off and on: Stats comes on again.
+		await showAll(viewer).click();
+		await stats.click();
+		await expect(stats).toHaveAttribute("aria-pressed", "false");
+		await showAll(viewer).click();
+		await expect(stats).toHaveCount(0);
+		await showAll(viewer).click();
+		await expect(stats).toHaveAttribute("aria-pressed", "true");
+		await turnSeat();
 	} finally {
 		await other.close();
 	}
@@ -383,6 +436,12 @@ test("the editor's preview shows every card that was entered, from the deal, wit
 	await page.getByRole("slider", { name: "Step" }).fill("0");
 	await expect(table(page)).toHaveAttribute("data-step", "0");
 	await faceUp(page).toEqual([5, 8]);
+	await expect(
+		page.getByRole("group", { name: "Cards and stats" }),
+	).toHaveCount(0);
+	await expect(
+		page.getByRole("button", { name: "Show all cards" }),
+	).toHaveCount(0);
 	await expect(
 		page.getByRole("switch", { name: "Show all cards" }),
 	).toHaveCount(0);
@@ -1019,7 +1078,10 @@ test("a reconnect keeps the replay where it was", async ({ page, browser }) => {
 		await expect(table(viewer)).toHaveAttribute("data-step", "2");
 		await viewer.getByRole("switch", { name: "Hide names" }).click();
 		await expect(cell(viewer, hero.seat, "name")).toHaveText(hero.name);
-		await viewer.getByRole("switch", { name: "Show all cards" }).click();
+		await viewer
+			.getByRole("group", { name: "Cards and stats" })
+			.getByRole("button", { name: "Show all cards" })
+			.click();
 		await faceUp(viewer).toEqual([5, 8]);
 
 		// The server drops the connection; the page connects again and is sent

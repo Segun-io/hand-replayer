@@ -167,7 +167,10 @@ test("a saved hand with a note exports as a 9:16 H.264 MP4 of the replay's lengt
 		page.getByRole("dialog").getByRole("switch", { name: "Show all cards" }),
 	).not.toBeChecked();
 	await page.keyboard.press("Escape");
-	await page.getByRole("switch", { name: "Show all cards" }).click();
+	await page
+		.getByRole("group", { name: "Cards and stats" })
+		.getByRole("button", { name: "Show all cards" })
+		.click();
 
 	const dialog = await setUp(page, "Portrait 9:16", 1);
 	await expect(

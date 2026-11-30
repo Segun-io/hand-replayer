@@ -93,16 +93,27 @@ const faceUp = (page: Page) =>
 			.filter(Boolean)
 			.map(Number),
 	);
-/** The switch that shows every hand the record knows from the deal. */
+/** The board's button that shows every hand the record knows from the deal. */
 const showAllCards = (page: Page) =>
-	page.getByRole("switch", { name: "Show all cards" });
+	page
+		.getByRole("group", { name: "Cards and stats" })
+		.getByRole("button", { name: "Show all cards" });
 /** What the page says while no two hands are face up, with the way out. */
 const NEEDS_TWO_HANDS =
 	"Equity needs two hands face up, and cards stay face down until they were shown. Show all cards turns up every known hand from the deal.";
 /** The table's picture, as the PNG of its canvas. */
 const picture = (page: Page) =>
 	table(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
-const stat = (page: Page, id: string) => page.locator(`[data-stat="${id}"]`);
+/**
+ * The pot the canvas's description gives, which is the table's: `null` for
+ * a step with nothing in the pot, which the description leaves out.
+ */
+const potIs = (page: Page, text: string | null) =>
+	expect(table(page)).toHaveAccessibleName(
+		text === null
+			? /^(?![\s\S]*\bPot )/
+			: new RegExp(`Pot ${text.replace(/[.$]/g, "\\$&")}\\.`),
+	);
 const cell = (page: Page, seat: number, column: string) =>
 	page.locator(`tr[data-seat="${seat}"] [data-col="${column}"]`);
 const streetTab = (page: Page, name: string) =>
@@ -170,8 +181,8 @@ for (const [name, viewport] of [
 				`River · Step ${river.step + 1} of ${timeline.frames.length}`,
 			);
 
-			await expect(stat(page, "pot")).toHaveText(formatAmount(pot, mtt));
-			await expect(stat(page, "pot")).toHaveText("17,450");
+			await potIs(page, formatAmount(pot, mtt));
+			await potIs(page, "17,450");
 			for (const player of state.players)
 				await expect(cell(page, player.seat, "stack")).toHaveText(
 					formatAmount(player.stack, mtt),
@@ -182,8 +193,8 @@ for (const [name, viewport] of [
 
 			// The same step in big blinds.
 			await page.getByRole("switch", { name: "BB" }).click();
-			await expect(stat(page, "pot")).toHaveText(formatAmount(pot, mtt, "bb"));
-			await expect(stat(page, "pot")).toHaveText("34.9 BB");
+			await potIs(page, formatAmount(pot, mtt, "bb"));
+			await potIs(page, "34.9 BB");
 			for (const player of state.players)
 				await expect(cell(page, player.seat, "stack")).toHaveText(
 					formatAmount(player.stack, mtt, "bb"),
@@ -211,7 +222,7 @@ for (const [name, viewport] of [
 			const equities = page.locator('[data-col="equity"]');
 
 			// It is the default: nothing was switched.
-			await expect(showAllCards(page)).toHaveAttribute("aria-checked", "false");
+			await expect(showAllCards(page)).toHaveAttribute("aria-pressed", "false");
 			// Every step before the showdown: only the hero's cards are face up
 			// (until the hero folds), no player has an equity, and the cells of
 			// the two players whose cards the record knows are empty, like those
@@ -287,7 +298,7 @@ for (const [name, viewport] of [
 			// Switched on, every known hand is face up from the deal, with
 			// equity from the deal, as before this option existed.
 			await showAllCards(page).click();
-			await expect(showAllCards(page)).toHaveAttribute("aria-checked", "true");
+			await expect(showAllCards(page)).toHaveAttribute("aria-pressed", "true");
 			// The step and the picture of the showdown stay: there the two
 			// views draw the same table.
 			await expect(table(page)).toHaveAttribute("data-step", String(showdown));
@@ -336,8 +347,14 @@ for (const [name, viewport] of [
 			if (viewport.width < 1024)
 				await expect(showAllCards(page)).not.toBeInViewport();
 			await way.click();
-			await expect(showAllCards(page)).toHaveAttribute("aria-checked", "true");
+			await expect(showAllCards(page)).toHaveAttribute("aria-pressed", "true");
 			await expect(showAllCards(page)).toBeFocused();
+			// And Stats with it, as the board's button turns it on.
+			await expect(
+				page
+					.getByRole("group", { name: "Cards and stats" })
+					.getByRole("button", { name: "Stats" }),
+			).toHaveAttribute("aria-pressed", "true");
 			// The page may move by the lines the sentence loses, where it was
 			// scrolled to its end, but not to the switch.
 			await expect(cell(page, 3, "equity")).toBeInViewport();
@@ -355,7 +372,7 @@ for (const [name, viewport] of [
 			await expect(line).toHaveText(NEEDS_TWO_HANDS);
 			await way.focus();
 			await page.keyboard.press("Space");
-			await expect(showAllCards(page)).toHaveAttribute("aria-checked", "true");
+			await expect(showAllCards(page)).toHaveAttribute("aria-pressed", "true");
 			await expect(table(page)).toHaveAttribute("data-step", "0");
 		});
 
@@ -475,20 +492,23 @@ for (const [name, viewport] of [
 
 			const figures = stats(timeline.states, raise.state, mtt);
 			if (!figures.facing) throw new Error("Nobody faces the raise");
-			await expect(stat(page, "effective")).toHaveText(
-				formatAmount(figures.effectiveStack ?? 0, mtt),
+			// The canvas's description names the player to act. The figures
+			// are on the board with Stats, which comes on with Show all cards,
+			// and the description says them then too.
+			const words = `Effective ${formatAmount(figures.effectiveStack ?? 0, mtt)}, SPR ${formatRatio(figures.spr)}, to call ${formatAmount(figures.facing.toCall, mtt)}, pot odds ${formatRatio(figures.facing.potOdds, "percent")}, bet size ${formatRatio(figures.facing.betPct, "percent")}.`;
+			expect(words).toBe(
+				"Effective 19,164, SPR 23.5, to call 1,100, pot odds 31.5%, bet size 33.5%.",
 			);
-			await expect(stat(page, "spr")).toHaveText(formatRatio(figures.spr));
-			await expect(stat(page, "to-call")).toHaveText(
-				formatAmount(figures.facing.toCall, mtt),
+			await expect(table(page)).toHaveAccessibleName(
+				/ To act: HRdoc_Gil, UTG\+1\.$/,
 			);
-			await expect(stat(page, "pot-odds")).toHaveText(
-				formatRatio(figures.facing.potOdds, "percent"),
+			await showAllCards(page).click();
+			await expect(table(page)).toHaveAccessibleName(
+				new RegExp(
+					` To act: HRdoc_Gil, UTG\\+1\\. ${words.replace(/[.+%]/g, "\\$&")}$`,
+				),
 			);
-			await expect(stat(page, "bet-size")).toHaveText(
-				formatRatio(figures.facing.betPct, "percent"),
-			);
-			await expect(stat(page, "to-act")).toHaveText("UTG+1HRdoc_Gil");
+			await expect(page.locator("[data-stat]")).toHaveCount(0);
 			for (const stack of figures.stacks)
 				await expect(cell(page, stack.seat, "m")).toHaveText(
 					formatRatio(stack.m),
@@ -557,7 +577,7 @@ test("equity on the flop matches the engine to within 0.1%, and is worked out in
 	await page.getByRole("button", { name: "New hand" }).click();
 	await page.getByLabel("Hand history").fill(mttText);
 	await page.getByRole("button", { name: "Replay hand" }).click();
-	await expect(showAllCards(page)).toHaveAttribute("aria-checked", "false");
+	await expect(showAllCards(page)).toHaveAttribute("aria-pressed", "false");
 	await expect(cell(page, 5, "equity")).toHaveText("");
 	await streetTab(page, "Flop").click();
 	await faceUp(page).toEqual([5, 8]);
@@ -607,7 +627,7 @@ test("the plates write equity in one form for the whole hand: it changes with th
 	await form("whole");
 	// Every known hand face up, and back: the same form.
 	await showAllCards(page).click();
-	await expect(showAllCards(page)).toBeChecked();
+	await expect(showAllCards(page)).toHaveAttribute("aria-pressed", "true");
 	await form("whole");
 	for (let step = 1; step <= last; step++) {
 		await page.keyboard.press("ArrowRight");
@@ -615,7 +635,7 @@ test("the plates write equity in one form for the whole hand: it changes with th
 		await form("whole");
 	}
 	await showAllCards(page).click();
-	await expect(showAllCards(page)).not.toBeChecked();
+	await expect(showAllCards(page)).toHaveAttribute("aria-pressed", "false");
 	await form("whole");
 	// In dollars the last step has the decimal, as the first had.
 	await page.keyboard.press("b");
@@ -681,12 +701,12 @@ test("the keyboard steps, plays and switches to big blinds", async ({
 	// A step back lands on the settled step, with no tween.
 	await expect(canvas).toHaveAttribute("data-settled", "true");
 
-	await expect(stat(page, "pot")).toHaveText("1,290");
+	await potIs(page, "1,290");
 	await page.keyboard.press("b");
-	await expect(stat(page, "pot")).toHaveText("2.58 BB");
+	await potIs(page, "2.58 BB");
 	await expect(page.getByRole("switch", { name: "BB" })).toBeChecked();
 	await page.keyboard.press("b");
-	await expect(stat(page, "pot")).toHaveText("1,290");
+	await potIs(page, "1,290");
 
 	await page.keyboard.press("Space");
 	await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
@@ -783,7 +803,7 @@ test.describe("on a 360px phone", () => {
 		expect(controls.length).toBeGreaterThanOrEqual(13);
 		await expect(
 			page.locator("label:has([role=switch])").filter({ hasText: /./ }),
-		).toHaveText(["BB", "Hide names", "Show all cards", "Sound"]);
+		).toHaveText(["BB", "Hide names", "Sound"]);
 		for (const control of controls)
 			expect((await control.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 	});
@@ -813,9 +833,9 @@ test("several hands in one paste give a list to pick from", async ({
 		/^1 · #999000000301 · A♣︎ K♦︎$/,
 		/^2 · #999000000302 · Q♥︎ J♥︎$/,
 	]);
-	await expect(stat(page, "pot")).toHaveText("0");
+	await potIs(page, null);
 	await page.keyboard.press("ArrowRight");
-	await expect(stat(page, "pot")).toHaveText("1,290");
+	await potIs(page, "1,290");
 
 	// The second hand starts from its own deal, in dollars.
 	await picker.selectOption("1");
@@ -825,7 +845,7 @@ test("several hands in one paste give a list to pick from", async ({
 	await expect(page.getByLabel("Hand 2 of 2")).toBeVisible();
 	await expect(table(page)).toHaveAttribute("data-step", "0");
 	await page.keyboard.press("ArrowRight");
-	await expect(stat(page, "pot")).toHaveText("$0.07");
+	await potIs(page, "$0.07");
 	// No M-ratio in a cash game.
 	await expect(page.locator('[data-col="m"]')).toHaveCount(0);
 });
@@ -900,8 +920,8 @@ test("a pasted GGPoker hand replays with the engine's pot and stacks", async ({
 
 	await streetTab(page, "River").click();
 	await expect(table(page)).toHaveAttribute("data-step", String(river.step));
-	await expect(stat(page, "pot")).toHaveText(formatAmount(pot, gg));
-	await expect(stat(page, "pot")).toHaveText("$5.75");
+	await potIs(page, formatAmount(pot, gg));
+	await potIs(page, "$5.75");
 	for (const player of state.players)
 		await expect(cell(page, player.seat, "stack")).toHaveText(
 			formatAmount(player.stack, gg),
@@ -973,7 +993,7 @@ test("a hand run twice replays both boards, with each run's winner and equity", 
 	await goTo(stepOf("award", "river", 1));
 	await expect(log).toContainText("Run 1: 5e6f7a8b wins $8.07");
 	await expect(log).not.toContainText("Run 2");
-	await expect(stat(page, "pot")).toHaveText("$8.08");
+	await potIs(page, "$8.08");
 	await expect(cell(page, villain, "stack")).toHaveText("$8.07");
 	await expect(page.locator(`tr[data-seat="${villain}"]`)).toContainText(
 		"Wins run 1",
@@ -1020,7 +1040,7 @@ test("a hand run twice replays both boards, with each run's winner and equity", 
 	);
 	await expect(cell(page, hero, "stack")).toHaveText("$12.13");
 	await expect(cell(page, villain, "stack")).toHaveText("$8.07");
-	await expect(stat(page, "pot")).toHaveText("$0.00");
+	await potIs(page, null);
 
 	// The street buttons go to the first run's streets; the one of the step
 	// on screen is the current one in either run.
