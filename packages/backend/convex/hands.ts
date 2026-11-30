@@ -15,8 +15,9 @@ import {
 
 /**
  * Saved hands, without accounts. `create` gives the saver a public id, which
- * is the hand's address, and an edit token, which is returned once and kept
- * only as a SHA-256. Every argument here comes from anyone on the internet.
+ * is the hand's address, and an edit token, which is kept only as a SHA-256:
+ * made here and returned once, or made by the page and sent with the save
+ * (issue #129). Every argument here comes from anyone on the internet.
  */
 
 // The guard. Anyone on the internet can save, so these three numbers bound
@@ -55,15 +56,22 @@ const ERRORS_SHOWN = 5;
 export const MAX_ACTIONS = 1000;
 const PUBLIC_ID_LENGTH = 16;
 const PUBLIC_ID = /^[0-9A-Za-z]{16}$/;
-/** An edit token is 32 random bytes as base64url: 43 characters. */
-const EDIT_TOKEN = /^[0-9A-Za-z_-]{43}$/;
+/**
+ * An edit token is 32 bytes as base64url without padding: 43 characters, the
+ * last of which holds the last 4 bits and 2 bits that are 0, so it is one of
+ * the 16 characters whose value is a multiple of 4. That makes each token the
+ * one canonical text of its 32 bytes. A token made here, or by the page, is
+ * 32 random bytes; one a caller sends can't be shown to be random, and a
+ * caller that sends a guessable one weakens only the hand it saves.
+ */
+const EDIT_TOKEN = /^[0-9A-Za-z_-]{42}[AEIMQUYcgkosw048]$/;
 const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 /** What `update` and `remove` say for an unknown id and a wrong token alike. */
 const NO_SUCH_HAND = "No saved hand has that id and edit token.";
 
 type Failure = {
-	code: "too_large" | "invalid" | "busy" | "full";
+	code: "too_large" | "invalid" | "busy" | "full" | "token_used";
 	message: string;
 };
 
@@ -212,6 +220,43 @@ function sameHash(a: string, b: string): boolean {
 	for (let i = 0; i < a.length; i++)
 		difference |= a.charCodeAt(i) ^ b.charCodeAt(i);
 	return difference === 0;
+}
+
+/**
+ * What `create` says when the edit token it was sent already belongs to a
+ * hand with another record. The page makes a token for each dialog it opens
+ * and saves one record from it, so only a call made some other way gets
+ * this; the first hand stays as it was.
+ */
+export const TOKEN_USED: Failure = {
+	code: "token_used",
+	message:
+		"This save's edit token already belongs to another hand, so the hand wasn't saved. Close the dialog and save again.",
+};
+
+/** What `create` says for an edit token that isn't 32 bytes as base64url. */
+export const BAD_EDIT_TOKEN = {
+	code: "invalid",
+	message: "The edit token isn't one this app makes, so the hand wasn't saved.",
+} as const;
+
+/** Whether two JSON values are the same, whatever the order of their keys. */
+function sameValue(a: unknown, b: unknown): boolean {
+	if (a === b) return true;
+	if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
+	if (Array.isArray(a) !== Array.isArray(b)) return false;
+	const keys = Object.keys(a);
+	return (
+		keys.length === Object.keys(b).length &&
+		keys.every(
+			(key) =>
+				Object.hasOwn(b, key) &&
+				sameValue(
+					(a as Record<string, unknown>)[key],
+					(b as Record<string, unknown>)[key],
+				),
+		)
+	);
 }
 
 function byPublicId(ctx: MutationCtx, publicId: string) {
@@ -443,13 +488,25 @@ async function verifyPerson(token: unknown): Promise<void> {
  * kept and can't be got again. `turnstileToken` is the token of the page's
  * Turnstile widget, checked with Cloudflare first (`verifyPerson`).
  *
+ * `editToken`, when sent, is the token the hand gets: 32 random bytes the
+ * page made, as base64url, like the ones made here (issue #129). It is also
+ * the save's key. A call sent again with the same token and the same record
+ * gets the hand the first call made, with nothing more stored or counted, so
+ * a page whose answer was lost can save again without making a second copy.
+ * The same token with another record is refused (`TOKEN_USED`) and the first
+ * hand stays. The token is found by its SHA-256, the only form it is kept
+ * in, so the server still can't give a token back, and a retry tells nothing
+ * to anyone who doesn't already hold the token, which edits the hand anyway.
+ * A call without it (a web app built before it) gets a token made here, as
+ * before.
+ *
  * An action, so that it can call Cloudflare, and so that the id and the
  * token come from a random source Convex documents no determinism for. The
  * docs describe a mutation's randomness as seeded, with the seed an implicit
  * argument, so that a mutation can be replayed; they promise nothing about
- * that seed being secret. An edit token is a secret, so it is made here. The
- * action does no other work: the record is checked only inside `insert`,
- * whose time limit bounds whatever the engine does with it.
+ * that seed being secret. An edit token is a secret, so one that isn't sent
+ * is made here. The action does no other work: the record is checked only
+ * inside `insert`, whose time limit bounds whatever the engine does with it.
  */
 export const create: RegisteredAction<
 	"public",
@@ -457,17 +514,23 @@ export const create: RegisteredAction<
 	// token doesn't compile (issue #65). The validator below takes any value,
 	// so that a call made some other way, without the token or with one of
 	// another shape, is refused as `unverified` like any bad token.
-	{ record: unknown; turnstileToken: string },
+	{ record: unknown; turnstileToken: string; editToken?: string },
 	Promise<{ publicId: string; editToken: string }>
 > = action({
-	args: { record: v.any(), turnstileToken: v.optional(v.any()) },
+	args: {
+		record: v.any(),
+		turnstileToken: v.optional(v.any()),
+		editToken: v.optional(v.string()),
+	},
 	handler: async (
 		ctx,
-		{ record, turnstileToken },
+		{ record, turnstileToken, editToken: sent },
 	): Promise<{ publicId: string; editToken: string }> => {
 		// First, before the record is looked at or the attempt is counted.
 		await verifyPerson(turnstileToken);
-		const editToken = randomEditToken();
+		if (sent !== undefined && !EDIT_TOKEN.test(sent))
+			throw new ConvexError(BAD_EDIT_TOKEN);
+		const editToken = sent ?? randomEditToken();
 		const editTokenHash = await sha256(editToken);
 		// 62^16 ids: a clash is all but impossible, but costs only a retry.
 		for (let attempt = 0; attempt < 3; attempt++) {
@@ -477,7 +540,7 @@ export const create: RegisteredAction<
 				editTokenHash,
 				record,
 			});
-			if (result.ok) return { publicId, editToken };
+			if (result.ok) return { publicId: result.publicId, editToken };
 			if (result.failure) throw new ConvexError(result.failure);
 		}
 		throw new ConvexError({
@@ -488,15 +551,27 @@ export const create: RegisteredAction<
 });
 
 /**
- * Stores a hand under an id. Returns `{ ok: false }` with no `failure` when
- * the id is taken, so `create` tries another.
+ * Stores a hand under an id, and returns the id it is stored under. Returns
+ * `{ ok: false }` with no `failure` when the id is taken, so `create` tries
+ * another. When a hand already has this token, the call is that save sent
+ * again (`create`): it gets that hand's id if the record is the same, and
+ * `TOKEN_USED` if not, through the hour's guard as a new save (`retried`).
  */
 export const insert = internalMutation({
 	args: { publicId: v.string(), editTokenHash: v.string(), record: v.any() },
 	handler: async (
 		ctx,
 		{ publicId, editTokenHash, record },
-	): Promise<{ ok: boolean; failure?: Failure }> => {
+	): Promise<
+		{ ok: true; publicId: string } | { ok: false; failure?: Failure }
+	> => {
+		const earlier = await ctx.db
+			.query("hands")
+			.withIndex("by_editTokenHash", (q) =>
+				q.eq("editTokenHash", editTokenHash),
+			)
+			.first();
+		if (earlier) return retried(ctx, earlier, record);
 		if (await byPublicId(ctx, publicId)) return { ok: false };
 		const admitted = await admit(ctx, record, 0);
 		if (!admitted.ok) return admitted;
@@ -512,9 +587,44 @@ export const insert = internalMutation({
 			updatedAt: now,
 		});
 		await admitted.write();
-		return { ok: true };
+		return { ok: true, publicId };
 	},
 });
+
+/**
+ * A save sent again with the token of a hand it made. It passes the hour's
+ * guard as a first save does: once the hour is used up it is refused as
+ * `BUSY` with nothing written, before the record is looked at. Otherwise the
+ * record is checked as a new save's would be. The record stored gets that
+ * hand, and counts nothing against the hour or the total: the hand was
+ * counted when it was stored. Any other record, or no valid one, is refused
+ * as `TOKEN_USED` and counted against the hour like a first save's bad
+ * record (`admit`), so a stream of them stops at the ceiling as those do.
+ * The total isn't checked, since a retry stores nothing.
+ */
+async function retried(
+	ctx: MutationCtx,
+	hand: Doc<"hands">,
+	record: unknown,
+): Promise<{ ok: true; publicId: string } | { ok: false; failure: Failure }> {
+	const counter = await usageOf(ctx);
+	if (counter.usage.savesThisHour >= MAX_SAVES_PER_HOUR)
+		throw new ConvexError(BUSY);
+	let checked: HandRecord | undefined;
+	try {
+		checked = checkRecord(record).record;
+	} catch (error) {
+		if (!(error instanceof Rejected)) throw error;
+	}
+	// Brought to the engine's version, as the record sent now is, and
+	// compared whatever the order of the keys, which migrating changes.
+	const stored = known(migrate(hand.record));
+	if (checked && sameValue(checked, stored))
+		return { ok: true, publicId: hand.publicId };
+	counter.usage.savesThisHour += 1;
+	await counter.write();
+	return { ok: false, failure: TOKEN_USED };
+}
 
 /**
  * A saved hand, or `null`. An id that was never used, one that was deleted
