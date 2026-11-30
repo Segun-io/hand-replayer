@@ -178,6 +178,12 @@ export const ExportVideoIcon = () => (
 		<path d="M1 3h14v10H1zm1.5 1.5v7h11v-7zM6.5 6v4L10 8z" />
 	</svg>
 );
+/** After "Export": a chevron pointing down, for the menu it opens. */
+export const ChevronDownIcon = () => (
+	<svg aria-hidden="true" {...icon}>
+		<path d="M2.5 5.5 3.6 4.4 8 8.8l4.4-4.4 1.1 1.1L8 11z" />
+	</svg>
+);
 /** "More actions": three dots. */
 export const MoreIcon = () => (
 	<svg aria-hidden="true" {...icon}>
