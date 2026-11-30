@@ -33,8 +33,9 @@
 // input took over 20 ms went over 8 times by the clock, on tries where the
 // thread's CPU time gave at most 6.8 (#99). The thread's CPU time leaves out
 // the waits, and also what other threads do meanwhile, such as the garbage
-// collector's helpers. A Node without `process.threadCpuUsage` times by the
-// clock; CI's Node 22 has it.
+// collector's helpers. `process.threadCpuUsage` is in Node 22.19.0 and later
+// (the repo's `engines`); an older Node fails these checks at once and says
+// so, rather than timing by the clock and failing linear code under load.
 const RATIO = 8;
 const FLOOR_MS = 200;
 const TRIES = 5;
@@ -44,13 +45,15 @@ type Usage = { user: number; system: number };
 const node = (globalThis as { process?: { threadCpuUsage?: () => Usage } })
 	.process;
 const usage = node?.threadCpuUsage?.bind(node);
-/** Milliseconds of this thread's CPU time, or of the clock. */
-const now = usage
-	? () => {
-			const { user, system } = usage();
-			return (user + system) / 1000;
-		}
-	: () => performance.now();
+/** Milliseconds of this thread's CPU time. */
+const now = () => {
+	if (!usage)
+		throw new Error(
+			"The linear-time checks time by the thread's CPU time, which needs Node 22.19.0 or later (process.threadCpuUsage). Use a current Node 22 LTS.",
+		);
+	const { user, system } = usage();
+	return (user + system) / 1000;
+};
 
 /**
  * What a case's times were, when the larger input (four times the smaller)
