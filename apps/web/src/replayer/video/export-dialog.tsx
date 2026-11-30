@@ -83,6 +83,8 @@ export function ExportVideoDialog(props: {
 	speed: Speed;
 	theme: ThemeName;
 	onClose: () => void;
+	/** Where the focus goes when the dialog closes, when not back to its opener. */
+	finalFocus?: () => HTMLElement | boolean | null;
 }) {
 	// The video starts as the replay is: with cards hidden until they were
 	// shown unless the viewer chose otherwise, so it spoils no more than the
@@ -240,7 +242,7 @@ export function ExportVideoDialog(props: {
 				if (!open) props.onClose();
 			}}
 		>
-			<DialogContent>
+			<DialogContent finalFocus={props.finalFocus}>
 				<DialogHeader>
 					<DialogTitle>
 						{phase.kind === "done" ? "The video is ready" : "Export video"}

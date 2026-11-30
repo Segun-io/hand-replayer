@@ -133,6 +133,8 @@ export function ExportTextDialog(props: {
 	timeline: Timeline;
 	anonymize: boolean;
 	onClose: () => void;
+	/** Where the focus goes when the dialog closes, when not back to its opener. */
+	finalFocus?: () => HTMLElement | boolean | null;
 }) {
 	const { timeline } = props;
 	const record = timeline.record;
@@ -173,7 +175,7 @@ export function ExportTextDialog(props: {
 
 	return (
 		<Dialog open onOpenChange={(open) => !open && props.onClose()}>
-			<DialogContent className="sm:max-w-xl">
+			<DialogContent className="sm:max-w-xl" finalFocus={props.finalFocus}>
 				<DialogHeader>
 					<DialogTitle>Export hand history</DialogTitle>
 					<DialogDescription>
