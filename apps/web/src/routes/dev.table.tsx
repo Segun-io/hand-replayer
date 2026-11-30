@@ -24,6 +24,7 @@ export const Route = createFileRoute("/dev/table")({
 		cards: oneOf(search.cards, ["shown", "known"]),
 		anon: search.anon === true ? true : undefined,
 		overlay: search.overlay === true ? true : undefined,
+		turn: search.turn === true ? true : undefined,
 		note: typeof search.note === "string" ? search.note : undefined,
 		w: number(search.w),
 	}),

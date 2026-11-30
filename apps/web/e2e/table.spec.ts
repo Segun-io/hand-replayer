@@ -1,4 +1,4 @@
-import { buildTimeline, type Timeline } from "@hand-replayer/table";
+import { buildTimeline, sceneAt, type Timeline } from "@hand-replayer/table";
 import {
 	finalTable,
 	foldShows,
@@ -537,6 +537,45 @@ test("the dev route scrubs a fixture through its timeline", async ({
 	await page.getByLabel("Anonymize").check();
 	await page.getByRole("button", { name: "Step forward" }).click();
 	await expect(canvas).toHaveAccessibleName(/Pot 1\.5 BB\./);
+});
+
+test("the dev route draws the to-act stats beside the seat to act on every step that has one, for 2, 6 and 9 seats", async ({
+	page,
+}) => {
+	const canvas = page.locator('canvas[data-ready="true"]');
+	for (const [fixture, timeline] of [
+		["heads-up", headsUp],
+		["side-pot", sidePot],
+		["nine-handed", nine],
+	] as const) {
+		await page.goto(`/dev/table?fixture=${fixture}&turn=true&step=0`);
+		await expect(page.getByLabel("Stats on the table")).toBeChecked();
+		let drawnOn = 0;
+		for (const frame of timeline.frames) {
+			if (frame.step > 0)
+				await page.getByRole("button", { name: "Step forward" }).click();
+			await expect(canvas).toHaveAttribute("data-step", String(frame.step));
+			const toAct = sceneAt(timeline, frame.settled).seats.find((s) => s.toAct);
+			if (toAct) {
+				drawnOn++;
+				await expect(canvas).toHaveAttribute(
+					"data-turn-seat",
+					String(toAct.seat),
+				);
+			} else await expect(canvas).not.toHaveAttribute("data-turn-seat");
+		}
+		expect(drawnOn).toBeGreaterThan(2);
+	}
+	// The switch turns it off and on, on a step with a seat to act.
+	const step = nine.frames.findIndex(
+		(f) => sceneAt(nine, f.settled).seats.some((s) => s.toAct) && f.step > 0,
+	);
+	await page.goto(`/dev/table?fixture=nine-handed&step=${step}`);
+	await expect(canvas).not.toHaveAttribute("data-turn-seat");
+	await page.getByLabel("Stats on the table").check();
+	await expect(canvas).toHaveAttribute("data-turn-seat", /\d/);
+	await page.getByLabel("Stats on the table").uncheck();
+	await expect(canvas).not.toHaveAttribute("data-turn-seat");
 });
 
 test.describe("with reduced motion", () => {
