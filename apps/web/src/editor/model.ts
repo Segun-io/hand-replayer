@@ -1889,11 +1889,29 @@ export function setPosition(draft: Draft, position: string): Draft {
 	return postsState(draft).kind === "kept" ? repost(draft) : draft;
 }
 
-/** Who the hero is, or nobody. It changes only that: no seat moves. */
-export const setHero = (draft: Draft, heroSeat: number | null): Draft => ({
-	...draft,
-	heroSeat,
-});
+/**
+ * Who the hero is, or nobody. No seat moves. In a hand built here the name
+ * "Hero" goes with the hero (issue #152): a new hand gives it to its first
+ * player, so when another player is made the hero it leaves the old hero, and
+ * the new one gets it unless they have a name. A loaded hand's names stay as
+ * they are.
+ */
+export function setHero(draft: Draft, heroSeat: number | null): Draft {
+	if (heroSeat === draft.heroSeat) return draft;
+	const was = draft.seats.find((s) => s.seat === draft.heroSeat);
+	if (loaded(draft) || was?.name !== "Hero") return { ...draft, heroSeat };
+	return {
+		...draft,
+		heroSeat,
+		seats: draft.seats.map((s) =>
+			s.seat === was.seat
+				? { ...s, name: "" }
+				: s.seat === heroSeat && !s.name.trim()
+					? { ...s, name: "Hero" }
+					: s,
+		),
+	};
+}
 
 /**
  * The unit stacks are shown in, and read in when one is typed. It changes no

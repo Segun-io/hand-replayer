@@ -250,6 +250,57 @@ describe("players with no name (issue #152)", () => {
 		expect(names({ ...nameless, heroSeat: null })?.[0]).toBe("Villain 1");
 	});
 
+	test("the name Hero goes with the hero chosen in a new hand (review R1)", () => {
+		// Villain 3 (UTG) is made the hero: the record calls them Hero, and the
+		// old hero is a villain.
+		const d = setHero(newDraft(), 4);
+		expect(compile(d).problems).toEqual([]);
+		expect(compile(d).record?.heroSeat).toBe(4);
+		expect(names(d)).toEqual([
+			"Villain 1",
+			"Villain 2",
+			"Villain 3",
+			"Hero",
+			"Villain 4",
+			"Villain 5",
+			"Villain 6",
+			"Villain 7",
+		]);
+		// Chosen back, the hand is the new hand again.
+		expect(setHero(d, 1)).toEqual(newDraft());
+		// A new hero with a name keeps it; with no hero, nobody is Hero.
+		const alice = setHero(setSeat(newDraft(), 4, { name: "Alice" }), 4);
+		expect(names(alice)?.slice(0, 4)).toEqual([
+			"Villain 1",
+			"Villain 2",
+			"Villain 3",
+			"Alice",
+		]);
+		expect(names(setHero(newDraft(), null))?.[0]).toBe("Villain 1");
+		// A name typed in place of Hero stays with its player.
+		const ben = setHero(setSeat(newDraft(), 1, { name: "Ben" }), 4);
+		expect(names(ben)?.slice(0, 4)).toEqual([
+			"Ben",
+			"Villain 1",
+			"Villain 2",
+			"Hero",
+		]);
+	});
+
+	test("a loaded hand's names stay when another hero is chosen", () => {
+		const loadedHand = draftFromRecord(
+			compile(newDraft()).record as HandRecord,
+		);
+		const d = setHero(loadedHand, 4);
+		expect(d.seats).toEqual(loadedHand.seats);
+		expect(names(d)?.slice(0, 4)).toEqual([
+			"Hero",
+			"Villain 1",
+			"Villain 2",
+			"Villain 3",
+		]);
+	});
+
 	test("a hand of nameless villains plays to the end, and the record's names are all different", () => {
 		let d = newDraft();
 		for (const _ of [4, 5, 6, 7, 8, 1, 2]) d = act(d, "fold");

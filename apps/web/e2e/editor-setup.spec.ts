@@ -409,6 +409,11 @@ test("a new hand has eight players, the hero first as Hero, and who the hero is 
 	await expect(rows.first()).toHaveAttribute("data-position", "UTG");
 	await expect(rows.first().getByText("Hero", { exact: true })).toBeVisible();
 	await expect(field(page, "Hero's position")).toHaveValue("UTG");
+	// The name Hero went with the hero: the old hero has no name now.
+	await expect(names.first()).toHaveValue("Hero");
+	await expect(
+		setup(page).locator('li[data-seat="1"] input[aria-label^="Name of"]'),
+	).toHaveValue("");
 	// No hero: the closed row says so, and the first select asks for the button.
 	await hero.selectOption({ label: "No hero" });
 	await button.click();
@@ -433,14 +438,20 @@ test("villains with no name are saved as Villain 1, Villain 2, …, and two play
 	await name(5).fill("Alice");
 	await expect(problemCounts(page)).toHaveCount(0);
 
-	// The preview names the players with no name as the record does.
+	// The actions and the preview name the players with no name as the
+	// record does.
 	await tab(page, "Actions").click();
 	const composer = page.getByRole("region", { name: "Next" });
+	const preview = page.locator('#editor-preview canvas[data-ready="true"]');
 	await expect(composer.locator("[data-next]")).toHaveText(
 		"To actUTGVillain 3",
 	);
 	await composer.getByRole("button", { name: "Fold", exact: true }).click();
 	await expect(composer.locator("[data-next]")).toHaveText("To actUTG+1Alice");
+	// The preview follows the last action and names it.
+	await expect(preview).toHaveAccessibleName(
+		/^Poker table, preflop, step \d+ of \d+\. Villain 3 folds\.$/,
+	);
 
 	await page.getByRole("button", { name: "Save & share" }).click();
 	await saveInDialog(page.getByRole("dialog"));
