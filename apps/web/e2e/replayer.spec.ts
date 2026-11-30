@@ -656,10 +656,14 @@ test("Play at 1× keeps betting actions longer than folds", async ({ page }) => 
 	);
 	await page.getByRole("button", { name: "Play", exact: true }).click();
 	const times = await observed;
-	for (const frame of [action, fold]) {
-		const elapsed = times[frame.step + 1] - times[frame.step];
-		expect(Math.abs(elapsed - (frame.end - frame.start))).toBeLessThan(250);
-	}
+	const elapsed = (frame: { step: number }) =>
+		times[frame.step + 1] - times[frame.step];
+	for (const frame of [action, fold])
+		expect(Math.abs(elapsed(frame) - (frame.end - frame.start))).toBeLessThan(
+			250,
+		);
+	// A bet stands a second longer than a fold (1.6 s against 0.6 s).
+	expect(elapsed(action) - elapsed(fold)).toBeGreaterThan(750);
 });
 
 test("the keyboard steps, plays and switches to big blinds", async ({

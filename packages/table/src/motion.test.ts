@@ -461,6 +461,10 @@ describe("the pace", () => {
 			"run-twice": 21500,
 			"run-twice-preflop": 22400,
 		};
+		// Every fixture named above is still there, so none drops out unseen.
+		expect(HANDS.map(([id]) => id)).toEqual(
+			expect.arrayContaining(Object.keys(before)),
+		);
 		for (const [id, record] of HANDS.filter(([id]) => id in before)) {
 			const timeline = buildTimeline(record);
 			const actions = timeline.frames.filter(
