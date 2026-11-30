@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { type HandRecord, parsePokerStars } from "@hand-replayer/engine";
 import { describe, expect, it } from "vitest";
 import {
+	contentOf,
 	type Store,
 	type Summary,
 	savedHandsIn,
@@ -605,6 +606,137 @@ describe("what the server says about a hand", () => {
 		expect(hands.list()).toEqual([{ publicId: A, editToken: tokenOf(A) }]);
 		expect(hands.heard(A, { record: broken, updatedAt: 1 })).toBe("unreadable");
 		expect(hands.token(A)).toBe(tokenOf(A));
+	});
+});
+
+describe("the content key of a saved hand (issue #164)", () => {
+	it("is the same for the same record, whatever order its keys are in, and differs for another record", async () => {
+		const key = await contentOf(mtt);
+		expect(key).toMatch(/^[0-9a-f]{64}$/);
+		const reordered = Object.fromEntries(
+			Object.entries(mtt).reverse(),
+		) as unknown as HandRecord;
+		expect(await contentOf(reordered)).toBe(key);
+		expect(await contentOf(structuredClone(mtt))).toBe(key);
+		expect(await contentOf(cash)).not.toBe(key);
+		// A record that differs anywhere, its original text included.
+		const source = mtt.source;
+		if (!source) throw new Error("The fixture has a source");
+		const edited = {
+			...mtt,
+			source: { ...source, rawText: `${source.rawText} ` },
+		};
+		expect(await contentOf(edited)).not.toBe(key);
+	});
+
+	it("holds no hand number, tournament number or name in a form anyone can read", async () => {
+		const { store, data } = memory();
+		savedHandsOf(store).remember(A, tokenOf(A), mtt, await contentOf(mtt));
+		const stored = data[SUMMARIES];
+		expect(stored).toContain(await contentOf(mtt));
+		for (const secret of [
+			mtt.source?.originalHandId,
+			mtt.tournament?.id,
+			...mtt.seats.map((s) => s.name),
+		])
+			expect(stored).not.toContain(secret);
+	});
+
+	it("finds the hand this browser saved last with the same record, and only while it holds its token", async () => {
+		const { store } = memory();
+		const hands = savedHandsOf(store);
+		const key = await contentOf(mtt);
+		if (!key) throw new Error("No key");
+		expect(hands.savedBefore(key)).toBeUndefined();
+		hands.remember(A, tokenOf(A), mtt, key);
+		hands.remember(B, tokenOf(B), cash, await contentOf(cash));
+		expect(hands.savedBefore(key)).toBe(A);
+		// A second copy, saved later, is the one offered.
+		hands.remember(C, tokenOf(C), mtt, key);
+		expect(hands.savedBefore(key)).toBe(C);
+		hands.forget(C);
+		expect(hands.savedBefore(key)).toBe(A);
+		hands.forget(A);
+		expect(hands.savedBefore(key)).toBeUndefined();
+	});
+
+	it("is kept when the server confirms the hand, and goes when the hand is edited", async () => {
+		const { store } = memory();
+		const hands = savedHandsOf(store);
+		const key = await contentOf(mtt);
+		if (!key) throw new Error("No key");
+		hands.remember(A, tokenOf(A), mtt, key);
+		expect(hands.heard(A, { record: mtt, updatedAt: 5 })).toBe("kept");
+		expect(hands.list()[0].summary?.content).toBe(key);
+		expect(hands.savedBefore(key)).toBe(A);
+		hands.edited(A, cash);
+		expect(hands.list()[0].summary?.content).toBeUndefined();
+		expect(hands.savedBefore(key)).toBeUndefined();
+	});
+
+	it("is dropped when it isn't a key, and the hand is listed all the same", async () => {
+		const key = await contentOf(mtt);
+		const summary = (content: unknown) =>
+			JSON.stringify({
+				[A]: { title: "Hand", detail: "", savedAt: 1, checkedAt: 1, content },
+			});
+		for (const content of [42, "", "abc", `${key}0`, key?.toUpperCase()]) {
+			const [hand] = savedHandsIn(
+				JSON.stringify({ [A]: tokenOf(A) }),
+				summary(content),
+			);
+			expect(hand.summary).toEqual({
+				title: "Hand",
+				detail: "",
+				savedAt: 1,
+				checkedAt: 1,
+			});
+		}
+	});
+
+	it("leaves an older summary without it listed, and never matched", async () => {
+		const key = await contentOf(mtt);
+		if (!key) throw new Error("No key");
+		const older: Summary = {
+			...summarize(mtt),
+			savedAt: 10,
+			checkedAt: 10,
+		};
+		const { store } = memory({
+			[TOKENS]: JSON.stringify({ [A]: tokenOf(A) }),
+			[SUMMARIES]: JSON.stringify({ [A]: older }),
+		});
+		const hands = savedHandsOf(store);
+		expect(hands.list()).toEqual([
+			{ publicId: A, editToken: tokenOf(A), summary: older },
+		]);
+		expect(hands.savedBefore(key)).toBeUndefined();
+	});
+
+	it("is lost, harmlessly, when a tab of the app before it writes the summaries back", async () => {
+		const key = await contentOf(mtt);
+		if (!key) throw new Error("No key");
+		const { store, data } = memory();
+		savedHandsOf(store).remember(A, tokenOf(A), mtt, key);
+		// The app before this change keeps a summary's known fields only: its
+		// `asSummary` builds each one from them, and every write of the key
+		// writes back what it read.
+		const known = Object.fromEntries(
+			Object.entries(JSON.parse(data[SUMMARIES])).map(([id, value]) => {
+				const { title, cards, detail, savedAt, checkedAt } = value as Summary;
+				return [id, { title, cards, detail, savedAt, checkedAt }];
+			}),
+		);
+		store.setItem(SUMMARIES, JSON.stringify(known));
+		const hands = savedHandsOf(store);
+		expect(hands.list()).toEqual([
+			{
+				publicId: A,
+				editToken: tokenOf(A),
+				summary: known[A],
+			},
+		]);
+		expect(hands.savedBefore(key)).toBeUndefined();
 	});
 });
 

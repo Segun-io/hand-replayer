@@ -27,7 +27,11 @@ import {
  *   has: one that is missing or unreadable is read again with `hands:get`. An
  *   older tab never touches this key. A summary with no token beside it is
  *   left over from a hand an older tab deleted: it is never shown, and it
- *   goes at the next write.
+ *   goes at the next write. A summary may also hold `content`, a one-way
+ *   hash of the record as this browser saved it (`contentOf`; issue #164),
+ *   which lets the replay see that a hand about to be saved was saved here
+ *   before. An older tab keeps a summary's known fields only, so a summary
+ *   it writes back loses `content`, and that hand is simply not matched.
  *
  * How the two keys are read is in `saved-storage.ts`, which is all the start
  * screen loads for a browser that holds no hand.
@@ -60,6 +64,12 @@ export interface Summary {
 	savedAt: number;
 	/** When the server last had the hand: a save here, or a `hands:get`. */
 	checkedAt: number;
+	/**
+	 * The record's content key (`contentOf`) when this browser saved it, so
+	 * that saving the same record again can offer this hand's link. Missing
+	 * for a hand saved before it was kept, or edited since: never matched.
+	 */
+	content?: string;
 }
 
 /** A hand this browser saved: its address, its key, and its row's words. */
@@ -73,6 +83,55 @@ export interface SavedHand {
 /** The longest title kept: a tournament's name is typed by the visitor. */
 const MAX_TITLE = 80;
 const CARD = /^[2-9TJQKA][shdc]$/;
+/** The form of a content key: a SHA-256, in hex. */
+const CONTENT = /^[0-9a-f]{64}$/;
+
+/**
+ * The record as one text: JSON with every object's keys sorted, so the same
+ * record gives the same text whatever order its keys were set in.
+ */
+function canonical(value: unknown): string {
+	const sorted = (x: unknown): unknown =>
+		Array.isArray(x)
+			? x.map(sorted)
+			: typeof x === "object" && x !== null
+				? Object.fromEntries(
+						Object.keys(x)
+							.sort()
+							.map((k) => [k, sorted((x as Record<string, unknown>)[k])]),
+					)
+				: x;
+	return JSON.stringify(sorted(value));
+}
+
+/**
+ * The content key of a record: the SHA-256 of the whole record as this
+ * browser sends it, in its canonical text, in hex (issue #164). Two records
+ * have the same key when they are the same record: a hand history pasted
+ * again gives the record it gave before, so its key finds the hand saved
+ * from it. It is not the engine's `fingerprint`, which the record's own
+ * documentation rules out for finding the same hand twice (two records of
+ * one hand can share a fingerprint, or not), and which covers only the hand
+ * as played. A one-way hash, so a summary holds no hand or tournament
+ * number and no name in a form anyone can read. `undefined` where the
+ * browser has no `crypto.subtle` (a page not served over HTTPS or from this
+ * machine): the hand is saved all the same, with no key, and never matched.
+ */
+export async function contentOf(
+	record: HandRecord,
+): Promise<string | undefined> {
+	try {
+		const digest = await crypto.subtle.digest(
+			"SHA-256",
+			new TextEncoder().encode(canonical(record)),
+		);
+		return [...new Uint8Array(digest)]
+			.map((byte) => byte.toString(16).padStart(2, "0"))
+			.join("");
+	} catch {
+		return undefined;
+	}
+}
 
 /** A number that is a time: one a `Date` can hold (ECMAScript's limit). */
 export const isTime = (value: unknown): value is number =>
@@ -87,7 +146,7 @@ export const isTime = (value: unknown): value is number =>
  */
 function asSummary(value: unknown): Summary | undefined {
 	if (typeof value !== "object" || value === null) return undefined;
-	const { title, cards, detail, savedAt, checkedAt } = value as Record<
+	const { title, cards, detail, savedAt, checkedAt, content } = value as Record<
 		string,
 		unknown
 	>;
@@ -113,6 +172,7 @@ function asSummary(value: unknown): Summary | undefined {
 		detail: detail.slice(0, 2 * MAX_TITLE),
 		savedAt,
 		checkedAt,
+		...(typeof content === "string" && CONTENT.test(content) && { content }),
 	};
 }
 
@@ -226,10 +286,15 @@ export function savedHandsOf(store: Store, changed: () => void = () => {}) {
 		write(store, SUMMARIES, kept);
 	};
 
-	const summaryNow = (record: HandRecord, savedAt: number): Summary => ({
+	const summaryNow = (
+		record: HandRecord,
+		savedAt: number,
+		content?: string,
+	): Summary => ({
 		...summarize(record),
 		savedAt,
 		checkedAt: Date.now(),
+		...(content && { content }),
 	});
 
 	/** Forgets a hand: its token first, then its summary. */
@@ -248,13 +313,30 @@ export function savedHandsOf(store: Store, changed: () => void = () => {}) {
 		token,
 
 		/**
+		 * The hand this browser saved last with this content key (`contentOf`),
+		 * if it still holds its token: the record about to be saved was saved
+		 * here before, as that hand.
+		 */
+		savedBefore(content: string): string | undefined {
+			return savedHandsIn(raw(store, TOKENS), raw(store, SUMMARIES)).find(
+				(hand) => hand.summary?.content === content,
+			)?.publicId;
+		},
+
+		/**
 		 * A hand this browser has just saved. The summary is written before
 		 * the token, so that another tab, which hears of each write, never has
 		 * the hand without its words and never asks the server for them.
+		 * `content` is the record's content key, when the browser could make it.
 		 */
-		remember(publicId: string, editToken: string, record: HandRecord) {
+		remember(
+			publicId: string,
+			editToken: string,
+			record: HandRecord,
+			content?: string,
+		) {
 			try {
-				putSummary(publicId, summaryNow(record, Date.now()));
+				putSummary(publicId, summaryNow(record, Date.now(), content));
 			} catch {
 				// A record the summary can't be made from: the list reads it later.
 			}
@@ -262,7 +344,10 @@ export function savedHandsOf(store: Store, changed: () => void = () => {}) {
 			changed();
 		},
 
-		/** A hand this browser has just saved again, in the editor. */
+		/**
+		 * A hand this browser has just saved again, in the editor. Its content
+		 * key goes: the record is no longer the one it was saved as.
+		 */
 		edited(publicId: string, record: HandRecord) {
 			if (token(publicId) === undefined) return;
 			try {
@@ -279,7 +364,9 @@ export function savedHandsOf(store: Store, changed: () => void = () => {}) {
 		 * What the server said about a hand this browser saved: `hands:get`'s
 		 * answer. `null` is the server saying there is no such hand, and only
 		 * that forgets it. A hand it has gives the summary, dated by the
-		 * server. Nothing is kept for a hand whose token isn't here.
+		 * server, and keeps the content key it had: the server's copy is the
+		 * record this browser saved, or edited (which dropped the key). Nothing
+		 * is kept for a hand whose token isn't here.
 		 */
 		heard(
 			publicId: string,
@@ -293,8 +380,9 @@ export function savedHandsOf(store: Store, changed: () => void = () => {}) {
 			// A record from a newer version of the app may not read as this
 			// one's does.
 			if (newer(hand.record)) return "unreadable";
+			const content = summariesIn(raw(store, SUMMARIES)).get(publicId)?.content;
 			try {
-				putSummary(publicId, summaryNow(hand.record, hand.updatedAt));
+				putSummary(publicId, summaryNow(hand.record, hand.updatedAt, content));
 			} catch {
 				return "unreadable";
 			}
@@ -323,8 +411,15 @@ export const rememberHand = (
 	publicId: string,
 	editToken: string,
 	record: HandRecord,
+	content?: string,
 ) =>
-	inStorage((hands) => hands.remember(publicId, editToken, record), undefined);
+	inStorage(
+		(hands) => hands.remember(publicId, editToken, record, content),
+		undefined,
+	);
+/** The hand this browser saved last with this content key, if any. */
+export const savedBefore = (content: string) =>
+	inStorage((hands) => hands.savedBefore(content), undefined);
 export const editedHand = (publicId: string, record: HandRecord) =>
 	inStorage((hands) => hands.edited(publicId, record), undefined);
 export const forgetHand = (publicId: string) =>
