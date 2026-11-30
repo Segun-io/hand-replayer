@@ -2529,6 +2529,7 @@ test("after the notice that a lost save went through, a save from somewhere else
 }) => {
 	const { path, publicId, other } = await savedInTwoBrowsers(page, browser);
 	try {
+		const noticeAsks = await recordNoticeAsks(page);
 		const socket = await throughSocket(page);
 		await openSaved(page, path);
 		await seatName(page, 2).fill("Mine");
@@ -2546,7 +2547,13 @@ test("after the notice that a lost save went through, a save from somewhere else
 		await expect(savedEarlier(page)).toHaveText("");
 		await expect(seatName(page, 2)).toHaveValue("Mine");
 		// "Mine" is stored nowhere now, and only this page has it: leaving
-		// asks first (#86's review, R12).
+		// asks first (#86's review, R12), from the moment the block takes the
+		// notice's place, as it stopped asking the moment the notice came
+		// (#137's review, R2).
+		expect(await noticeAsks()).toEqual([
+			{ text: SAVED_EARLIER, asks: false },
+			{ text: "", asks: true },
+		]);
 		expect(await asksBeforeUnload(page)).toBe(true);
 		await page.getByRole("link", { name: "Cancel" }).click();
 		const leave = page.getByRole("dialog");
