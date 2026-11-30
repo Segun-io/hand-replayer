@@ -16,7 +16,12 @@ import { ConvexError } from "convex/values";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { PersonCheck } from "./person-check";
 import { QrCode } from "./qr-code";
-import { forgetHand, rememberHand } from "./saved-hands";
+import {
+	contentOf,
+	forgetHand,
+	rememberHand,
+	savedBefore,
+} from "./saved-hands";
 import {
 	newEditToken,
 	SaveNotSent,
@@ -120,6 +125,8 @@ export function useCreateHand():
 	const convex = useConvex();
 	if (!convex) return null;
 	return async (record, turnstileToken, editToken) => {
+		// Made while the save is on its way; kept with the hand's summary.
+		const content = contentOf(record);
 		const saved = await sendSave((signal) =>
 			new ConvexHttpClient(convex.url, {
 				fetch: async (input, init) => {
@@ -133,7 +140,7 @@ export function useCreateHand():
 				},
 			}).action(api.hands.create, { record, turnstileToken, editToken }),
 		);
-		rememberHand(saved.publicId, saved.editToken, record);
+		rememberHand(saved.publicId, saved.editToken, record, await content);
 		return saved.publicId;
 	};
 }
@@ -179,44 +186,83 @@ export const TOKEN_USED_NEW =
 	"This save's edit token already belongs to another hand, so the hand wasn't saved. Save again: the next save that goes through makes a new hand, with an edit token of its own.";
 
 /**
+ * Which of several pasted hands a save is about (issue #164): its place, as
+ * the picker's label says it, and its line in the picker.
+ */
+export interface WhichHand {
+	/** "2 of 3". */
+	place: string;
+	/** The picker's line for it: "2 · #999000000302 · Q♥︎ J♥︎". */
+	option: string;
+}
+
+/**
  * "Save & share" in the replay of a pasted hand. Opens the dialog, where the
  * person check runs; "Save" then saves the hand, keeps its edit token in this
- * browser and copies the link, and the dialog shows the link. A hand saved
- * once is shared again, not saved twice. With no backend the dialog says only
- * that this app can't save (`NO_BACKEND`).
+ * browser and copies the link, and the dialog shows the link. With no backend
+ * the dialog says only that this app can't save (`NO_BACKEND`).
+ *
+ * Whether the hand was saved, and its link, is the page's (`saved`,
+ * `onSaved`), kept for the pasted text rather than in this button, so a hand
+ * picked again from the list is shared again, not saved twice. With several
+ * hands, `which` names the hand on the button and in the dialog. Before a
+ * first save, a hand this browser saved before with the same record
+ * (`savedBefore`) is offered as it is, with "Save another copy" as the
+ * second choice.
  */
-export function SaveShareButton({ record }: { record: HandRecord }) {
+export function SaveShareButton(props: {
+	record: HandRecord;
+	/** The hand's link once it was saved from this paste. */
+	saved: string | null;
+	onSaved: (publicId: string) => void;
+	which?: WhichHand;
+}) {
+	const { record, saved, which } = props;
 	const create = useCreateHand();
-	const [saved, setSaved] = useState<string | null>(null);
 	const [copied, setCopied] = useState(false);
 	const [open, setOpen] = useState(false);
+	// The hand this browser saved before with the same record, found when the
+	// button is pressed; the dialog offers its link until "Save another copy".
+	const [before, setBefore] = useState<string | null>(null);
 
+	const wide = which
+		? saved
+			? "Saved · Share"
+			: `Save hand ${which.place}`
+		: saved
+			? "Share"
+			: "Save & share";
 	return (
 		<>
 			<Button
 				variant="outline"
 				size="touch"
-				aria-label={saved ? "Share" : "Save & share"}
-				onClick={() => {
+				// With one hand the name stays "Save & share" at every width; with
+				// several it is what the button shows.
+				aria-label={which ? undefined : saved ? "Share" : "Save & share"}
+				onClick={async () => {
 					setCopied(false);
+					const content =
+						saved || !create ? undefined : await contentOf(record);
+					setBefore((content && savedBefore(content)) ?? null);
 					setOpen(true);
 				}}
 			>
-				{saved ? (
-					"Share"
-				) : (
-					<>
-						{/* Below 640px the top bar has room for one word. */}
-						<span className="hidden sm:inline">Save &amp; share</span>
-						<span className="sm:hidden">Share</span>
-					</>
-				)}
+				{/* Below 640px the top bar has room for one word. */}
+				<span className="hidden sm:inline">{wide}</span>
+				<span className="sm:hidden">Share</span>
 			</Button>
 			<ShareDialog
 				open={open}
-				onOpenChange={setOpen}
-				publicId={saved}
+				onOpenChange={(next) => {
+					setOpen(next);
+					if (!next) setBefore(null);
+				}}
+				publicId={saved ?? before}
 				copied={copied}
+				which={which}
+				before={saved ? undefined : (before ?? undefined)}
+				onSaveAnother={() => setBefore(null)}
 				error={create ? null : NO_BACKEND}
 				onSave={
 					create
@@ -227,7 +273,7 @@ export function SaveShareButton({ record }: { record: HandRecord }) {
 									editToken,
 								);
 								setCopied(await copy(absolute(handPath(publicId))));
-								setSaved(publicId);
+								props.onSaved(publicId);
 							}
 						: undefined
 				}
@@ -235,6 +281,10 @@ export function SaveShareButton({ record }: { record: HandRecord }) {
 		</>
 	);
 }
+
+/** What the dialog says when this browser saved the same hand before. */
+export const SAVED_BEFORE =
+	"This browser saved this same hand before, under this link. Share it, or save another copy with a link of its own.";
 
 const LINK_GIVES =
 	"Anyone with the link gets the whole hand: every player's screen name, which seat is the hero, and the original hand history. Names start hidden on the page, but anyone can show them.";
@@ -257,6 +307,15 @@ export function ShareDialog(props: {
 	error?: string | null;
 	/** That dialog's title, when "The hand wasn't saved" isn't sure to be true. */
 	errorTitle?: string;
+	/** Which of several pasted hands this is, named in every state. */
+	which?: WhichHand;
+	/**
+	 * `publicId` is a hand this browser saved before with the same record,
+	 * offered before a save: the dialog says so, and "Save another copy"
+	 * calls `onSaveAnother`, which takes the dialog to its save state.
+	 */
+	before?: string;
+	onSaveAnother?: () => void;
 	/**
 	 * Saves the hand with the person check's token and the edit token the
 	 * hand gets (`useCreateHand`). It throws to refuse; the dialog shows why.
@@ -265,7 +324,11 @@ export function ShareDialog(props: {
 	 */
 	onSave?: (turnstileToken: string, editToken: string) => Promise<void>;
 }) {
-	const { publicId, onSave, open } = props;
+	const { publicId, onSave, open, which } = props;
+	// With several hands, the picker's line for this one, in every state.
+	const named = which && (
+		<p className="text-[15px] leading-[1.4] font-bold">Hand {which.option}</p>
+	);
 	const [token, setToken] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [refusal, setRefusal] = useState<string | null>(null);
@@ -351,11 +414,18 @@ export function ShareDialog(props: {
 					<>
 						<DialogHeader>
 							<DialogTitle>
-								{props.copied
-									? "Saved. The link is copied."
-									: "Share this hand"}
+								{props.before
+									? "You saved this hand before"
+									: props.copied
+										? "Saved. The link is copied."
+										: which
+											? `Share hand ${which.place}`
+											: "Share this hand"}
 							</DialogTitle>
-							<DialogDescription>{LINK_GIVES}</DialogDescription>
+							{named}
+							<DialogDescription>
+								{props.before ? `${SAVED_BEFORE} ${LINK_GIVES}` : LINK_GIVES}
+							</DialogDescription>
 						</DialogHeader>
 						<CopyField
 							name="Link"
@@ -390,6 +460,15 @@ export function ShareDialog(props: {
 							</div>
 						</details>
 						<DialogFooter>
+							{props.before && props.onSaveAnother && (
+								<Button
+									variant="outline"
+									size="touch"
+									onClick={props.onSaveAnother}
+								>
+									Save another copy
+								</Button>
+							)}
 							{/* A new tab, so the dialog and the page behind it stay. */}
 							<a
 								href={handPath(publicId)}
@@ -409,8 +488,11 @@ export function ShareDialog(props: {
 									? "The hand may have been saved"
 									: error
 										? "The hand wasn't saved"
-										: "Save this hand"}
+										: which
+											? `Save hand ${which.place}`
+											: "Save this hand"}
 							</DialogTitle>
+							{named}
 							<DialogDescription>
 								{LINK_GIVES} Saving checks that you're a person first.
 							</DialogDescription>
