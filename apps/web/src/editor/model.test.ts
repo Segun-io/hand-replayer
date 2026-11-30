@@ -43,6 +43,7 @@ import {
 	potTotal,
 	readBb,
 	readPercent,
+	recordNames,
 	recordToSave,
 	removeFrom,
 	removePlayer,
@@ -134,7 +135,8 @@ function tournamentSetup(): Draft {
 	d = setField(d, "bb", "200");
 	d = setField(d, "anteType", "bb");
 	d = setField(d, "ante", "200");
-	for (const s of d.seats) d = setSeat(d, s.seat, { stack: "10000" });
+	for (const s of d.seats)
+		d = setSeat(d, s.seat, { stack: "10000", name: `Player ${s.seat}` });
 	d = setSeat(d, 3, { stack: "15000" });
 	d = setSeat(d, 4, { stack: "3000" });
 	d = setSeat(d, 6, { stack: "20000" });
@@ -200,12 +202,90 @@ describe("amounts as text", () => {
 	});
 });
 
+describe("players with no name (issue #152)", () => {
+	const names = (d: Draft) => compile(d).record?.seats.map((s) => s.name);
+
+	test("a new hand's hero is Hero and the others have no name, which the record fills in seat order", () => {
+		const d = newDraft();
+		expect(d.seats.map((s) => s.name)).toEqual(["Hero", ...Array(7).fill("")]);
+		expect(names(d)).toEqual([
+			"Hero",
+			...[1, 2, 3, 4, 5, 6, 7].map((n) => `Villain ${n}`),
+		]);
+		expect(recordNames(d)).toEqual(
+			Object.fromEntries(
+				compile(d).record?.seats.map((s) => [s.seat, s.name]) ?? [],
+			),
+		);
+	});
+
+	test("a villain's typed name is kept, and the nameless ones are numbered around it", () => {
+		let d = setSeat(newDraft(), 3, { name: "Alice" });
+		d = setSeat(d, 5, { name: "Villain 2" });
+		expect(names(d)).toEqual([
+			"Hero",
+			"Villain 1",
+			"Alice",
+			"Villain 3",
+			"Villain 2",
+			"Villain 4",
+			"Villain 5",
+			"Villain 6",
+		]);
+		expect(compile(d).problems).toEqual([]);
+	});
+
+	test("a nameless hero is Hero, unless a player typed that name", () => {
+		const nameless = setSeat(newDraft(), 1, { name: "" });
+		expect(names(nameless)?.[0]).toBe("Hero");
+		const taken = setSeat(nameless, 4, { name: "Hero" });
+		expect(names(taken)?.slice(0, 4)).toEqual([
+			"Villain 1",
+			"Villain 2",
+			"Villain 3",
+			"Hero",
+		]);
+		expect(compile(taken).problems).toEqual([]);
+		// With no hero, every player with no name is a villain.
+		expect(names({ ...nameless, heroSeat: null })?.[0]).toBe("Villain 1");
+	});
+
+	test("a hand of nameless villains plays to the end, and the record's names are all different", () => {
+		let d = newDraft();
+		for (const _ of [4, 5, 6, 7, 8, 1, 2]) d = act(d, "fold");
+		const c = compile(d);
+		expect(c.problems).toEqual([]);
+		expect(c.next.kind).toBe("over");
+		expect(validate(c.record as HandRecord)).toEqual([]);
+		const all = c.record?.seats.map((s) => s.name) ?? [];
+		expect(new Set(all).size).toBe(8);
+		expect(all.every((name) => name.trim())).toBe(true);
+	});
+
+	test("two players with the same typed name are still refused", () => {
+		const d = setSeat(setSeat(newDraft(), 2, { name: "Bob" }), 6, {
+			name: "Bob",
+		});
+		const c = compile(d);
+		expect(c.record).toBeNull();
+		expect(c.problems).toEqual([
+			{
+				at: { tab: "setup", id: "seat-6-name" },
+				message: "Two players can't have the same name.",
+			},
+		]);
+	});
+});
+
 describe("a new hand", () => {
 	test("is valid as it stands, and the first player can act", () => {
 		const c = compile(newDraft());
 		expect(c.problems).toEqual([]);
 		expect(c.record && validate(c.record)).toEqual([]);
-		expect(c.record?.seats.map((s) => s.stack)).toEqual(Array(6).fill(10000));
+		// Eight players, the hero first and on the button (issue #152).
+		expect(c.record?.tableSize).toBe(8);
+		expect(c.record?.seats.map((s) => s.stack)).toEqual(Array(8).fill(10000));
+		expect(c.record?.heroSeat).toBe(1);
 		expect(c.record?.source).toBeUndefined();
 		expect(c.next.kind).toBe("act");
 		// Under the gun: the seat after the blinds.
@@ -356,12 +436,15 @@ describe("problems are shown where the engine points", () => {
 		expect(places(compile(setSeat(newDraft(), 3, { stack: "" })))).toEqual([
 			"setup:seat-3-stack",
 		]);
-		expect(places(compile(setSeat(newDraft(), 3, { name: " " })))).toEqual([
-			"setup:seat-3-name",
+		// A name may be empty (issue #152); two players with the same one can't.
+		expect(places(compile(setSeat(newDraft(), 3, { name: " " })))).toEqual([]);
+		const twice = compile(setSeat(newDraft(), 3, { name: "Hero" }));
+		expect(twice.problems).toEqual([
+			{
+				at: { tab: "setup", id: "seat-3-name" },
+				message: "Two players can't have the same name.",
+			},
 		]);
-		expect(
-			places(compile(setSeat(newDraft(), 3, { name: "Player 2" }))),
-		).toEqual(["setup:seat-3-name"]);
 		const anteless = setField(newDraft(), "anteType", "each");
 		expect(places(compile(anteless))).toEqual(["setup:ante"]);
 		expect(compile(anteless).next.kind).toBe("setup");
@@ -411,7 +494,7 @@ describe("problems are shown where the engine points", () => {
 
 	test("a rake larger than the pot is refused at the rake", () => {
 		let d = newDraft();
-		for (const _ of [4, 5, 6, 1, 2]) d = act(d, "fold");
+		for (const _ of [4, 5, 6, 7, 8, 1, 2]) d = act(d, "fold");
 		expect(compile(d).next.kind).toBe("over");
 		// The big blind's uncalled half goes back; the pot is the two small blinds.
 		expect(awards(compile(d))).toEqual({ 3: 100 });
@@ -576,7 +659,8 @@ describe("building the tournament hand", () => {
 		// A new player takes the next seat, and is a new player.
 		d = addPlayer(d);
 		expect(d.seats.map((s) => s.seat)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-		expect(d.seats[7].name).toBe("Player 9");
+		expect(d.seats[7].name).toBe("");
+		expect(compile(d).record?.seats[7].name).toBe("Villain 1");
 		expect(compile(d).positions[5]).toBe("LJ");
 		// With no hero the form asks for the button, by player.
 		d = setButton(setHero(d, null), 8);
@@ -1042,7 +1126,7 @@ describe("the unit a stack is shown in never changes the stack (review R1)", () 
 			25,
 			10000,
 			8750,
-			...Array(4).fill(10000),
+			...Array(6).fill(10000),
 		]);
 		const chips = setField(d, "currency", "chips");
 		expect([chips.sb, chips.bb, chips.rake]).toEqual(["50", "100", "25"]);
@@ -1402,7 +1486,7 @@ describe("the smaller findings of the review", () => {
 									// The one hand that can't be: nothing left to straddle with.
 									expect(places(c), name).toEqual(["setup:straddle"]);
 									expect(c.problems[0].message, name).toMatch(
-										/^Player \d would straddle, but the ante takes their whole stack\./,
+										/^(Hero|Villain \d) would straddle, but the ante takes their whole stack\./,
 									);
 									stuck++;
 									continue;
@@ -1437,7 +1521,7 @@ describe("the smaller findings of the review", () => {
 			{
 				at: { tab: "setup", id: "straddle" },
 				message:
-					"Player 1 would straddle, but the ante takes their whole stack. Leave the straddle empty, or give them more chips.",
+					"Hero would straddle, but the ante takes their whole stack. Leave the straddle empty, or give them more chips.",
 			},
 		]);
 		expect(c.next.kind).toBe("setup");

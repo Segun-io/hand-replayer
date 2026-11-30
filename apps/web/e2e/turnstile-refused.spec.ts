@@ -60,7 +60,7 @@ test("a refused save in the editor keeps the draft", async ({ page }) => {
 	await page.getByLabel("Name of the SB", { exact: true }).fill("Somebody");
 	await page.getByRole("tab", { name: "Actions" }).click();
 	const composer = page.getByRole("region", { name: "Next" });
-	for (const _ of [4, 5, 6, 1, 2])
+	for (const _ of [4, 5, 6, 7, 8, 1, 2])
 		await composer.getByRole("button", { name: "Fold", exact: true }).click();
 	const rows = page
 		.getByRole("region", { name: "Hand so far" })

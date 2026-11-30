@@ -2,12 +2,13 @@ import { readFileSync } from "node:fs";
 import { type HandRecord, parsePokerStars } from "@hand-replayer/engine";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { startScreen } from "./paste";
-import { TEST_TOKEN } from "./person-check";
+import { CLOUDFLARE_WAIT, saveInDialog, TEST_TOKEN } from "./person-check";
 import { BACKEND } from "./servers";
 
-// The editor's setup tab (issue #104): what is asked first, "More settings",
-// and blinds that fill each other in. Its look is in docs/design/editor.md
-// under "Setup: what is asked first". Only the last test saves a hand.
+// The editor's setup tab (issues #104 and #152): what is asked first, "More
+// settings", blinds that fill each other in, and players with no name. Its
+// look is in docs/design/editor.md under "Setup: what is asked first". Two
+// tests save a hand: the one with nameless villains and the last one.
 
 /** A tournament hand with antes, a buy-in and a level, as another program saves it. */
 const mtt: HandRecord = parsePokerStars(
@@ -24,7 +25,7 @@ const field = (page: Page, name: string) =>
 	page.getByLabel(name, { exact: true });
 const tab = (page: Page, name: string) => page.getByRole("tab", { name });
 const setup = (page: Page) => page.locator("#editor-panel-setup");
-const more = (page: Page, of: "blinds" | "tournament") =>
+const more = (page: Page, of: "blinds" | "tournament" | "players") =>
 	page.getByRole("button", { name: `More settings for the ${of}` });
 const problemCounts = (page: Page) =>
 	page.getByRole("tablist").getByText(/problem/);
@@ -79,22 +80,22 @@ async function expectTyped(input: Locator) {
 	await expect(input).toHaveAccessibleDescription("");
 }
 
-test("a new cash hand asks for the game, the players, then the blinds, with the ante, the straddle and the rake behind More settings", async ({
+test("a new cash hand asks for the game, the blinds, then the players, with the ante, the straddle and the rake behind More settings", async ({
 	page,
 }) => {
 	await openEditor(page);
 	expect(await asked(page)).toEqual([
 		"# Game",
 		"Kind of game",
-		"# Players",
-		"Seats at the table",
-		"Hero's position",
-		"Hero",
-		"Stacks in",
 		"# Blinds",
 		"Currency",
 		"Small blind",
 		"Big blind",
+		"> false",
+		"# Players",
+		"Number of players",
+		"Hero's position",
+		"Stacks in",
 		"> false",
 	]);
 	for (const hidden of ["Ante", "Ante amount", "Straddle", "Rake"])
@@ -145,14 +146,14 @@ test("a new tournament asks for its name first, with the buy-in, the level, the 
 		"# Tournament",
 		"Name",
 		"> false",
-		"# Players",
-		"Seats at the table",
-		"Hero's position",
-		"Hero",
-		"Stacks in",
 		"# Blinds",
 		"Small blind",
 		"Big blind",
+		"> false",
+		"# Players",
+		"Number of players",
+		"Hero's position",
+		"Stacks in",
 		"> false",
 	]);
 	await expect(field(page, "Name")).toHaveAttribute("placeholder", "Optional");
@@ -353,6 +354,131 @@ test("the blinds fill each other in, marked as filled, and a typed blind is neve
 	).toBeVisible();
 });
 
+test("a new hand has eight players, the hero first as Hero, and who the hero is is behind the Players' More settings", async ({
+	page,
+}) => {
+	await openEditor(page);
+	const players = field(page, "Number of players");
+	await expect(players).toHaveValue("8");
+	await expect(players.locator("option")).toHaveText([
+		"2 (heads-up)",
+		"3",
+		"4",
+		"5",
+		"6",
+		"7",
+		"8",
+		"9",
+	]);
+	const rows = setup(page).locator("li[data-seat]");
+	await expect(rows).toHaveCount(8);
+	// The hero first, named Hero; the others have no name, and say "Villain".
+	const names = rows.locator('input[aria-label^="Name of"]');
+	await expect(names.first()).toHaveValue("Hero");
+	await expect(names.first()).toHaveAttribute("placeholder", "Hero");
+	for (let i = 1; i < 8; i++) {
+		await expect(names.nth(i)).toHaveValue("");
+		await expect(names.nth(i)).toHaveAttribute("placeholder", "Villain");
+	}
+	await expect(problemCounts(page)).toHaveCount(0);
+
+	// Only the hero's position is asked up front.
+	await expect(field(page, "Hero's position")).toBeVisible();
+	await expect(field(page, "Hero")).toHaveCount(0);
+	const button = more(page, "players");
+	await expect(button).toHaveAttribute("aria-expanded", "false");
+	await expect(button).toHaveAccessibleDescription("Who the hero is");
+	await button.click();
+	const hero = field(page, "Hero");
+	await expect(hero).toBeVisible();
+	// The players with no name are listed as the record will name them.
+	await expect(hero.locator("option")).toHaveText([
+		"No hero",
+		"Hero",
+		"Villain 1 (SB)",
+		"Villain 2 (BB)",
+		"Villain 3 (UTG)",
+		"Villain 4 (UTG+1)",
+		"Villain 5 (LJ)",
+		"Villain 6 (HJ)",
+		"Villain 7 (CO)",
+	]);
+	// It still works: the UTG is the hero, and the first row.
+	await hero.selectOption({ label: "Villain 3 (UTG)" });
+	await expect(rows.first()).toHaveAttribute("data-seat", "4");
+	await expect(rows.first()).toHaveAttribute("data-position", "UTG");
+	await expect(rows.first().getByText("Hero", { exact: true })).toBeVisible();
+	await expect(field(page, "Hero's position")).toHaveValue("UTG");
+	// No hero: the closed row says so, and the first select asks for the button.
+	await hero.selectOption({ label: "No hero" });
+	await button.click();
+	await expect(button).toHaveAccessibleDescription("Set: no hero");
+	await expect(field(page, "Button")).toBeVisible();
+	await expect(problemCounts(page)).toHaveCount(0);
+});
+
+test("villains with no name are saved as Villain 1, Villain 2, …, and two players with the same name are refused", async ({
+	page,
+}) => {
+	await openEditor(page);
+	const name = (seat: number) =>
+		setup(page).locator(`li[data-seat="${seat}"] input[aria-label^="Name of"]`);
+	// Two players typed with the same name: refused at the second.
+	await name(5).fill("Hero");
+	await expect(name(5)).toHaveAttribute("aria-invalid", "true");
+	await expect(setup(page).locator('li[data-seat="5"]')).toContainText(
+		"Two players can't have the same name.",
+	);
+	await expect(tab(page, "Setup")).toContainText("1 problem");
+	await name(5).fill("Alice");
+	await expect(problemCounts(page)).toHaveCount(0);
+
+	// The preview names the players with no name as the record does.
+	await tab(page, "Actions").click();
+	const composer = page.getByRole("region", { name: "Next" });
+	await expect(composer.locator("[data-next]")).toHaveText(
+		"To actUTGVillain 3",
+	);
+	await composer.getByRole("button", { name: "Fold", exact: true }).click();
+	await expect(composer.locator("[data-next]")).toHaveText("To actUTG+1Alice");
+
+	await page.getByRole("button", { name: "Save & share" }).click();
+	await saveInDialog(page.getByRole("dialog"));
+	await page.waitForURL(/\/h\/[0-9A-Za-z]{16}$/, { timeout: CLOUDFLARE_WAIT });
+	await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+	const publicId = new URL(page.url()).pathname.split("/").pop();
+	const response = await page.request.post(`${BACKEND}/api/query`, {
+		data: { path: "hands:get", args: { publicId }, format: "json" },
+	});
+	const { value } = (await response.json()) as {
+		value: { record: HandRecord };
+	};
+	expect(value.record.seats.map((s) => s.name)).toEqual([
+		"Hero",
+		"Villain 1",
+		"Villain 2",
+		"Villain 3",
+		"Alice",
+		"Villain 4",
+		"Villain 5",
+		"Villain 6",
+	]);
+	// The replay names them so, once names are shown (a saved hand opens
+	// with them hidden): Villain 3 folded, and Alice is to act.
+	const hide = page.getByRole("switch", { name: "Hide names" });
+	await expect(hide).toBeChecked();
+	await hide.click();
+	await expect(hide).not.toBeChecked();
+	const table = page.locator('canvas[data-ready="true"]');
+	const slider = page.getByRole("slider", { name: "Step" });
+	await slider.fill((await slider.getAttribute("max")) ?? "");
+	await expect(table).toHaveAccessibleName(
+		/ Villain 3 folds\. Pot \$1\.50\. To act: Alice, UTG\+1\.$/,
+	);
+	await expect(page.getByRole("complementary")).toContainText("Villain 3");
+	await expect(page.getByRole("complementary")).toContainText("Villain 6");
+});
+
 test.describe("at 360px", () => {
 	test.use({ viewport: { width: 360, height: 740 } });
 
@@ -362,7 +488,7 @@ test.describe("at 360px", () => {
 		await openEditor(page);
 		await page.getByRole("radio", { name: "Tournament" }).check();
 		expect(await tooWide(page)).toEqual([]);
-		for (const of of ["tournament", "blinds"] as const) {
+		for (const of of ["tournament", "blinds", "players"] as const) {
 			const box = await more(page, of).boundingBox();
 			expect(box?.height).toBeGreaterThanOrEqual(44);
 			await more(page, of).click();

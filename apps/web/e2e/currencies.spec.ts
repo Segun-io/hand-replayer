@@ -1,5 +1,6 @@
 import type { HandRecord } from "@hand-replayer/engine";
 import { expect, type Page, test } from "@playwright/test";
+import { sixNamedPlayers } from "./editor-hand";
 import { CLOUDFLARE_WAIT, saveInDialog } from "./person-check";
 import { BACKEND } from "./servers";
 
@@ -159,6 +160,7 @@ for (const c of CASES)
 		// 100 big blinds. Under the gun raises and everyone folds.
 		await page.goto("/new");
 		await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+		await sixNamedPlayers(page);
 		const select = field(page, "Currency");
 		await expect(select.locator("option")).toHaveText(
 			CASES.map((other) => other.option),
