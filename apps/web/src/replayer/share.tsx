@@ -158,13 +158,24 @@ export const NO_ANSWER_NEW =
  * dialog can get its link. After `busy` the save is to be sent again once
  * saving starts again, which its words say is within the hour. Only a save
  * that goes through gets that link, since the next one can be refused too
- * (#132's review, R7). Not after `token_used`, which makes the next save a
- * new hand.
+ * (#132's review, R7). Never after `token_used` (`TOKEN_USED_NEW`).
  */
 export function afterNoAnswer(message: string, code: string | null) {
-	if (code === "token_used") return message;
 	return `${message} The save that got no answer may have gone through. Keep this dialog open and save again${code === "busy" ? " then" : ""}: if the first save went through, a save that goes through now gets its link, not a second copy. Once the dialog is closed, this page can't get that link.`;
 }
+
+/**
+ * A refusal as `token_used`: the server has a hand with another record under
+ * this dialog's edit token. The dialog drops that token, so the next Save
+ * makes a new hand with a new one, from this same dialog. Its words are the
+ * page's, not the backend's, whose `TOKEN_USED` says to close the dialog
+ * (issue #133): after a lost answer, closing it is what loses that hand's
+ * link. The save that got no answer made no hand with this record under
+ * that token, or this save would have got it, so nothing more is said
+ * about it.
+ */
+export const TOKEN_USED_NEW =
+	"This save's edit token already belongs to another hand, so the hand wasn't saved. Save again: the next save makes a new hand, with an edit token of its own.";
 
 /**
  * "Save & share" in the replay of a pasted hand. Opens the dialog, where the
@@ -299,14 +310,18 @@ export function ShareDialog(props: {
 			if (e instanceof SaveUnanswered) {
 				setUnanswered(true);
 				setRefusal(NO_ANSWER_NEW);
+			} else if (failureCode(e) === "token_used") {
+				// The server has a hand with another record under this token, so
+				// the next Save makes a new one, and no message after it speaks
+				// of the old token's hand (#135's review, R1).
+				editToken.current = null;
+				setUnanswered(false);
+				setRefusal(TOKEN_USED_NEW);
 			} else {
 				const message = failureMessage(e, "Couldn't save the hand. Try again.");
 				setRefusal(
 					unanswered ? afterNoAnswer(message, failureCode(e)) : message,
 				);
-				// The server has a hand with another record under this token, so
-				// the next Save makes a new one.
-				if (failureCode(e) === "token_used") editToken.current = null;
 			}
 			setToken(null);
 			setAttempt((n) => n + 1);
