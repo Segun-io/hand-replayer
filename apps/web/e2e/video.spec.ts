@@ -185,7 +185,7 @@ test("a saved hand with a note exports as a 9:16 H.264 MP4 of the replay's lengt
 	if (!noted) throw new Error("No step for the noted action");
 	const ownHold = noted.end - noted.settled;
 	expect(ownHold).toBeGreaterThan(0);
-	expect(ownHold).toBeLessThan(1000);
+	expect(NOTE_READ - ownHold).toBeGreaterThan(1000);
 	const expected = (timeline.duration + NOTE_READ - ownHold) / 1000;
 	// The length the dialog gives follows the Notes switch: with the note
 	// held, and without it, which is more than a second less.

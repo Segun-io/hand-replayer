@@ -281,7 +281,7 @@ export const DURATIONS: Record<Timing, { tween: number; hold: number }> = {
 	deal: { tween: 500, hold: 300 },
 	posts: { tween: INSTANT, hold: 600 },
 	fold: { tween: INSTANT, hold: 500 },
-	action: { tween: INSTANT, hold: 700 },
+	action: { tween: INSTANT, hold: 1500 },
 	show: { tween: 300, hold: 700 },
 	street: { tween: 600, hold: 700 },
 	showdown: { tween: 400, hold: 1100 },

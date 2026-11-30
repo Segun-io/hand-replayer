@@ -128,12 +128,12 @@ describe("the brief's motion table", () => {
 	it("gives the ordinary hand's length at each speed, which is how long it plays", () => {
 		const typical = buildTimeline(typicalHand);
 		expect(typical.frames).toHaveLength(22);
-		expect(playLength(typical, 1)).toBe(20100);
+		expect(playLength(typical, 1)).toBe(28900);
 		expect(motion).toContain(
-			"plays in **20.1 s** at 1×, where it took 28.5 s. Of that, 4.8 s is motion and 15.3 s",
+			"plays in **28.9 s** at 1×, where it took 20.1 s after #108. Of that, 4.8 s is motion and 24.1 s",
 		);
 		expect(typical.frames.reduce((n, f) => n + tweenOf(f), 0)).toBe(4800);
-		expect(typical.frames.reduce((n, f) => n + holdOf(f), 0)).toBe(15300);
+		expect(typical.frames.reduce((n, f) => n + holdOf(f), 0)).toBe(24100);
 		const table = Object.fromEntries(
 			lines
 				.filter((line) => /^\| (0\.5|1|2|4)× \|/.test(line))
@@ -143,10 +143,10 @@ describe("the brief's motion table", () => {
 				}),
 		);
 		expect(table).toEqual({
-			"0.5×": ["200ms", "1.2 s", "1.6 s", "2.6 s", "40.2 s"],
-			"1×": ["100ms", "0.6 s", "0.8 s", "1.3 s", "20.1 s"],
-			"2×": ["50ms", "0.3 s", "0.4 s", "0.65 s", "10.05 s"],
-			"4×": ["25ms", "0.15 s", "0.2 s", "0.33 s", "5.03 s"],
+			"0.5×": ["200ms", "1.2 s", "3.2 s", "2.6 s", "57.8 s"],
+			"1×": ["100ms", "0.6 s", "1.6 s", "1.3 s", "28.9 s"],
+			"2×": ["50ms", "0.3 s", "0.8 s", "0.65 s", "14.45 s"],
+			"4×": ["25ms", "0.15 s", "0.4 s", "0.33 s", "7.23 s"],
 		});
 		const all = (k: Timing) => DURATIONS[k].tween + DURATIONS[k].hold;
 		// The table's seconds are the lengths, rounded to a hundredth.
@@ -447,28 +447,9 @@ describe("nothing bounces or goes past its mark", () => {
 });
 
 describe("the pace", () => {
-	it("is a fifth to a third quicker than it was for every fixture", () => {
-		// The lengths at 1× before the motion changed, from `main` at df95546,
-		// without the notes' reading time.
+	it("adds 800ms for each betting action and nothing else to every fixture", () => {
+		// The lengths at 1× after #108, without notes' reading time.
 		const before: Record<string, number> = {
-			typical: 28500,
-			"side-pot": 27400,
-			"heads-up": 18400,
-			"nine-handed": 31800,
-			"final-table": 28500,
-			"no-winner": 22500,
-			"fold-shows": 29600,
-			"fold-shows-late": 29600,
-			"run-twice": 30200,
-			"run-twice-preflop": 31900,
-		};
-		const now = Object.fromEntries(
-			HANDS.filter(([id]) => id in before).map(([id, record]) => [
-				id,
-				buildTimeline(record).duration,
-			]),
-		);
-		expect(now).toEqual({
 			typical: 20100,
 			"side-pot": 19500,
 			"heads-up": 13100,
@@ -479,10 +460,17 @@ describe("the pace", () => {
 			"fold-shows-late": 21300,
 			"run-twice": 21500,
 			"run-twice-preflop": 22400,
-		});
-		for (const [id, was] of Object.entries(before)) {
-			expect(now[id] / was, id).toBeGreaterThan(0.66);
-			expect(now[id] / was, id).toBeLessThan(0.8);
+		};
+		// Every fixture named above is still there, so none drops out unseen.
+		expect(HANDS.map(([id]) => id)).toEqual(
+			expect.arrayContaining(Object.keys(before)),
+		);
+		for (const [id, record] of HANDS.filter(([id]) => id in before)) {
+			const timeline = buildTimeline(record);
+			const actions = timeline.frames.filter(
+				(f) => timingAt(timeline, f.step) === "action",
+			);
+			expect(timeline.duration, id).toBe(before[id] + 800 * actions.length);
 		}
 	});
 
