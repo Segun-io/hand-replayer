@@ -39,4 +39,5 @@ if [ -n "${E2E_BACKEND_DIR:-}" ]; then
 	cd "$E2E_BACKEND_DIR"
 	CONVEX_AGENT_MODE=anonymous exec ./node_modules/.bin/convex dev "$@"
 fi
-CONVEX_AGENT_MODE=anonymous exec pnpm --filter @hand-replayer/backend dev
+cd packages/backend
+CONVEX_AGENT_MODE=anonymous exec ./node_modules/.bin/convex dev --local-cloud-port 3210 --local-site-port 3211
