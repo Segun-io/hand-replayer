@@ -290,11 +290,18 @@ describe("migrate and validate on hostile records", () => {
 					],
 				},
 			],
+			// A search of the seats for each entry's seat passes over every
+			// one. They are `null`, which the schema check refuses with one
+			// error, not `{}`, which gets three. Over the two checks
+			// `migrate()` makes, `{}` gave 236,000 errors at 256 KB (`null`
+			// gives 105,000), and collecting their garbage made the case's time
+			// grow faster than its size: 5.6, 12.9 and 35 times at 4, 8 and 16
+			// times the size on a quiet machine (#99).
 			[
-				"many empty seats and showdown entries with cards",
+				"many null seats and showdown entries with cards",
 				{
 					...v1,
-					seats: [...seats, ...many({}).slice(0, n / 8)],
+					seats: [...seats, ...many(null).slice(0, n / 8)],
 					showdown: many({ seat: 0, cards: [] }).slice(0, n / 40),
 				},
 			],
@@ -364,35 +371,28 @@ describe("migrate and validate on hostile records", () => {
 	}, 120_000);
 });
 
-// Compare two records measured in the same run, so machine speed and load
-// affect both. Grouped entries must stay under three times the cost of
-// alternating entries, catching a quadratic search for the first shown seat.
+// The fingerprint reads every showdown entry, and looks up each entry's seat.
+// With one seat's entries all before the other's, a search through the
+// entries for the first one of a seat (`find` where `firstBySeat` is) takes
+// time quadratic in their number. The record is timed at two sizes in the
+// same run (see `test/linear.ts`), as the save endpoint's cases are; it was
+// timed against entries in turns at one size, best of 2, which a loaded
+// runner failed (#99).
 describe("fingerprint scaling", () => {
 	it("takes the fingerprint in linear time", () => {
 		const hand = withoutRaw(stars(psGtowCash));
 		const shown = (hand.showdown ?? []).filter((e) => e.type === "show");
 		expect(shown.length).toBe(2);
-		const n = 40_000;
-		const time = (record: HandRecord) => {
-			let best = Number.POSITIVE_INFINITY;
-			for (let i = 0; i < 2; i++) {
-				const start = performance.now();
-				fingerprint(record);
-				best = Math.min(best, performance.now() - start);
-			}
-			return best;
-		};
-		const grouped: HandRecord = {
+		const grouped = (n: number): HandRecord => ({
 			...hand,
 			showdown: [...Array(n).fill(shown[0]), ...Array(n).fill(shown[1])],
-		};
-		const alternating: HandRecord = {
-			...hand,
-			showdown: Array.from({ length: 2 * n }, (_, i) => shown[i % 2]),
-		};
-		expect(JSON.stringify(grouped).length).toBeGreaterThan(3_500_000);
-		expect(validateSchema(grouped)).toEqual([]);
-		expect(time(grouped)).toBeLessThan(3 * time(alternating));
+		});
+		const pair = [grouped(10_000), grouped(40_000)] as const;
+		expect(JSON.stringify(pair[1]).length).toBeGreaterThan(3_500_000);
+		expect(validateSchema(pair[1])).toEqual([]);
+		expect(
+			superlinear("one seat's entries after the other's", pair, fingerprint),
+		).toBe(undefined);
 	}, 60_000);
 });
 
