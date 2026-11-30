@@ -666,11 +666,35 @@ describe("the content key of a saved hand (issue #164)", () => {
 		const key = await contentOf(mtt);
 		if (!key) throw new Error("No key");
 		hands.remember(A, tokenOf(A), mtt, key);
-		expect(hands.heard(A, { record: mtt, updatedAt: 5 })).toBe("kept");
+		expect(hands.heard(A, { record: mtt, updatedAt: 5 }, key)).toBe("kept");
 		expect(hands.list()[0].summary?.content).toBe(key);
 		expect(hands.savedBefore(key)).toBe(A);
 		hands.edited(A, cash);
 		expect(hands.list()[0].summary?.content).toBeUndefined();
+		expect(hands.savedBefore(key)).toBeUndefined();
+	});
+
+	it("goes when the server gives another record, edited since in some way this browser didn't hear of", async () => {
+		const { store } = memory();
+		const hands = savedHandsOf(store);
+		const key = await contentOf(mtt);
+		if (!key) throw new Error("No key");
+		hands.remember(A, tokenOf(A), mtt, key);
+		// The server has `cash` now: saved over in another tab, or by an edit
+		// whose answer was lost.
+		expect(
+			hands.heard(A, { record: cash, updatedAt: 5 }, await contentOf(cash)),
+		).toBe("kept");
+		expect(hands.list()[0].summary?.title).toBe(summarize(cash).title);
+		expect(hands.list()[0].summary?.content).toBeUndefined();
+		expect(hands.savedBefore(key)).toBeUndefined();
+		// Nor is the key of the server's record taken on: that record was
+		// never saved as it is from here.
+		expect(hands.savedBefore((await contentOf(cash)) ?? "")).toBeUndefined();
+
+		// A read with no key for its record (no `crypto.subtle`) keeps none.
+		hands.remember(B, tokenOf(B), mtt, key);
+		hands.heard(B, { record: mtt, updatedAt: 6 });
 		expect(hands.savedBefore(key)).toBeUndefined();
 	});
 

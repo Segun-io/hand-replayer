@@ -232,14 +232,27 @@ export function SaveShareButton(props: {
 		: saved
 			? "Share"
 			: "Save & share";
+	// Below 640px the top bar has room for one word: "Share", or "Save" for
+	// one of several hands not saved yet.
+	const narrow = which && !saved ? "Save" : "Share";
 	return (
 		<>
 			<Button
 				variant="outline"
 				size="touch"
-				// With one hand the name stays "Save & share" at every width; with
-				// several it is what the button shows.
-				aria-label={which ? undefined : saved ? "Share" : "Save & share"}
+				// The name is the same at every width, and holds the words shown
+				// at each: with one hand "Save & share", and with several the hand
+				// and whether it is saved ("Saved · Share hand 2 of 3"), which the
+				// narrow button has no room to show (#178's review, R2).
+				aria-label={
+					which
+						? saved
+							? `Saved · Share hand ${which.place}`
+							: `Save hand ${which.place}`
+						: saved
+							? "Share"
+							: "Save & share"
+				}
 				onClick={async () => {
 					setCopied(false);
 					const content =
@@ -248,9 +261,8 @@ export function SaveShareButton(props: {
 					setOpen(true);
 				}}
 			>
-				{/* Below 640px the top bar has room for one word. */}
 				<span className="hidden sm:inline">{wide}</span>
-				<span className="sm:hidden">Share</span>
+				<span className="sm:hidden">{narrow}</span>
 			</Button>
 			<ShareDialog
 				open={open}

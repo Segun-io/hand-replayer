@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { type HandRecord, parsePokerStars } from "@hand-replayer/engine";
 import { type ThemeName, themes } from "@hand-replayer/table";
@@ -83,6 +84,7 @@ type Summary = {
 	detail: string;
 	savedAt: number;
 	checkedAt: number;
+	content?: string;
 };
 type Stored = {
 	tokens?: Record<string, string>;
@@ -1281,6 +1283,60 @@ test("a summary the server confirmed less than a day ago is not asked about, and
 	await page.reload();
 	await expect(titles(page)).toHaveText([CASH_TITLE, "Confirmed an hour ago"]);
 	expect(asked).toEqual([due]);
+});
+
+/**
+ * A record's content key as the page makes it (`contentOf`, issue #164): the
+ * SHA-256, in hex, of its JSON with every object's keys sorted.
+ */
+function contentKey(record: HandRecord) {
+	const sorted = (x: unknown): unknown =>
+		Array.isArray(x)
+			? x.map(sorted)
+			: typeof x === "object" && x !== null
+				? Object.fromEntries(
+						Object.keys(x)
+							.sort()
+							.map((k) => [k, sorted((x as Record<string, unknown>)[k])]),
+					)
+				: x;
+	return createHash("sha256")
+		.update(JSON.stringify(sorted(record)))
+		.digest("hex");
+}
+
+test("a summary asked about again keeps its content key only while the server has the record it was saved as (#178's review, R1)", async ({
+	page,
+	context,
+}) => {
+	const now = Date.now();
+	const key = contentKey(mtt);
+	const [same, edited] = [fakeId(1), fakeId(2)];
+	const summary: Summary = {
+		title: MTT_TITLE,
+		detail: MTT_DETAIL,
+		savedAt: now - 3 * DAY,
+		checkedAt: now - 2 * DAY,
+		content: key,
+	};
+	await store(context, {
+		tokens: { [same]: fakeToken(1), [edited]: fakeToken(2) },
+		summaries: { [same]: summary, [edited]: summary },
+	});
+	// Both were saved from `mtt`; one has been edited into `cash` since, in a
+	// way this browser never heard of.
+	const asked = await answerReads(page, (publicId) => ({
+		hand:
+			publicId === edited
+				? { record: cash, updatedAt: now - DAY }
+				: { record: mtt, updatedAt: now - 2 * DAY },
+	}));
+	await openStart(page);
+	await expect(titles(page)).toHaveText([CASH_TITLE, MTT_TITLE]);
+	expect([...asked].sort()).toEqual([same, edited]);
+	const after = await storedSummaries(page);
+	expect(after[same].content).toBe(key);
+	expect(after[edited].content).toBeUndefined();
 });
 
 test("a row followed to a hand that is gone is not in the list on the way back", async ({

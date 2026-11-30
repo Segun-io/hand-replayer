@@ -364,13 +364,16 @@ export function savedHandsOf(store: Store, changed: () => void = () => {}) {
 		 * What the server said about a hand this browser saved: `hands:get`'s
 		 * answer. `null` is the server saying there is no such hand, and only
 		 * that forgets it. A hand it has gives the summary, dated by the
-		 * server, and keeps the content key it had: the server's copy is the
-		 * record this browser saved, or edited (which dropped the key). Nothing
-		 * is kept for a hand whose token isn't here.
+		 * server. It keeps the content key it had only when `content`, the key
+		 * of the record the server gave (`contentOf`), is that same key: a
+		 * record edited since, in this browser or another, is no longer the
+		 * one saved, and is never matched (issue #164). Nothing is kept for a
+		 * hand whose token isn't here.
 		 */
 		heard(
 			publicId: string,
 			hand: { record: HandRecord; updatedAt: number } | null,
+			content?: string,
 		): "gone" | "kept" | "unreadable" | "not held" {
 			if (token(publicId) === undefined) return "not held";
 			if (hand === null) {
@@ -380,9 +383,10 @@ export function savedHandsOf(store: Store, changed: () => void = () => {}) {
 			// A record from a newer version of the app may not read as this
 			// one's does.
 			if (newer(hand.record)) return "unreadable";
-			const content = summariesIn(raw(store, SUMMARIES)).get(publicId)?.content;
+			const had = summariesIn(raw(store, SUMMARIES)).get(publicId)?.content;
+			const kept = had !== undefined && had === content ? had : undefined;
 			try {
-				putSummary(publicId, summaryNow(hand.record, hand.updatedAt, content));
+				putSummary(publicId, summaryNow(hand.record, hand.updatedAt, kept));
 			} catch {
 				return "unreadable";
 			}
@@ -427,7 +431,12 @@ export const forgetHand = (publicId: string) =>
 export const heardOfHand = (
 	publicId: string,
 	hand: { record: HandRecord; updatedAt: number } | null,
-) => inStorage((hands) => hands.heard(publicId, hand), "not held" as const);
+	content?: string,
+) =>
+	inStorage(
+		(hands) => hands.heard(publicId, hand, content),
+		"not held" as const,
+	);
 
 /** This browser's edit token for the hand, if it saved it. */
 export function useEditToken(publicId: string): string | undefined {
