@@ -143,12 +143,26 @@ export const OFFLINE_NEW =
 /**
  * A new hand's save that got no answer. It may have been saved, under a
  * link this page never got. Saving again from the same dialog sends the same
- * edit token, so it gets that hand if there is one (issue #129); a dialog
- * opened again makes a new token, and a new hand. The page doesn't save
- * again by itself.
+ * edit token, so a save that goes through gets that hand if there is one
+ * (issue #129); a dialog opened again makes a new token, and a new hand. A
+ * save sent again is refused as `busy` while the hour's saves are used up,
+ * like any other (R5 of #132's review), so the words say to keep the dialog
+ * open until saving starts again. The page doesn't save again by itself.
  */
 export const NO_ANSWER_NEW =
-	"No answer came from the server, so this page can't tell whether the hand was saved. Save again from this dialog: if the first save went through, you get its link, not a second copy. Once the dialog is closed, this page can't get that link.";
+	"No answer came from the server, so this page can't tell whether the hand was saved. Save again from this dialog: if the first save went through, a save that goes through now gets its link, not a second copy. If saving is paused, keep this dialog open and save again once it starts again. Once the dialog is closed, this page can't get that link.";
+
+/**
+ * What a refusal says once an earlier save from the same dialog got no
+ * answer: its own words, then that the hand may still be there and only this
+ * dialog can get its link. After `busy` the save is to be sent again once
+ * saving starts again, which its words say is within the hour. Not after
+ * `token_used`, which makes the next save a new hand.
+ */
+export function afterNoAnswer(message: string, code: string | null) {
+	if (code === "token_used") return message;
+	return `${message} The save that got no answer may have gone through. Keep this dialog open and save again${code === "busy" ? " then" : ""}: if it went through, you get its link, not a second copy. Once the dialog is closed, this page can't get that link.`;
+}
 
 /**
  * "Save & share" in the replay of a pasted hand. Opens the dialog, where the
@@ -274,12 +288,20 @@ export function ShareDialog(props: {
 		} catch (e) {
 			// Never sent: the token wasn't spent, and the check stays as it is
 			// (a new one couldn't load offline anyway).
-			if (e instanceof SaveNotSent) return setRefusal(OFFLINE_NEW);
+			// After a save that got no answer, every refusal keeps saying that
+			// the hand may be there and this dialog is the way to its link.
+			if (e instanceof SaveNotSent)
+				return setRefusal(
+					unanswered ? afterNoAnswer(OFFLINE_NEW, null) : OFFLINE_NEW,
+				);
 			if (e instanceof SaveUnanswered) {
 				setUnanswered(true);
 				setRefusal(NO_ANSWER_NEW);
 			} else {
-				setRefusal(failureMessage(e, "Couldn't save the hand. Try again."));
+				const message = failureMessage(e, "Couldn't save the hand. Try again.");
+				setRefusal(
+					unanswered ? afterNoAnswer(message, failureCode(e)) : message,
+				);
 				// The server has a hand with another record under this token, so
 				// the next Save makes a new one.
 				if (failureCode(e) === "token_used") editToken.current = null;

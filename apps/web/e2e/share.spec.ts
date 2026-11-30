@@ -20,9 +20,19 @@ import { openPaste } from "./paste";
 import { CLOUDFLARE_WAIT, failingCheck, saveInDialog } from "./person-check";
 import { BACKEND } from "./servers";
 
-// The words, once: the dialog says what a lost answer leaves (issue #129).
+// The words, once: the dialog says what a lost answer leaves (issue #129),
+// and what a refusal after it adds, `then` after `busy` (#132's review, R5).
 const NO_ANSWER_NEW =
-	"No answer came from the server, so this page can't tell whether the hand was saved. Save again from this dialog: if the first save went through, you get its link, not a second copy. Once the dialog is closed, this page can't get that link.";
+	"No answer came from the server, so this page can't tell whether the hand was saved. Save again from this dialog: if the first save went through, a save that goes through now gets its link, not a second copy. If saving is paused, keep this dialog open and save again once it starts again. Once the dialog is closed, this page can't get that link.";
+const afterNoAnswer = (message: string, then = false) =>
+	`${message} The save that got no answer may have gone through. Keep this dialog open and save again${then ? " then" : ""}: if it went through, you get its link, not a second copy. Once the dialog is closed, this page can't get that link.`;
+// The backend's refusal once the hour's saves are used up, as `hands.ts`
+// words it.
+const BUSY = {
+	code: "busy",
+	message:
+		"Saving is paused because many hands were saved this hour. It starts again within the hour.",
+};
 
 // These tests save hands in this run's local Convex backend.
 
@@ -592,12 +602,14 @@ test("a save that gets no answer gives up at its time limit, says the hand may h
 	await expect(save).toBeEnabled({ timeout: CLOUDFLARE_WAIT });
 	expect(calls.count).toBe(1);
 	// The next attempt doesn't get through either (offline): what it says is
-	// about itself, and the title still says the first may have been saved
-	// (#98's review, N3).
+	// about itself, then that the first may have gone through, and the title
+	// still says so (#98's review, N3; #132's review, R5).
 	await page.context().setOffline(true);
 	await save.click();
 	await expect(dialog.getByRole("alert")).toHaveText(
-		"You're offline, so the hand wasn't saved. Save again once you're connected.",
+		afterNoAnswer(
+			"You're offline, so the hand wasn't saved. Save again once you're connected.",
+		),
 	);
 	await expect(dialog).toHaveAccessibleName("The hand may have been saved");
 	await page.context().setOffline(false);
@@ -611,18 +623,41 @@ test("a save that gets no answer gives up at its time limit, says the hand may h
 	await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
+/** What the backend answers a call it refuses with. */
+const refusedWith = (
+	route: Route,
+	refusal: { code: string; message: string },
+) =>
+	route.fulfill({
+		status: 560,
+		headers: CORS,
+		contentType: "application/json",
+		body: JSON.stringify({
+			status: "error",
+			errorMessage: refusal.message,
+			errorData: refusal,
+			logLines: [],
+		}),
+	});
+
 /**
  * Lets the first call to `hands:create` reach the backend, which saves the
  * hand, and then drops its answer, as a connection lost in the second the
- * save takes would; later calls go through. Returns the arguments each call
- * sent and the hand the first one made, which the page never heard of.
+ * save takes would; later calls go through, except that with `thenRefuse`
+ * the second is answered with that refusal and never reaches the backend.
+ * Returns the arguments each call sent and the hand the first one made,
+ * which the page never heard of.
  */
-async function loseFirstAnswer(page: Page) {
+async function loseFirstAnswer(
+	page: Page,
+	thenRefuse?: { code: string; message: string },
+) {
 	const sent: { record: unknown; editToken?: unknown }[] = [];
 	const lost: { publicId?: string } = {};
 	const calls = await routeCreate(page, async (route) => {
 		// The HTTP client sends the arguments as a list of one.
 		sent.push(route.request().postDataJSON().args[0]);
+		if (sent.length === 2 && thenRefuse) return refusedWith(route, thenRefuse);
 		if (sent.length > 1) return route.continue();
 		const response = await route.fetch();
 		const body = (await response.json()) as { value?: { publicId: string } };
@@ -699,6 +734,47 @@ test("a save whose answer was lost, saved again from the same dialog, gets the h
 	await expect(table(page)).toHaveAttribute("data-step", "0");
 	await expect(page.getByRole("link", { name: "Edit" })).toBeVisible();
 	await expect(page.getByRole("button", { name: "Delete" })).toBeVisible();
+	await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("after a lost answer, a save refused as busy still says to keep the dialog open, and a save once saving starts again gets the hand the first one made (#132's review, R5)", async ({
+	page,
+}) => {
+	const { calls, sent, lost } = await loseFirstAnswer(page, BUSY);
+	const { dialog, save } = await openSaveDialog(page);
+	await save.click();
+	await expect(dialog).toHaveAccessibleName("The hand may have been saved", {
+		timeout: CLOUDFLARE_WAIT,
+	});
+	await expect(dialog.getByRole("alert")).toHaveText(NO_ANSWER_NEW);
+	expect(lost.publicId).toMatch(/^[0-9A-Za-z]{16}$/);
+
+	// The hour's saves are used up: the save sent again is refused, and the
+	// dialog still says the first may have gone through and to keep it open.
+	await saveInDialog(dialog);
+	await expect(dialog.getByRole("alert")).toHaveText(
+		afterNoAnswer(BUSY.message, true),
+	);
+	await expect(dialog).toHaveAccessibleName("The hand may have been saved");
+	await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
+	expect(calls.count).toBe(2);
+	expect(await editTokens(page)).toBeNull();
+
+	// Saving has started again: the next save from this dialog reaches the
+	// backend and gets the hand the first one made, its link and its token.
+	await saveInDialog(dialog);
+	const link = await savedLink(dialog);
+	expect(calls.count).toBe(3);
+	expect(sent.map((args) => args.editToken)).toEqual([
+		sent[0].editToken,
+		sent[0].editToken,
+		sent[0].editToken,
+	]);
+	expect(sent[0].editToken).toMatch(/^[0-9A-Za-z_-]{43}$/);
+	expect(link.slice(-16)).toBe(lost.publicId);
+	expect(await editTokens(page)).toEqual({
+		[link.slice(-16)]: sent[0].editToken,
+	});
 	await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
@@ -791,11 +867,7 @@ for (const check of ["passes", "fails"] as const)
 
 // The backend's two refusals, as `hands.ts` words them.
 const paused = [
-	{
-		code: "busy",
-		message:
-			"Saving is paused because many hands were saved this hour. It starts again within the hour.",
-	},
+	BUSY,
 	{
 		code: "full",
 		message:
@@ -807,20 +879,7 @@ for (const refusal of paused)
 	test(`when saving is paused (${refusal.code}), the page says so and the replay goes on`, async ({
 		page,
 	}) => {
-		await routeCreate(page, (route) =>
-			route.fulfill({
-				// What the backend answers a refused call with.
-				status: 560,
-				headers: CORS,
-				contentType: "application/json",
-				body: JSON.stringify({
-					status: "error",
-					errorMessage: refusal.message,
-					errorData: refusal,
-					logLines: [],
-				}),
-			}),
-		);
+		await routeCreate(page, (route) => refusedWith(route, refusal));
 		const box = await openPaste(page);
 		await box.fill(mttText);
 		await page.getByRole("button", { name: "Replay hand" }).click();
