@@ -33,7 +33,6 @@ import {
 } from "@hand-replayer/ui/components/menu";
 import { Switch } from "@hand-replayer/ui/components/switch";
 import {
-	type CSSProperties,
 	memo,
 	type ReactNode,
 	type Ref,
@@ -74,6 +73,7 @@ import {
 	rowWords,
 	STREET_NAMES,
 } from "./hand-text";
+import { Scrubber, scrubMarks } from "./scrubber";
 import { player } from "./sound/player";
 import {
 	CardFace,
@@ -468,6 +468,7 @@ function Replay(props: {
 	const turnFigures = useMemo(() => turnStats(timeline), [timeline]);
 	const turn = props.stats ? turnFigures : undefined;
 
+	const marks = useMemo(() => scrubMarks(timeline), [timeline]);
 	const streetSteps = useMemo(
 		() =>
 			Object.fromEntries(
@@ -545,18 +546,13 @@ function Replay(props: {
 								<Key className="ml-2">B</Key> big blinds
 							</p>
 						</div>
-						<input
+						<Scrubber
 							id={scrubberId}
-							type="range"
-							aria-label="Step"
-							className="scrubber"
-							style={{ "--fill": `${(step / last) * 100}%` } as CSSProperties}
-							min={0}
-							max={last}
-							step={1}
-							value={step}
-							aria-valuetext={`Step ${step + 1} of ${frames.length}: ${rowWords(rows[step])}`}
-							onChange={(event) => goTo(Number(event.target.value))}
+							marks={marks}
+							step={step}
+							last={last}
+							valueText={`Step ${step + 1} of ${frames.length}: ${rowWords(rows[step])}`}
+							onStep={goTo}
 						/>
 					</div>
 
