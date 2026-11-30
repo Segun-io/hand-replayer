@@ -1,6 +1,9 @@
 import jsQR from "jsqr";
 import { describe, expect, it } from "vitest";
-import { QUIET_ZONE, qrPath } from "./qr-code";
+import { qrPath } from "./qr-code";
+
+/** The four modules of blank border the QR standard asks for. */
+const QUIET = 4;
 
 /** Draws the path's squares, `scale` pixels each, as RGBA, and reads it back. */
 function decode(text: string, scale = 4) {
@@ -28,8 +31,8 @@ describe("qrPath", () => {
 		const { size, path } = decode("http://127.0.0.1:5173/h/0123456789abcdef");
 		for (const [, x, y] of path.matchAll(/M(\d+) (\d+)h1v1h-1z/g))
 			for (const at of [Number(x), Number(y)]) {
-				expect(at).toBeGreaterThanOrEqual(QUIET_ZONE);
-				expect(at).toBeLessThan(size - QUIET_ZONE);
+				expect(at).toBeGreaterThanOrEqual(QUIET);
+				expect(at).toBeLessThan(size - QUIET);
 			}
 	});
 });
