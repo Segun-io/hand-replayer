@@ -310,6 +310,7 @@ export function ReplayView(props: {
 					units={units}
 					anonymize={anonymize}
 					showAll={showAll}
+					stats={statsOn}
 					speed={speed}
 					theme={theme}
 					onClose={() => setExporting(null)}
