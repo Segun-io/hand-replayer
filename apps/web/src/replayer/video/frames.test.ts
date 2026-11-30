@@ -332,6 +332,42 @@ describe("equity on a video's plates", () => {
 	});
 });
 
+describe("equity on a video's plates with Stats off (#160, review R2)", () => {
+	// The same hand as above: both hands face up, an equity on every step.
+	const record: HandRecord = {
+		...headsUpCash,
+		seats: headsUpCash.seats.map((s) =>
+			s.seat === 2 ? { ...s, cards: ["Jc", "Jd"] as const } : s,
+		),
+	};
+	const timeline = buildTimeline(record, { showCards: "known" });
+	const equity = timeline.frames.map(() => ({ 1: 0.7912, 2: 0.2088 }));
+	const planWith = (stats: boolean) =>
+		videoPlan(
+			timeline,
+			{ ...options(1), stats },
+			namesOf(timeline, true),
+			equity,
+		);
+
+	it("is drawn on the plates as it is with Stats on", () => {
+		const off = planWith(false);
+		const on = planWith(true);
+		// The equity's own texts: the callout's pot odds is a percent too.
+		const shares = (texts: string[]) =>
+			texts.filter((text) => text === "79.1%" || text === "20.9%");
+		let drawn = 0;
+		for (const f of timeline.frames) {
+			const t = (f.settled + f.end) / 2;
+			const texts = shares(textsAt(off, t));
+			expect(texts, `step ${f.step}`).toEqual(shares(textsAt(on, t)));
+			if (texts.length === 2) drawn++;
+		}
+		// Most steps have both hands' equity on their plates.
+		expect(drawn).toBeGreaterThan(timeline.frames.length / 2);
+	});
+});
+
 describe("equity on a video's plates while a hand turns over (#117, review R1)", () => {
 	// Nine-handed in Swiss francs, all in on the turn, with cards hidden until
 	// they were shown: the showdown step turns seat 4's hand up against the
@@ -620,15 +656,31 @@ describe("Stats in a video (#160)", () => {
 	});
 
 	it("draws no callout and no strip with Stats off", () => {
+		// Four moments of every step, not every frame: drawing a whole video
+		// twice took more than vitest's 5 s on CI's runner (review R1). Each
+		// step's start, the middle of its tween, its settled scene and the
+		// middle of its hold cover what any frame of it can show.
 		const plan = planWith(false);
-		let seen = 0;
-		for (let i = 0; i < plan.frameCount; i++) {
-			const t = frameTime(plan, i);
+		const moments = plan.timeline.frames.flatMap((f) => [
+			f.start,
+			(f.start + f.settled) / 2,
+			f.settled,
+			(f.settled + f.end) / 2,
+		]);
+		expect(moments.length).toBe(plan.timeline.frames.length * 4);
+		for (const t of moments) {
 			const { texts, calls } = callsOf((ctx) => drawAt(ctx, plan, t));
 			for (const label of CALLOUT) expect(texts).not.toContain(label);
 			expect(calls).toEqual(pageDraws(plan, t, undefined).calls);
-			seen++;
 		}
-		expect(seen).toBe(plan.frameCount);
+		// The steps where somebody is to act are among them, and a plan with
+		// Stats on draws the callout at those same moments.
+		const on = planWith(true);
+		for (const { t } of acting) {
+			expect(callsOf((ctx) => drawAt(ctx, plan, t)).texts).not.toContain(
+				"EFFECTIVE",
+			);
+			expect(callsOf((ctx) => drawAt(ctx, on, t)).texts).toContain("EFFECTIVE");
+		}
 	});
 });
