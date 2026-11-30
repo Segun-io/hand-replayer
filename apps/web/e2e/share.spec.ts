@@ -16,6 +16,7 @@ import {
 	test,
 	type WebSocketRoute,
 } from "@playwright/test";
+import jsQR from "jsqr";
 import { openPaste } from "./paste";
 import {
 	CLOUDFLARE_WAIT,
@@ -121,7 +122,11 @@ async function saveHand(page: Page) {
 	const link = await dialog.getByRole("textbox", { name: "Link" }).inputValue();
 	expect(link).toMatch(/\/h\/[0-9A-Za-z]{16}$/);
 	const publicId = link.slice(-16);
-	await expect(dialog.getByRole("textbox", { name: "Embed code" })).toHaveValue(
+	// The embed code is folded away under "Embed on a website" (issue #158).
+	const embed = dialog.getByRole("textbox", { name: "Embed code" });
+	await expect(embed).toBeHidden();
+	await dialog.getByText("Embed on a website").click();
+	await expect(embed).toHaveValue(
 		`<iframe src="${new URL(`/embed/${publicId}`, link).href}" width="960" height="600" style="border:0;max-width:100%" title="Poker hand replay" loading="lazy"></iframe>`,
 	);
 	await dialog.getByRole("button", { name: "Close" }).click();
@@ -539,6 +544,75 @@ test("the share dialog says what anyone with the link gets", async ({
 	await expect(page.getByRole("dialog")).toContainText(
 		"every player's screen name, which seat is the hero, and the original hand history",
 	);
+});
+
+/**
+ * Reads the dialog's QR code as a phone would: the SVG drawn in the colours
+ * the page gives it, onto a canvas, and decoded by jsQR.
+ */
+async function readQr(dialog: Locator) {
+	const qr = dialog.getByRole("img", { name: "QR code for the link" });
+	await expect(qr).toBeVisible();
+	const { width, pixels } = await qr.evaluate(async (svg) => {
+		const width = 320;
+		const style = getComputedStyle(svg);
+		const copy = svg.cloneNode(true) as SVGSVGElement;
+		copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+		copy.setAttribute("width", String(width));
+		copy.setAttribute("height", String(width));
+		copy.querySelector("path")?.setAttribute("fill", style.color);
+		const tile = document.createElementNS(copy.namespaceURI, "rect");
+		tile.setAttribute("width", "100%");
+		tile.setAttribute("height", "100%");
+		tile.setAttribute("fill", style.backgroundColor);
+		copy.prepend(tile);
+		const image = new Image();
+		image.src = `data:image/svg+xml,${encodeURIComponent(copy.outerHTML)}`;
+		await image.decode();
+		const canvas = document.createElement("canvas");
+		canvas.width = canvas.height = width;
+		const context = canvas.getContext("2d");
+		if (!context) throw new Error("No 2D context");
+		context.drawImage(image, 0, 0);
+		const data = context.getImageData(0, 0, width, width).data;
+		return { width, pixels: Array.from(data) };
+	});
+	return jsQR(Uint8ClampedArray.from(pixels), width, width, {
+		inversionAttempts: "dontInvert",
+	})?.data;
+}
+
+test("the share dialog's QR code reads as its link in both themes, the embed code is folded away each time it opens, and Open the link opens a new tab (#158)", async ({
+	page,
+	context,
+}) => {
+	const { link } = await saveHand(page);
+	const dialog = page.getByRole("dialog");
+	const embed = dialog.getByRole("textbox", { name: "Embed code" });
+	await page.getByRole("button", { name: "Share" }).click();
+	await expect(dialog).toHaveAccessibleName("Share this hand");
+	await expect(embed).toBeHidden();
+	// Read as dark modules on a light square: no inversion is tried.
+	expect(await readQr(dialog)).toBe(link);
+	await dialog.getByRole("button", { name: "Close" }).click();
+
+	await page.getByRole("button", { name: "Switch to light theme" }).click();
+	await expect(page.locator("html")).toHaveClass(/\blight\b/);
+	await page.getByRole("button", { name: "Share" }).click();
+	expect(await readQr(dialog)).toBe(link);
+	await expect(embed).toBeHidden();
+
+	const open = dialog.getByRole("link", { name: "Open the link" });
+	await expect(open).toHaveAttribute("target", "_blank");
+	await expect(open).toHaveAttribute("rel", "noopener noreferrer");
+	const [tab] = await Promise.all([context.waitForEvent("page"), open.click()]);
+	await tab.waitForLoadState();
+	expect(tab.url()).toBe(link);
+	await expect(tab.locator('canvas[data-ready="true"]')).toBeVisible();
+	// The page that saved the hand keeps its dialog and its replay.
+	await expect(dialog).toHaveAccessibleName("Share this hand");
+	await expect(table(page)).toHaveAttribute("data-step", "0");
+	await tab.close();
 });
 
 /** What lets the page, on another port, read an answer made up here. */
