@@ -168,6 +168,84 @@ test.describe("at 1280px", () => {
 test.describe("at 360px", () => {
 	test.use({ viewport: { width: 360, height: 740 } });
 
+	test("the replay's keys don't act while the focus is in More actions, and do again once it is closed", async ({
+		page,
+	}) => {
+		await replayHand(page);
+		const more = page.getByRole("button", { name: "More actions" });
+		const menu = page.getByRole("menu");
+		const bb = page.getByRole("switch", { name: "BB" });
+		await expect(bb).not.toBeChecked();
+
+		// Opened by keyboard, on its first item.
+		await more.focus();
+		await page.keyboard.press("Enter");
+		await expect(
+			menu.getByRole("menuitem", { name: "Export text" }),
+		).toBeFocused();
+		for (const key of ["ArrowRight", "ArrowLeft", "ArrowRight", "b"])
+			await page.keyboard.press(key);
+		await expect(menu).toBeVisible();
+		await expect(table(page)).toHaveAttribute("data-step", "0");
+		await expect(bb).not.toBeChecked();
+		await page.keyboard.press("Escape");
+		await expect(menu).toHaveCount(0);
+
+		// Opened by the pointer, once the focus is in the menu.
+		await more.click();
+		await expect(menu).toBeVisible();
+		await expect
+			.poll(() =>
+				page.evaluate(
+					() => document.activeElement?.closest('[role="menu"]') != null,
+				),
+			)
+			.toBe(true);
+		await page.keyboard.press("ArrowRight");
+		await page.keyboard.press("b");
+		await expect(table(page)).toHaveAttribute("data-step", "0");
+		await expect(bb).not.toBeChecked();
+		await page.keyboard.press("Escape");
+		await expect(menu).toHaveCount(0);
+		await expect(more).toBeFocused();
+
+		// Outside the menu, on its button, the keys drive the replay as before.
+		await page.keyboard.press("ArrowRight");
+		await expect(table(page)).toHaveAttribute("data-step", "1");
+		await page.keyboard.press("b");
+		await expect(bb).toBeChecked();
+	});
+
+	test("More actions open when the page grows past 768px closes, with the focus on Export text in the bar", async ({
+		page,
+	}) => {
+		await replayHand(page);
+		const more = page.getByRole("button", { name: "More actions" });
+		const menu = page.getByRole("menu");
+		await more.focus();
+		await page.keyboard.press("Enter");
+		await expect(
+			menu.getByRole("menuitem", { name: "Export text" }),
+		).toBeFocused();
+
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await expect(more).toBeHidden();
+		await expect(menu).toHaveCount(0);
+		const text = bar(page).getByRole("button", { name: "Export text" });
+		await expect(text).toBeFocused();
+
+		// And back below 768px the menu stays shut until it is asked for.
+		await page.setViewportSize({ width: 360, height: 740 });
+		await expect(more).toBeVisible();
+		await expect(menu).toHaveCount(0);
+		await more.click();
+		await expect(menu.getByRole("menuitem")).toHaveText([
+			"Export text",
+			"Export video",
+			"New hand",
+		]);
+	});
+
 	test("the exports are in More actions, reached by keyboard with their names, and nothing in the bar overflows or overlaps", async ({
 		context,
 		page,
@@ -214,7 +292,11 @@ test.describe("at 360px", () => {
 		await expect(page.getByRole("dialog")).toHaveCount(0);
 		await expect(more).toBeFocused();
 
+		// The menu opens on its first item again; only then does ↓ move on.
 		await page.keyboard.press("Enter");
+		await expect(
+			menu.getByRole("menuitem", { name: "Export text" }),
+		).toBeFocused();
 		await page.keyboard.press("ArrowDown");
 		await expect(
 			menu.getByRole("menuitem", { name: "Export video" }),
@@ -233,6 +315,30 @@ test.describe("at 360px", () => {
 		await page.keyboard.press("Escape");
 		await expect(menu).toBeHidden();
 		await expect(more).toBeFocused();
+
+		// Tab closes the menu and goes on to the next control, the theme
+		// control; Shift+Tab closes it back onto its button; a press outside
+		// closes it.
+		await page.keyboard.press("Enter");
+		await expect(
+			menu.getByRole("menuitem", { name: "Export text" }),
+		).toBeFocused();
+		await page.keyboard.press("Tab");
+		await expect(menu).toHaveCount(0);
+		await expect(bar(page).locator("[data-theme-control]")).toBeFocused();
+		await more.focus();
+		await page.keyboard.press("Enter");
+		await expect(
+			menu.getByRole("menuitem", { name: "Export text" }),
+		).toBeFocused();
+		await page.keyboard.press("Shift+Tab");
+		await expect(menu).toHaveCount(0);
+		await expect(more).toBeFocused();
+		await more.click();
+		await expect(menu).toBeVisible();
+		await page.mouse.click(180, 400);
+		await expect(menu).toHaveCount(0);
+		await expect(table(page)).toHaveAttribute("data-step", "0");
 
 		// New hand from the menu is the paste view.
 		await more.click();

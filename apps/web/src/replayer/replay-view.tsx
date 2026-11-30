@@ -93,6 +93,10 @@ import { ExportVideoDialog } from "./video/export-dialog";
 
 const STREETS: Street[] = ["preflop", "flop", "turn", "river"];
 
+/** Where the top bar shows the exports itself, and "More actions" is gone
+ * (Tailwind's `md`, which `max-md:hidden` and `md:hidden` use below). */
+const WIDE_BAR = "(min-width: 768px)";
+
 /**
  * The replay of one of the pasted hands: the table, the controls under it,
  * and the panel of numbers for the step on screen.
@@ -136,6 +140,22 @@ export function ReplayView(props: {
 	}, []);
 	const [speed, setSpeed] = useState<Speed>(1);
 	const [exporting, setExporting] = useState<"text" | "video" | null>(null);
+	// "More actions" is drawn only below 768px. A menu still open when the
+	// page grows past that (a phone or tablet turned) would hang over the wide
+	// bar with no button under it, so it closes, and a keyboard that was in it
+	// goes to Export text, which the wide bar now shows in its place.
+	const [moreOpen, setMoreOpen] = useState(false);
+	const exportTextButton = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (!moreOpen) return;
+		const wide = window.matchMedia(WIDE_BAR);
+		const onChange = () => {
+			if (wide.matches) setMoreOpen(false);
+		};
+		onChange();
+		wide.addEventListener("change", onChange);
+		return () => wide.removeEventListener("change", onChange);
+	}, [moreOpen]);
 	const theme = usePageTheme();
 	const handId = useId();
 	const { title, detail } = handTitle(record, anonymize);
@@ -222,6 +242,7 @@ export function ReplayView(props: {
 						{built.timeline && (
 							<>
 								<Button
+									ref={exportTextButton}
 									variant="outline"
 									size="touch"
 									className="max-md:hidden"
@@ -243,7 +264,7 @@ export function ReplayView(props: {
 						)}
 						{props.actions}
 						{built.timeline && (
-							<Menu>
+							<Menu open={moreOpen} onOpenChange={setMoreOpen}>
 								<MenuTrigger
 									render={
 										<Button
@@ -256,7 +277,13 @@ export function ReplayView(props: {
 								>
 									<MoreIcon />
 								</MenuTrigger>
-								<MenuContent>
+								<MenuContent
+									finalFocus={() =>
+										window.matchMedia(WIDE_BAR).matches
+											? exportTextButton.current
+											: true
+									}
+								>
 									<MenuItem onClick={() => setExporting("text")}>
 										<ExportTextIcon />
 										Export text
@@ -394,6 +421,9 @@ function Replay(props: {
 				(target.tagName === "INPUT" &&
 					(target as HTMLInputElement).type !== "range");
 			if (typing) return;
+			// The menu's keys are the menu's: an arrow that moves nothing there
+			// doesn't step the replay behind it.
+			if (target.closest('[role="menu"]')) return;
 			if (event.key === "ArrowRight") stepForward();
 			else if (event.key === "ArrowLeft") stepBack();
 			else if (event.key === " ") {
