@@ -16,6 +16,12 @@ import {
 	sceneAt,
 	type ThemeName,
 	type Timeline,
+	type TurnCell,
+	type TurnFigures,
+	type TurnStats,
+	turnAt,
+	turnCells,
+	turnStats,
 	type Units,
 } from "@hand-replayer/table";
 import { Button } from "@hand-replayer/ui/components/button";
@@ -107,6 +113,13 @@ export function ReplayView(props: {
 	// page. The choice lives here and nowhere else: not in the hand, a link or
 	// the browser's storage, so it never changes what another viewer sees.
 	const [showAll, setShowAll] = useState(false);
+	// Stats on the board: on with Show all cards, and only while it is on.
+	// Kept in the page alone, as Show all cards is.
+	const [statsOn, setStatsOn] = useState(false);
+	const onShowAll = useCallback((on: boolean) => {
+		setShowAll(on);
+		setStatsOn(on);
+	}, []);
 	const [speed, setSpeed] = useState<Speed>(1);
 	const handId = useId();
 	const { title, detail } = handTitle(record, anonymize);
@@ -198,7 +211,9 @@ export function ReplayView(props: {
 					anonymize={anonymize}
 					onAnonymize={setAnonymize}
 					showAll={showAll}
-					onShowAll={setShowAll}
+					onShowAll={onShowAll}
+					stats={showAll && statsOn}
+					onStats={setStatsOn}
 					speed={speed}
 					onSpeed={setSpeed}
 					exportable={!props.embed}
@@ -229,7 +244,11 @@ function Replay(props: {
 	onAnonymize: (anonymize: boolean) => void;
 	/** Every known hand face up from the deal; `timeline` is built for it. */
 	showAll: boolean;
+	/** Turns Show all cards on or off, and Stats with it. */
 	onShowAll: (showAll: boolean) => void;
+	/** The to-act figures on the board, beside the seat to act. */
+	stats: boolean;
+	onStats: (stats: boolean) => void;
 	speed: Speed;
 	onSpeed: (speed: Speed) => void;
 	/** Offers the hand-history and video exports; the embed doesn't. */
@@ -303,15 +322,21 @@ function Replay(props: {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [stepForward, stepBack, toggle, onUnits, units]);
 
-	// The button in the line under the players does what the switch does. The
-	// focus then goes to the switch, whose state it changed, without taking
-	// the page to it: on a phone the switch is a screen above the line.
-	const showAllSwitch = useRef<HTMLElement>(null);
+	// The button in the line under the players does what the board's button
+	// does. The focus then goes to the board's button, whose state it
+	// changed, without taking the page to it: on a phone the board is a
+	// screen above the line.
+	const showAllButton = useRef<HTMLButtonElement>(null);
 	const { onShowAll } = props;
 	const showAllFromLine = useCallback(() => {
 		onShowAll(true);
-		showAllSwitch.current?.focus({ preventScroll: true });
+		showAllButton.current?.focus({ preventScroll: true });
 	}, [onShowAll]);
+	// The to-act figures of every step, worked out once for the hand, and
+	// passed to the table only while Stats is on: with them the table keeps
+	// room for the callout beside every seat and is drawn smaller.
+	const turnFigures = useMemo(() => turnStats(timeline), [timeline]);
+	const turn = props.stats ? turnFigures : undefined;
 
 	const streetSteps = useMemo(
 		() =>
@@ -336,6 +361,7 @@ function Replay(props: {
 			? `${rowWords(rows[step])}.`
 			: null,
 		settled.potTotal > 0 ? `Pot ${amount(settled.potTotal)}.` : null,
+		toActWords(settled, names, turn && turnAt(turn, settled), record, units),
 		settled.undecided ? "Winner not recorded." : null,
 		settled.note ? `Note: ${settled.note}` : null,
 	]
@@ -348,17 +374,28 @@ function Replay(props: {
 				aria-label="Replay"
 				className="flex flex-col lg:min-w-0 lg:flex-1"
 			>
-				<Stage
-					timeline={timeline}
-					scene={scene}
-					names={names}
-					theme={theme}
-					units={units}
-					equity={platesShowEquity(timeline, step) ? equity : NO_PLATE_EQUITY}
-					plates={plates}
-					step={step}
-					description={description}
-				/>
+				<div className={`flex flex-col ${STAGE_SIZE}`}>
+					<BoardControls
+						showAll={props.showAll}
+						onShowAll={onShowAll}
+						showAllRef={showAllButton}
+						stats={props.stats}
+						onStats={props.onStats}
+					/>
+					<Stage
+						timeline={timeline}
+						scene={scene}
+						names={names}
+						theme={theme}
+						units={units}
+						equity={platesShowEquity(timeline, step) ? equity : NO_PLATE_EQUITY}
+						plates={plates}
+						turn={turn}
+						step={step}
+						description={description}
+						size="min-h-0 flex-1"
+					/>
+				</div>
 
 				<div className="flex flex-col gap-3 px-4 pb-4 sm:px-6">
 					<div>
@@ -472,12 +509,6 @@ function Replay(props: {
 								checked={anonymize}
 								onChange={props.onAnonymize}
 							/>
-							<Toggle
-								label={SHOW_ALL_CARDS}
-								checked={props.showAll}
-								onChange={props.onShowAll}
-								switchRef={showAllSwitch}
-							/>
 							<Toggle label="Sound" checked={sound} onChange={setSound} />
 							{props.exportable && (
 								<>
@@ -540,24 +571,123 @@ function Toggle(props: {
 	label: string;
 	checked: boolean;
 	onChange: (checked: boolean) => void;
-	switchRef?: Ref<HTMLElement>;
 }) {
 	return (
 		// biome-ignore lint/a11y/noLabelWithoutControl: the switch is the control.
 		<label className="flex h-11 cursor-pointer items-center gap-2 text-sm font-semibold">
-			<Switch
-				ref={props.switchRef}
-				checked={props.checked}
-				onCheckedChange={props.onChange}
-			/>
+			<Switch checked={props.checked} onCheckedChange={props.onChange} />
 			{props.label}
 		</label>
 	);
 }
 
-/** The height of the stage in the replay view, at each width. */
+/** The name of the board's group of controls, for assistive tech. */
+const BOARD_CONTROLS = "Cards and stats";
+
+/**
+ * The board's own controls, in a strip on top of the canvas: Show all cards,
+ * and while it is on, Stats. A strip and not over the canvas, because the
+ * table keeps no corner free: at 360px with nine seats the top-left seat's
+ * cards start 97px in.
+ */
+function BoardControls(props: {
+	showAll: boolean;
+	onShowAll: (on: boolean) => void;
+	showAllRef: Ref<HTMLButtonElement>;
+	stats: boolean;
+	onStats: (on: boolean) => void;
+}) {
+	return (
+		<fieldset className="flex min-w-0 shrink-0 items-center gap-2 px-4 pt-2 sm:px-6">
+			<legend className="sr-only">{BOARD_CONTROLS}</legend>
+			<BoardToggle
+				ref={props.showAllRef}
+				label={SHOW_ALL_CARDS}
+				pressed={props.showAll}
+				onPress={props.onShowAll}
+			/>
+			{props.showAll && (
+				<BoardToggle
+					label="Stats"
+					pressed={props.stats}
+					onPress={props.onStats}
+				/>
+			)}
+		</fieldset>
+	);
+}
+
+/**
+ * A toggle button on the board: the outline button with a lamp before its
+ * word, hollow when off; pressed, the lamp is filled with the accent and the
+ * button has the raised fill and an accent bar along its bottom, as the
+ * current street tab has.
+ */
+function BoardToggle(props: {
+	label: string;
+	pressed: boolean;
+	onPress: (on: boolean) => void;
+	ref?: Ref<HTMLButtonElement>;
+}) {
+	return (
+		<button
+			ref={props.ref}
+			type="button"
+			aria-pressed={props.pressed}
+			className={`relative flex h-11 shrink-0 cursor-pointer items-center gap-2 border border-input px-4 text-sm font-semibold outline-none select-none hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px ${
+				props.pressed
+					? "bg-muted after:absolute after:inset-x-0 after:-bottom-px after:h-[3px] after:bg-primary"
+					: "bg-card"
+			}`}
+			onClick={() => props.onPress(!props.pressed)}
+		>
+			<span
+				aria-hidden
+				className={`size-2.5 shrink-0 ${props.pressed ? "bg-primary" : "border-2 border-input"}`}
+			/>
+			{props.label}
+		</button>
+	);
+}
+
+/**
+ * Who is to act on the settled step, in words for the canvas's label, and
+ * with Stats on, the figures the callout draws beside that seat.
+ */
+function toActWords(
+	settled: Scene,
+	names: Names,
+	figures: TurnFigures | null | undefined,
+	record: HandRecord,
+	units: Units,
+): string | null {
+	const seat = settled.seats.find((s) => s.toAct);
+	if (!seat) return null;
+	const who = `To act: ${names.short[seat.seat]}, ${seat.position}.`;
+	if (!figures) return who;
+	const cells = turnCells(figures, record, units).flat();
+	if (!cells.length) return who;
+	const words = cells.map((c) => `${CELL_WORDS[c.id]} ${c.value}`).join(", ");
+	return `${who} ${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
+}
+
+/** The callout's figures, as the canvas's label says them. */
+const CELL_WORDS: Record<TurnCell["id"], string> = {
+	effective: "effective",
+	spr: "SPR",
+	"to-call": "to call",
+	"pot-odds": "pot odds",
+	"bet-size": "bet size",
+};
+
+/**
+ * The height of the stage in the replay view, at each width: the canvas and
+ * the strip of the board's controls on top of it (3.25rem). Below 1024px the
+ * strip is added to the canvas's height, within the cap that keeps the
+ * scrubber and the transport on the first screen.
+ */
 const STAGE_SIZE =
-	"h-[min(133vw,calc(100dvh-11rem))] min-h-80 sm:h-[min(72vw,calc(100dvh-11rem))] lg:h-auto lg:min-h-0 lg:flex-1";
+	"h-[min(calc(133vw+3.25rem),calc(100dvh-11rem))] min-h-80 sm:h-[min(calc(72vw+3.25rem),calc(100dvh-11rem))] lg:h-auto lg:min-h-0 lg:flex-1";
 
 /** The canvas the table is drawn on, at the size of the box it is given. */
 export function Stage(props: {
@@ -573,13 +703,15 @@ export function Stage(props: {
 	 * hand and the units, the same on every step.
 	 */
 	plates: PlateForm;
+	/** The to-act callout's figures (`turnStats`), while it is drawn. */
+	turn?: TurnStats;
 	step: number;
 	description: string;
 	/** The box's size, where it isn't the replay view's. */
 	size?: string;
 }) {
 	const { timeline, scene, names, theme, units, equity } = props;
-	const { plates } = props;
+	const { plates, turn } = props;
 	const box = useRef<HTMLDivElement>(null);
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const [size, setSize] = useState({ width: 0, height: 0 });
@@ -633,6 +765,7 @@ export function Stage(props: {
 			// The step's equity waits for the cards it rests on to be face up:
 			// it is the step's from its start, while a showdown still turns them.
 			overlay: { equity: equityInSight(timeline, scene, bySeat) },
+			turn,
 		};
 		render(
 			ctx,
@@ -647,8 +780,13 @@ export function Stage(props: {
 		// is read off what the renderer was given, so a picture drawn without
 		// it says so.
 		element.dataset.equityForm = options.plates.equity;
+		// The seat the to-act callout is drawn beside, for tests; none
+		// without it.
+		const beside = turn && turnAt(turn, scene)?.seat;
+		if (beside === undefined) delete element.dataset.turnSeat;
+		else element.dataset.turnSeat = String(beside);
 		element.dataset.ready = "true";
-	}, [timeline, scene, names, size, theme, units, bySeat, plates, fonts]);
+	}, [timeline, scene, names, size, theme, units, bySeat, plates, turn, fonts]);
 
 	return (
 		<div ref={box} className={`relative ${props.size ?? STAGE_SIZE}`}>
@@ -684,7 +822,7 @@ export function Stage(props: {
 	);
 }
 
-/** The numbers of the step on screen: the stats and the players. */
+/** The numbers of the step on screen: the players. */
 const Panel = memo(function Panel(props: {
 	timeline: Timeline;
 	step: number;
@@ -714,29 +852,6 @@ const Panel = memo(function Panel(props: {
 		n == null ? "–" : formatAmount(n, record, units);
 	// Replayed once in the timeline; the stats are asked per step.
 	const figures = stats(states, frames[props.step].state, record);
-	const toAct = settled.seats.find((s) => s.toAct);
-	const cells = [
-		// The scene's pot, so it empties with the table when the pot is awarded.
-		{ id: "pot", label: "Pot", value: amount(settled.potTotal) },
-		{
-			id: "effective",
-			label: "Effective",
-			value: amount(figures.effectiveStack),
-		},
-		{ id: "spr", label: "SPR", value: formatRatio(figures.spr) },
-		{ id: "to-call", label: "To call", value: amount(figures.facing?.toCall) },
-		{
-			id: "pot-odds",
-			label: "Pot odds",
-			value: formatRatio(figures.facing?.potOdds ?? null, "percent"),
-		},
-		{
-			id: "bet-size",
-			label: "Bet size",
-			value: formatRatio(figures.facing?.betPct ?? null, "percent"),
-		},
-	];
-
 	// In the order the seats act after the flop: first after the button.
 	const order = [...settled.seats].sort(
 		(a, b) =>
@@ -764,181 +879,141 @@ const Panel = memo(function Panel(props: {
 	const estimate = estimateLine(timeline, props.step);
 
 	return (
-		<>
-			<section aria-label="Stats">
-				<dl className="grid grid-cols-2 gap-px border border-border bg-border sm:grid-cols-3 lg:grid-cols-2">
-					<div className="col-span-full flex items-baseline gap-2 bg-card px-3 py-2">
-						<dt className={label}>To act</dt>
-						<dd
-							data-stat="to-act"
-							className="flex min-w-0 items-baseline gap-2 text-[15px] font-bold"
+		<section aria-label="Players">
+			<table className="w-full border-collapse text-[15px] leading-[1.4]">
+				<thead>
+					<tr className={label}>
+						<th scope="col" className="py-1 pr-2 pl-3 text-left font-semibold">
+							Pos
+						</th>
+						<th
+							scope="col"
+							className="w-full py-1 pr-2 text-left font-semibold"
 						>
-							{toAct ? (
-								<>
-									<span className={label}>{toAct.position}</span>
-									<span className="truncate">{names.short[toAct.seat]}</span>
-								</>
-							) : (
-								"–"
-							)}
-						</dd>
-					</div>
-					{cells.map((cell) => (
-						<div
-							key={cell.id}
-							className="flex flex-col gap-1 bg-card px-3 py-2"
-						>
-							<dt className={label}>{cell.label}</dt>
-							<dd
-								data-stat={cell.id}
-								className="text-[22px] leading-[1.1] font-bold tabular-nums"
+							Player
+						</th>
+						<th scope="col" className="py-1 pr-2 text-right font-semibold">
+							Stack
+						</th>
+						<th scope="col" className="py-1 pr-2 text-right font-semibold">
+							Equity
+						</th>
+						{record.tournament && (
+							<th scope="col" className="py-1 pr-3 text-right font-semibold">
+								<abbr title="M-ratio: the starting stack over the cost of an orbit">
+									M
+								</abbr>
+							</th>
+						)}
+					</tr>
+				</thead>
+				<tbody>
+					{order.map((seat) => {
+						const value = equityOf(seat.seat, seat.folded);
+						const m = figures.stacks.find((s) => s.seat === seat.seat)?.m;
+						return (
+							<tr
+								key={seat.seat}
+								data-seat={seat.seat}
+								className={`border-t border-border ${seat.folded ? "text-muted-foreground" : ""}`}
 							>
-								{cell.value}
-							</dd>
-						</div>
-					))}
-				</dl>
-			</section>
-
-			<section aria-label="Players">
-				<table className="w-full border-collapse text-[15px] leading-[1.4]">
-					<thead>
-						<tr className={label}>
-							<th
-								scope="col"
-								className="py-1 pr-2 pl-3 text-left font-semibold"
-							>
-								Pos
-							</th>
-							<th
-								scope="col"
-								className="w-full py-1 pr-2 text-left font-semibold"
-							>
-								Player
-							</th>
-							<th scope="col" className="py-1 pr-2 text-right font-semibold">
-								Stack
-							</th>
-							<th scope="col" className="py-1 pr-2 text-right font-semibold">
-								Equity
-							</th>
-							{record.tournament && (
-								<th scope="col" className="py-1 pr-3 text-right font-semibold">
-									<abbr title="M-ratio: the starting stack over the cost of an orbit">
-										M
-									</abbr>
-								</th>
-							)}
-						</tr>
-					</thead>
-					<tbody>
-						{order.map((seat) => {
-							const value = equityOf(seat.seat, seat.folded);
-							const m = figures.stacks.find((s) => s.seat === seat.seat)?.m;
-							return (
-								<tr
-									key={seat.seat}
-									data-seat={seat.seat}
-									className={`border-t border-border ${seat.folded ? "text-muted-foreground" : ""}`}
+								<td
+									className={`${label} relative py-1 pr-2 pl-3 whitespace-nowrap`}
 								>
-									<td
-										className={`${label} relative py-1 pr-2 pl-3 whitespace-nowrap`}
-									>
-										{seat.toAct && (
-											<span className="absolute inset-y-0 left-0 w-[3px] bg-primary" />
-										)}
-										{seat.position}
-									</td>
-									<td className="max-w-0 py-1 pr-2">
-										<span className="flex items-center gap-2">
-											<span data-col="name" className="truncate">
-												{names.short[seat.seat]}
-											</span>
-											{seat.toAct && <span className="sr-only">to act</span>}
-											{seat.folded ? (
-												<span className={label}>Fold</span>
-											) : seat.tag?.tone === "win" ? (
-												<span className="shrink-0 bg-primary px-1.5 text-xs font-bold uppercase tracking-[0.06em] whitespace-nowrap text-primary-foreground">
-													{/* Run twice: the runs the player won, as on the table. */}
-													{seat.tag.runs
-														? `Wins run ${seat.tag.runs.join("+")}`
-														: "Wins"}
-												</span>
-											) : seat.allIn ? (
-												<span className="shrink-0 bg-destructive px-1.5 text-xs font-bold uppercase tracking-[0.06em] whitespace-nowrap text-destructive-foreground">
-													All-in
-												</span>
-											) : null}
-										</span>
-									</td>
-									<td
-										data-col="stack"
-										className="py-1 pr-2 text-right font-bold whitespace-nowrap tabular-nums"
-									>
-										{amount(seat.stack)}
-									</td>
-									<td
-										data-col="equity"
-										className={`py-1 pr-2 text-right whitespace-nowrap tabular-nums ${value === "unknown" ? "text-muted-foreground" : "font-bold"}`}
-									>
-										{value}
-									</td>
-									{record.tournament && (
-										<td
-											data-col="m"
-											className="py-1 pr-3 text-right whitespace-nowrap tabular-nums"
-										>
-											{formatRatio(m ?? null)}
-										</td>
+									{seat.toAct && (
+										<span className="absolute inset-y-0 left-0 w-[3px] bg-primary" />
 									)}
-								</tr>
-							);
-						})}
-					</tbody>
-				</table>
-				{(partial || ofRun || waiting) && (
-					<p
-						data-equity-line
-						className="mt-2 border-t border-border pt-2 text-[15px] leading-[1.4] text-muted-foreground"
-					>
-						{[
-							ofRun && equityRunText(ofRun),
-							partial && KNOWN_HANDS_ONLY,
-							waiting && NEEDS_TWO_HANDS,
-						]
-							.filter(Boolean)
-							.join(" ")}
-						{waiting && (
-							<>
-								{" "}
-								{/* The padding makes the words a 44px target; the margin
+									{seat.position}
+								</td>
+								<td className="max-w-0 py-1 pr-2">
+									<span className="flex items-center gap-2">
+										<span data-col="name" className="truncate">
+											{names.short[seat.seat]}
+										</span>
+										{seat.toAct && <span className="sr-only">to act</span>}
+										{seat.folded ? (
+											<span className={label}>Fold</span>
+										) : seat.tag?.tone === "win" ? (
+											<span className="shrink-0 bg-primary px-1.5 text-xs font-bold uppercase tracking-[0.06em] whitespace-nowrap text-primary-foreground">
+												{/* Run twice: the runs the player won, as on the table. */}
+												{seat.tag.runs
+													? `Wins run ${seat.tag.runs.join("+")}`
+													: "Wins"}
+											</span>
+										) : seat.allIn ? (
+											<span className="shrink-0 bg-destructive px-1.5 text-xs font-bold uppercase tracking-[0.06em] whitespace-nowrap text-destructive-foreground">
+												All-in
+											</span>
+										) : null}
+									</span>
+								</td>
+								<td
+									data-col="stack"
+									className="py-1 pr-2 text-right font-bold whitespace-nowrap tabular-nums"
+								>
+									{amount(seat.stack)}
+								</td>
+								<td
+									data-col="equity"
+									className={`py-1 pr-2 text-right whitespace-nowrap tabular-nums ${value === "unknown" ? "text-muted-foreground" : "font-bold"}`}
+								>
+									{value}
+								</td>
+								{record.tournament && (
+									<td
+										data-col="m"
+										className="py-1 pr-3 text-right whitespace-nowrap tabular-nums"
+									>
+										{formatRatio(m ?? null)}
+									</td>
+								)}
+							</tr>
+						);
+					})}
+				</tbody>
+			</table>
+			{(partial || ofRun || waiting) && (
+				<p
+					data-equity-line
+					className="mt-2 border-t border-border pt-2 text-[15px] leading-[1.4] text-muted-foreground"
+				>
+					{[
+						ofRun && equityRunText(ofRun),
+						partial && KNOWN_HANDS_ONLY,
+						waiting && NEEDS_TWO_HANDS,
+					]
+						.filter(Boolean)
+						.join(" ")}
+					{waiting && (
+						<>
+							{" "}
+							{/* The padding makes the words a 44px target; the margin
 								    gives the room back, so the line keeps its height. The
 								    focus outline is drawn around the words, not the target. */}
-								<button
-									type="button"
-									data-show-all
-									className="group/way -my-3 inline-block cursor-pointer py-3 font-semibold text-foreground outline-none hover:text-primary"
-									onClick={props.onShowAll}
-								>
-									<span className="underline underline-offset-2 group-focus-visible/way:outline-solid group-focus-visible/way:outline-2 group-focus-visible/way:outline-offset-2 group-focus-visible/way:outline-ring">
-										{SHOW_ALL_CARDS}
-									</span>
-								</button>{" "}
-								{TURNS_UP_KNOWN_HANDS}
-							</>
-						)}
-					</p>
-				)}
-				{estimate && (
-					<p
-						data-estimate-line
-						className="mt-2 border-t border-border pt-2 text-[15px] leading-[1.4] text-muted-foreground"
-					>
-						{estimate}
-					</p>
-				)}
-			</section>
-		</>
+							<button
+								type="button"
+								data-show-all
+								className="group/way -my-3 inline-block cursor-pointer py-3 font-semibold text-foreground outline-none hover:text-primary"
+								onClick={props.onShowAll}
+							>
+								<span className="underline underline-offset-2 group-focus-visible/way:outline-solid group-focus-visible/way:outline-2 group-focus-visible/way:outline-offset-2 group-focus-visible/way:outline-ring">
+									{SHOW_ALL_CARDS}
+								</span>
+							</button>{" "}
+							{TURNS_UP_KNOWN_HANDS}
+						</>
+					)}
+				</p>
+			)}
+			{estimate && (
+				<p
+					data-estimate-line
+					className="mt-2 border-t border-border pt-2 text-[15px] leading-[1.4] text-muted-foreground"
+				>
+					{estimate}
+				</p>
+			)}
+		</section>
 	);
 });
 

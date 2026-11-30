@@ -215,7 +215,7 @@ test.describe("sounds", () => {
 		await page.setViewportSize({ width: 360, height: 740 });
 		await replay(page);
 		const sound = soundSwitch(page);
-		await page.getByRole("switch", { name: "Show all cards" }).focus();
+		await page.getByRole("switch", { name: "Hide names" }).focus();
 		await page.keyboard.press("Tab");
 		await expect(sound).toBeFocused();
 		await expect(sound).toHaveAttribute("aria-checked", "true");

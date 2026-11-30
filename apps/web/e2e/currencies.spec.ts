@@ -211,21 +211,31 @@ for (const c of CASES)
 		const slider = page.getByRole("slider", { name: "Step" });
 		const last = Number(await slider.getAttribute("max"));
 
-		// The stats panel, at every step: the pot with the raise in, and the
-		// raise to call.
-		const pots = new Set<string>();
-		const toCall = new Set<string>();
+		// The canvas's description, at every step, with Stats on the board:
+		// the pot with the raise in, and the raise to call.
+		const board = page.getByRole("group", { name: "Cards and stats" });
+		await board.getByRole("button", { name: "Show all cards" }).click();
+		await expect(board.getByRole("button", { name: "Stats" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+		const said: string[] = [];
 		for (let step = 0; step <= last; step++) {
 			await slider.fill(String(step));
 			await expect(table(page)).toHaveAttribute("data-step", String(step));
-			pots.add(await page.locator('[data-stat="pot"]').textContent());
-			toCall.add(await page.locator('[data-stat="to-call"]').textContent());
+			said.push((await table(page).getAttribute("aria-label")) ?? "");
 		}
 		const pot = String(
 			Number(c.typed.sb) + Number(c.typed.bb) + Number(c.typed.raise),
 		);
-		expect([...pots]).toContain(money(pot));
-		expect([...toCall]).toContain(money(c.typed.raise));
+		expect(said.some((s) => s.includes(` Pot ${money(pot)}.`))).toBe(true);
+		expect(
+			said.some((s) => s.includes(`, to call ${money(c.typed.raise)}, `)),
+			said.join("\n"),
+		).toBe(true);
+		// Stats off again, so the table below is drawn at its usual size.
+		await board.getByRole("button", { name: "Stats" }).click();
+		await expect(table(page)).not.toHaveAttribute("data-turn-seat");
 
 		// The table: every seat's stack, none of them past its plate's edge.
 		const stacks = [

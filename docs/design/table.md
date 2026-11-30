@@ -390,7 +390,7 @@ Issue #144, the first half of the owner's stats mode. The brief was posted on th
 
 **Purpose.** At a decision point the viewer asks what the player to act is looking at. The callout answers on the table, beside the seat with the to-act bar, so the price of the decision (to call, pot odds) can be read against the depth (effective stack, SPR) without looking away from the table.
 
-**What it holds.** The page's Stats box without "To act" (its place says who) and without "Pot" (the pot tag says it), from the engine's `stats()` for the step (`turnStats` in `turn.ts`, worked out once for the hand), written as the page writes them (`turnCells`): amounts with `formatAmount` in the units the table is drawn in, SPR with `formatRatio`, pot odds and bet size as percentages.
+**What it holds.** The page's Stats box (as it was until issue #145 put the callout in its place) without "To act" (its place says who) and without "Pot" (the pot tag says it), from the engine's `stats()` for the step (`turnStats` in `turn.ts`, worked out once for the hand), written as the page writes them (`turnCells`): amounts with `formatAmount` in the units the table is drawn in, SPR with `formatRatio`, pot odds and bet size as percentages.
 
 - The first row, the depth: `EFFECTIVE`, `SPR`.
 - The second row, only when the player faces a bet: `TO CALL`, `POT ODDS`, `BET SIZE`.
@@ -406,7 +406,7 @@ Issue #144, the first half of the owner's stats mode. The brief was posted on th
 
 **When.** On a step where some seat is to act, beside that seat; nowhere between streets, at the showdown or on the award. It goes with the to-act bar (`turnAt`): while a step's move runs the bar is still on the seat it was on, and so are the callout and its figures; once the step has settled, its chips landed, the bar and the callout move to the next seat together with the step's figures. It never fades or slides.
 
-**Asked for by the caller.** `render` draws it when its options have `turn`, what `turnStats(timeline)` gives for the hand, passed with every scene as `plates` is. Without it nothing is drawn or laid out differently: the settled pins and the screenshots are as they were. The page, the video and the editor's preview don't pass it yet.
+**Asked for by the caller.** `render` draws it when its options have `turn`, what `turnStats(timeline)` gives for the hand, passed with every scene as `plates` is. Without it nothing is drawn or laid out differently: the settled pins and the screenshots are as they were. The replay page passes it while its Stats button is on (issue #145; [the replayer's brief](replayer.md), "Stats mode on the board"); the video and the editor's preview don't pass it.
 
 Its sizes, in `u` (`SIZE.callout…` and `ROOM.callout…` in `layout.ts`):
 
