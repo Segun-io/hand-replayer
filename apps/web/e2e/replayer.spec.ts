@@ -1251,6 +1251,73 @@ test("the log lists every step of the hand: later rows muted and without cards, 
 	await currentInBox();
 });
 
+test("a seek forward to a tall row shows all of it in the log when it fits, and its start when it doesn't, without moving the page", async ({
+	page,
+}) => {
+	// Seat 2 folds and shows on the turn. A long name wraps that row over
+	// many lines in the phone's log, which is about 288px tall.
+	const withName = (words: number): HandRecord => ({
+		...foldShows,
+		seats: foldShows.seats.map((p) =>
+			p.seat === 2 ? { ...p, name: `Okafor${" Wide".repeat(words)}` } : p,
+		),
+	});
+	const timeline = buildTimeline(foldShows);
+	const fold = timeline.frames.findIndex(
+		(f) =>
+			f.kind === "action" &&
+			foldShows.actions[f.actions[0]].type === "fold" &&
+			foldShows.actions[f.actions[0]].seat === 2,
+	);
+	expect(fold).toBeGreaterThan(8);
+	const log = page.getByRole("region", { name: "Action log" });
+	const current = log.locator('[aria-current="step"]');
+	/** The current row's top and bottom and the box's height, in the box. */
+	const place = () =>
+		current.evaluate((row) => {
+			const box = row.closest("ol") as HTMLElement;
+			const inner = box.getBoundingClientRect().top + box.clientTop;
+			const own = row.getBoundingClientRect();
+			return {
+				top: own.top - inner,
+				bottom: own.bottom - inner,
+				height: box.clientHeight,
+				pageY: window.scrollY,
+			};
+		});
+
+	await page.setViewportSize({ width: 360, height: 740 });
+	for (const [words, fits] of [
+		[50, true],
+		[120, false],
+	] as const) {
+		await replayHand(page, exportPokerStars(withName(words)));
+		const pageY = await page.evaluate(() => window.scrollY);
+		await page.getByRole("slider", { name: "Step" }).fill(String(fold));
+		await expect(table(page)).toHaveAttribute("data-step", String(fold));
+		await expect(current).toHaveText(/^Okafor( Wide)+ folds and shows/);
+		await expect
+			.poll(async () => {
+				const at = await place();
+				const tall = at.bottom - at.top;
+				// The row is as tall as the case needs: more than half the box
+				// when it fits, more than the box when it doesn't.
+				if (
+					fits ? tall <= at.height / 2 || tall > at.height : tall <= at.height
+				)
+					return `row ${tall}px in a ${at.height}px box`;
+				if (at.pageY !== pageY) return "the page scrolled";
+				if (fits)
+					return at.top >= -0.5 && at.bottom <= at.height + 0.5
+						? "in view"
+						: `row at ${at.top}–${at.bottom} of ${at.height}`;
+				return Math.abs(at.top) <= 0.5 ? "in view" : `row starts at ${at.top}`;
+			})
+			.toBe("in view");
+		await page.goto("about:blank");
+	}
+});
+
 test("a fold that shows turns the cards over at the fold; a mucked hand the text knows stays face down", async ({
 	page,
 }) => {
