@@ -15,6 +15,7 @@ import { useConvex, useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { PersonCheck } from "./person-check";
+import { QrCode } from "./qr-code";
 import { forgetHand, rememberHand } from "./saved-hands";
 import {
 	newEditToken,
@@ -239,8 +240,8 @@ const LINK_GIVES =
 	"Anyone with the link gets the whole hand: every player's screen name, which seat is the hero, and the original hand history. Names start hidden on the page, but anyone can show them.";
 
 /**
- * The share dialog. With a saved hand: its link and embed code, each with
- * its own Copy. Before that, with `onSave`: the save state, which owns the
+ * The share dialog. With a saved hand: its link and its QR code, and the
+ * embed code behind "Embed on a website", each field with its own Copy. Before that, with `onSave`: the save state, which owns the
  * person check, and "Save", which calls `onSave` with the check's token and
  * the new hand's edit token. A refusal `onSave` throws is shown above a fresh
  * check, since a check's token is good for one attempt. Without either, it
@@ -362,16 +363,38 @@ export function ShareDialog(props: {
 							value={absolute(handPath(publicId))}
 							rows={1}
 						/>
-						<CopyField
-							name="Embed code"
-							copyLabel="Copy the embed code"
-							value={embedSnippet(publicId)}
-							rows={4}
-							hint={EMBED_THEME_HINT}
+						<QrCode
+							text={absolute(handPath(publicId))}
+							label="QR code for the link"
 						/>
+						{/* Closed each time the dialog opens: the dialog's content is
+						    drawn again when it opens. */}
+						<details className="group">
+							<summary className="flex h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+								<span
+									aria-hidden
+									className="inline-block w-3 transition-none group-open:rotate-90"
+								>
+									▸
+								</span>
+								Embed on a website
+							</summary>
+							<div className="pt-2">
+								<CopyField
+									name="Embed code"
+									copyLabel="Copy the embed code"
+									value={embedSnippet(publicId)}
+									rows={4}
+									hint={EMBED_THEME_HINT}
+								/>
+							</div>
+						</details>
 						<DialogFooter>
+							{/* A new tab, so the dialog and the page behind it stay. */}
 							<a
 								href={handPath(publicId)}
+								target="_blank"
+								rel="noopener noreferrer"
 								className="inline-flex h-11 items-center justify-center px-4 text-sm font-semibold outline-none hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 							>
 								Open the link
