@@ -5,8 +5,12 @@ import {
 	plateForm,
 	playLength,
 	readingTime,
+	render,
 	sceneAt,
 	stepAt,
+	type TurnStats,
+	turnAt,
+	turnStats,
 } from "@hand-replayer/table";
 import {
 	fixtures,
@@ -201,15 +205,19 @@ describe("the caption band", () => {
 		}
 	});
 
-	it("has no equity line with stats off or without equity", () => {
+	it("goes with the equity, not with Stats, as the page's line does (#160)", () => {
 		const timeline = buildTimeline(sidePotShowdown, { showCards: "known" });
+		const equity = timeline.frames.map(() => ({ 1: 0.5 }));
+		const on = videoPlan(timeline, options(1), namesOf(timeline, true), equity);
 		const off = videoPlan(
 			timeline,
 			{ ...options(1), stats: false },
 			namesOf(timeline, true),
-			timeline.frames.map(() => ({ 1: 0.5 })),
+			equity,
 		);
-		expect(off.captions).toEqual([]);
+		expect(on.captions.length).toBeGreaterThan(0);
+		expect(off.captions).toEqual(on.captions);
+		expect(off.equity).toEqual(on.equity);
 		expect(planOf(sidePotShowdown, 1).captions).toEqual([]);
 	});
 });
@@ -243,6 +251,36 @@ const textsAt = (plan: ReturnType<typeof videoPlan>, t: number) => {
 	);
 	drawAt(ctx as Parameters<typeof drawAt>[0], plan, t);
 	return texts;
+};
+/**
+ * Every call a drawing makes on a context that only records, with its
+ * arguments, and the texts it writes.
+ */
+const callsOf = (draw: (ctx: CanvasRenderingContext2D) => void) => {
+	const calls: unknown[][] = [];
+	const ctx = new Proxy(
+		{},
+		{
+			get(_, name: string) {
+				if (name === "letterSpacing") return "0px";
+				if (name === "measureText")
+					return (text: string) => ({ width: text.length * 5 });
+				return (...args: unknown[]) => {
+					calls.push([name, ...args]);
+				};
+			},
+			set(_, name: string, value: unknown) {
+				calls.push(["set", name, value]);
+				return true;
+			},
+			has: () => true,
+		},
+	) as CanvasRenderingContext2D;
+	draw(ctx);
+	const texts = calls.flatMap((c) =>
+		c[0] === "fillText" ? [String(c[1])] : [],
+	);
+	return { calls, texts };
 };
 /** The text frame `i` draws. */
 const textsOf = (plan: ReturnType<typeof videoPlan>, i: number) =>
@@ -499,7 +537,7 @@ describe("a video of a cash hand in each currency (#106)", () => {
 		["CAD", /(^| )C\$\d/],
 		["CHF", /(^| )\d[\d,]*\.\d\d CHF$/],
 		["INR", /(^| )\d[\d,]*\.\d\d INR$/],
-	])("writes %s on the table and in the stats strip", (currency, mark) => {
+	])("writes %s on the table", (currency, mark) => {
 		const record = { ...headsUpCash, currency };
 		const timeline = buildTimeline(record, { showCards: "known" });
 		const plan = videoPlan(timeline, options(1), namesOf(timeline, true), []);
@@ -508,5 +546,89 @@ describe("a video of a cash hand in each currency (#106)", () => {
 		const amounts = drawn.filter((t) => /\d\.\d\d/.test(t));
 		expect(amounts.length).toBeGreaterThan(2);
 		for (const text of amounts) expect(text).toMatch(mark);
+	});
+});
+
+describe("Stats in a video (#160)", () => {
+	// The labels of the to-act callout, and of the strip above the table that
+	// the video drew before: a frame with either has some of them.
+	const CALLOUT = ["EFFECTIVE", "SPR", "TO CALL", "POT ODDS", "BET SIZE"];
+	const timeline = buildTimeline(headsUpCash, { showCards: "known" });
+	const names = namesOf(timeline, true);
+	const planWith = (stats: boolean) =>
+		videoPlan(timeline, { ...options(1), stats }, names);
+	/** What the page's canvas draws for time `t`, with or without `turn`. */
+	const pageDraws = (
+		plan: ReturnType<typeof videoPlan>,
+		t: number,
+		turn: TurnStats | undefined,
+	) =>
+		callsOf((ctx) => {
+			ctx.setTransform(1, 0, 0, 1, 0, 0);
+			const scene = sceneAt(plan.timeline, t);
+			render(
+				ctx,
+				{
+					...scene,
+					seats: scene.seats.map((s) => ({ ...s, name: names.short[s.seat] })),
+				},
+				{
+					width: plan.width,
+					height: plan.height,
+					theme: "dark",
+					units: "chips",
+					plates: plan.plates,
+					overlay: { note: undefined, equity: undefined },
+					turn,
+				},
+			);
+		});
+	/** The settled middle of every step where somebody is to act. */
+	const acting = timeline.frames.flatMap((f) => {
+		const t = (f.settled + f.end) / 2;
+		const figures = turnAt(turnStats(timeline), sceneAt(timeline, t));
+		return figures ? [{ t, figures }] : [];
+	});
+
+	it("passes the hand's to-act figures with Stats on, and none with it off", () => {
+		expect(acting.length).toBeGreaterThan(3);
+		expect(planWith(true).turn).toEqual(turnStats(timeline));
+		expect(planWith(false).turn).toBeUndefined();
+	});
+
+	it("draws every frame with Stats on as the page draws it with Stats on", () => {
+		const plan = planWith(true);
+		for (let i = 0; i < plan.frameCount; i += 7) {
+			const t = frameTime(plan, i);
+			expect(callsOf((ctx) => drawAt(ctx, plan, t)).calls).toEqual(
+				pageDraws(plan, t, turnStats(timeline)).calls,
+			);
+		}
+	});
+
+	it("has the callout beside the seat to act, and no strip", () => {
+		const plan = planWith(true);
+		for (const { t, figures } of acting) {
+			const { texts } = callsOf((ctx) => drawAt(ctx, plan, t));
+			// The callout's first row: the effective stack, then the SPR.
+			expect(texts).toContain("EFFECTIVE");
+			if (figures.facing) expect(texts).toContain("TO CALL");
+			else expect(texts).not.toContain("TO CALL");
+			// The strip had all six at every step, the pot's label among them.
+			expect(texts.filter((text) => text === "EFFECTIVE")).toHaveLength(1);
+		}
+	});
+
+	it("draws no callout and no strip with Stats off", () => {
+		const plan = planWith(false);
+		let seen = 0;
+		for (let i = 0; i < plan.frameCount; i++) {
+			const t = frameTime(plan, i);
+			const { texts, calls } = callsOf((ctx) => drawAt(ctx, plan, t));
+			for (const label of CALLOUT) expect(texts).not.toContain(label);
+			expect(calls).toEqual(pageDraws(plan, t, undefined).calls);
+			seen++;
+		}
+		expect(seen).toBe(plan.frameCount);
 	});
 });

@@ -1,4 +1,3 @@
-import { formatAmount, formatRatio, stats } from "@hand-replayer/engine";
 import {
 	equityInSight,
 	FONT_FAMILY,
@@ -11,8 +10,10 @@ import {
 	stepAt,
 	type ThemeName,
 	type Timeline,
+	type TurnStats,
 	themes,
 	timelineTimeAt,
+	turnStats,
 	type Units,
 	withoutNotes,
 } from "@hand-replayer/table";
@@ -44,7 +45,10 @@ export interface VideoOptions {
 	theme: ThemeName;
 	/** The notes on actions, in the table's note band. */
 	notes: boolean;
-	/** The stats strip above the table and equity on the seats. */
+	/**
+	 * Stats, as the page's button: the to-act figures in a callout beside
+	 * the seat to act. Equity on the plates doesn't depend on it.
+	 */
 	stats: boolean;
 }
 
@@ -65,6 +69,11 @@ export interface VideoPlan {
 	 * in the video's units, as on the page.
 	 */
 	plates: PlateForm;
+	/**
+	 * The to-act callout's figures (`turnStats`) with Stats on, passed as
+	 * `turn` with every frame as the page passes them; none with Stats off.
+	 */
+	turn?: TurnStats;
 	/**
 	 * The rows of the band under the table, kept for the whole video so the
 	 * table never moves; each says its line only at the steps it holds for.
@@ -121,10 +130,10 @@ export function videoPlan(
 	const duration = playLength(timeline, options.speed);
 	const steps = timeline.frames.map((f) => f.step);
 	const captions: Caption[] = [];
+	// The page's line under the players goes with the equity, not with
+	// Stats, and so does the video's.
 	const row = (line: (step: number) => string | null) => {
-		const caption = steps.map((step) =>
-			options.stats && equity[step] ? line(step) : null,
-		);
+		const caption = steps.map((step) => (equity[step] ? line(step) : null));
 		if (caption.some(Boolean)) captions.push(caption);
 	};
 	// A hand run twice: which run the percentages are for. One row holds
@@ -144,6 +153,7 @@ export function videoPlan(
 		frameCount: Math.max(1, Math.ceil((duration * FPS) / 1000)),
 		equity,
 		plates: plateForm(timeline, options.units),
+		...(options.stats && { turn: turnStats(timeline) }),
 		captions,
 	};
 }
@@ -160,33 +170,6 @@ export const frameTime = (plan: VideoPlan, i: number) =>
 		Math.min((i * 1000) / FPS, plan.duration),
 		plan.options.speed,
 	);
-
-/** The stats the page's panel shows for a step, for the strip above the table. */
-export function statsAt(
-	timeline: Timeline,
-	step: number,
-	units: Units,
-): NonNullable<Overlay["stats"]> {
-	const { record, states, frames } = timeline;
-	const amount = (n: number | null | undefined) =>
-		n == null ? "–" : formatAmount(n, record, units);
-	const figures = stats(states, frames[step].state, record);
-	const settled = sceneAt(timeline, frames[step].settled);
-	return [
-		{ label: "Pot", value: amount(settled.potTotal) },
-		{ label: "Effective", value: amount(figures.effectiveStack) },
-		{ label: "SPR", value: formatRatio(figures.spr) },
-		{ label: "To call", value: amount(figures.facing?.toCall) },
-		{
-			label: "Pot odds",
-			value: formatRatio(figures.facing?.potOdds ?? null, "percent"),
-		},
-		{
-			label: "Bet size",
-			value: formatRatio(figures.facing?.betPct ?? null, "percent"),
-		},
-	];
-}
 
 /** The height of one row of the caption band, in pixels of the video. */
 const captionRow = (plan: VideoPlan) =>
@@ -212,11 +195,8 @@ export function drawAt(ctx: Ctx2D, plan: VideoPlan, t: number) {
 	const band = plan.captions.length * row;
 	const overlay: Overlay = {
 		note: options.notes ? undefined : null,
-		...(options.stats && {
-			stats: statsAt(timeline, step, options.units),
-			// As on the page: none while a hand it rests on is still face down.
-			equity: equityInSight(timeline, scene, plan.equity[step]),
-		}),
+		// As on the page: none while a hand it rests on is still face down.
+		equity: equityInSight(timeline, scene, plan.equity[step]),
 	};
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 	render(
@@ -233,6 +213,7 @@ export function drawAt(ctx: Ctx2D, plan: VideoPlan, t: number) {
 			units: options.units,
 			plates: plan.plates,
 			overlay,
+			turn: plan.turn,
 		},
 	);
 	if (!band) return;

@@ -160,12 +160,13 @@ test("a saved hand with a note exports as a 9:16 H.264 MP4 of the replay's lengt
 	const { value } = (await response.json()) as { value: { publicId: string } };
 	await page.goto(`/h/${value.publicId}`);
 	await expect(table(page)).toHaveAttribute("data-step", "0");
-	// The dialog's "Show all cards" starts as the page's is: off when the
-	// page opens, on once the viewer switched it on.
+	// The dialog's "Show all cards" and "Stats" start as the page's are: off
+	// when the page opens, on once the viewer switched them on.
 	await page.getByRole("button", { name: "Export video" }).click();
-	await expect(
-		page.getByRole("dialog").getByRole("switch", { name: "Show all cards" }),
-	).not.toBeChecked();
+	for (const name of ["Show all cards", "Stats"])
+		await expect(
+			page.getByRole("dialog").getByRole("switch", { name }),
+		).not.toBeChecked();
 	await page.keyboard.press("Escape");
 	await page
 		.getByRole("group", { name: "Cards and stats" })
@@ -177,9 +178,7 @@ test("a saved hand with a note exports as a 9:16 H.264 MP4 of the replay's lengt
 		dialog.getByRole("switch", { name: "Show all cards" }),
 	).toBeChecked();
 	await expect(dialog.getByRole("switch", { name: "Notes" })).toBeChecked();
-	await expect(
-		dialog.getByRole("switch", { name: "Stats and equity" }),
-	).toBeChecked();
+	await expect(dialog.getByRole("switch", { name: "Stats" })).not.toBeChecked();
 	// The replay's length at normal speed, with the note's step held for its
 	// reading time instead of the step's own hold. Both come from the
 	// timeline, whatever the table's motion makes them.
@@ -308,13 +307,18 @@ test("a hand run twice exports both runs: the video is as long as the timeline w
 test("a pasted hand exports as Square 1:1, and each frame shows the moment it stands for", async ({
 	page,
 }) => {
-	// A short video: the 1:1 shape at 4×, without the stats so that no
-	// equity is worked out, in the dark theme though the page is light.
+	// A short video: the 1:1 shape at 4×, with Stats on as the page has it
+	// (#160), in the dark theme though the page is light.
 	test.setTimeout(120_000);
 	await pasteHand(page, mttText);
 	await page.getByRole("button", { name: "Switch to light theme" }).click();
+	await page
+		.getByRole("group", { name: "Cards and stats" })
+		.getByRole("button", { name: "Stats" })
+		.click();
 	const dialog = await setUp(page, "Square 1:1", 4);
-	await dialog.getByRole("switch", { name: "Stats and equity" }).click();
+	// The dialog's Stats starts as the page's: on.
+	await expect(dialog.getByRole("switch", { name: "Stats" })).toBeChecked();
 	// The dialog starts at the page's theme, and the video has its own.
 	await expect(dialog.getByLabel("Theme")).toHaveValue("light");
 	await dialog.getByLabel("Theme").selectOption("dark");
@@ -333,14 +337,26 @@ test("a pasted hand exports as Square 1:1, and each frame shows the moment it st
 	// straight from the replay's timeline, and compare them, small.
 	const result = await page.evaluate(
 		async ({ encoded, text, modules }) => {
-			const [engine, table, frames, handText] = await Promise.all(
+			const [engine, table, frames, handText, equity] = await Promise.all(
 				modules.map((m) => import(/* @vite-ignore */ m)),
 			);
 			const record = engine.parsePokerStars(text).hands[0];
 			// The replay's default, which the dialog was left at: cards face
-			// down until they were shown.
-			const planOf = (showCards: "shown" | "known") => {
+			// down until they were shown. The equity is the export's, worked out
+			// here with the engine as its worker does, at the steps it asks.
+			const planOf = (showCards: "shown" | "known", stats = true) => {
 				const timeline = table.buildTimeline(record, { showCards });
+				const bySeat = timeline.frames.map((f: { step: number }) => {
+					const spot = equity.spotAt(timeline, f.step);
+					if (!spot) return undefined;
+					const result = engine.equity(spot);
+					return Object.fromEntries(
+						spot.seats.map((seat: number, i: number) => [
+							seat,
+							result.hands[i].equity,
+						]),
+					);
+				});
 				return frames.videoPlan(
 					timeline,
 					{
@@ -349,9 +365,10 @@ test("a pasted hand exports as Square 1:1, and each frame shows the moment it st
 						units: "chips",
 						theme: "dark",
 						notes: false,
-						stats: false,
+						stats,
 					},
 					handText.namesOf(timeline, false),
+					bySeat,
 				);
 			};
 			const plan = planOf("shown");
@@ -423,6 +440,10 @@ test("a pasted hand exports as Square 1:1, and each frame shows the moment it st
 			// villain's two cards show their faces there, before the showdown.
 			frames.drawAt(ctx, planOf("known"), times[0]);
 			const allCards = pixels(big);
+			// The same moment with Stats off: no callout beside the seat to act,
+			// and the table drawn larger without the callout's room.
+			frames.drawAt(ctx, planOf("shown", false), times[0]);
+			const noStats = pixels(big);
 			// The share of pixels, in percent, that are off by more than a
 			// quarter of the range in some channel: the encoding's softening
 			// stays under it, a card, a chip or a figure that differs doesn't.
@@ -444,6 +465,8 @@ test("a pasted hand exports as Square 1:1, and each frame shows the moment it st
 				wanted,
 				// The first frame against the same moment with every hand shown.
 				allCards: first ? far(first, allCards) : null,
+				// The first frame against the same moment with Stats off.
+				noStats: first ? far(first, noStats) : null,
 				// Each decoded frame against the frame drawn for its own time, and
 				// against the one drawn for the next of the three.
 				same: wanted.map((i: number, k: number) => {
@@ -464,6 +487,7 @@ test("a pasted hand exports as Square 1:1, and each frame shows the moment it st
 				source("packages/table/src/index.ts"),
 				source("apps/web/src/replayer/video/frames.ts"),
 				source("apps/web/src/replayer/hand-text.ts"),
+				source("apps/web/src/replayer/equity.ts"),
 			],
 		},
 	);
@@ -486,6 +510,14 @@ test("a pasted hand exports as Square 1:1, and each frame shows the moment it st
 		`Frame ${result.wanted[0]} against the same moment with every hand shown: ${result.allCards?.toFixed(2)}% of pixels off`,
 	);
 	expect(result.allCards ?? 0).toBeGreaterThan((result.same[0] ?? 0) + 0.1);
+	// The video has the to-act callout (#160): its frame is the one drawn
+	// with Stats on, and the same moment drawn with Stats off, without the
+	// callout beside the seat to act and with the table a little larger, is
+	// further off. Small at the size it is read at, as the cards above are.
+	console.log(
+		`Frame ${result.wanted[0]} against the same moment with Stats off: ${result.noStats?.toFixed(2)}% of pixels off`,
+	);
+	expect(result.noStats ?? 0).toBeGreaterThan((result.same[0] ?? 0) + 0.1);
 });
 
 test("cancel stops the export, and no file is downloaded", async ({ page }) => {
