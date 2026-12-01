@@ -191,6 +191,11 @@ export interface Draft {
 		secondBoard?: Board;
 		deductions?: HandRecord["deductions"];
 		tableName?: string;
+		/**
+		 * The session the hand was played in, which the editor shows nowhere
+		 * and keeps through every edit and "Save as a new hand" (#167).
+		 */
+		session?: HandRecord["session"];
 		source?: HandRecord["source"];
 	};
 }
@@ -584,6 +589,7 @@ export function draftFromRecord(record: HandRecord): Draft {
 			secondBoard: record.secondBoard,
 			deductions: record.deductions,
 			tableName: record.tableName,
+			session: record.session,
 			source: record.source,
 		},
 	};
@@ -1012,6 +1018,7 @@ export function compile(draft: Draft): Compiled {
 			? {}
 			: { tableName: draft.kept.tableName }),
 		...(tournament ? { tournament } : {}),
+		...(draft.kept.session ? { session: draft.kept.session } : {}),
 		...(draft.kept.source ? { source: draft.kept.source } : {}),
 	};
 	const posts = postsOf(draft, setupRecord, postsHow, own);
