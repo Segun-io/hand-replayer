@@ -253,7 +253,8 @@ describe("players with no name (issue #152)", () => {
 	test("the hero chosen in a new hand is Hero, and the old hero a villain (review R1)", () => {
 		// Villain 3 (UTG) is made the hero: the record calls them Hero, and the
 		// old hero is a villain.
-		const d = setHero(newDraft(), 4);
+		const start = newDraft();
+		const d = setHero(start, 4);
 		expect(compile(d).problems).toEqual([]);
 		expect(compile(d).record?.heroSeat).toBe(4);
 		expect(names(d)).toEqual([
@@ -267,7 +268,7 @@ describe("players with no name (issue #152)", () => {
 			"Villain 7",
 		]);
 		// Chosen back, the hand is the new hand again.
-		expect(setHero(d, 1)).toEqual(newDraft());
+		expect(setHero(d, 1)).toEqual(start);
 		// A new hero with a name keeps it; with no hero, nobody is Hero.
 		const alice = setHero(setSeat(newDraft(), 4, { name: "Alice" }), 4);
 		expect(names(alice)?.slice(0, 4)).toEqual([
@@ -389,8 +390,9 @@ describe("a new hand", () => {
 		const c = compile(tournament);
 		expect(c.problems).toEqual([]);
 		expect(c.record?.currency).toBe("chips");
+		// The tournament id the new hand was made with (issue #168).
 		expect(c.record?.tournament).toEqual({
-			id: "",
+			id: cash.tournament.id,
 			name: "",
 			buyIn: 0,
 			level: 1,

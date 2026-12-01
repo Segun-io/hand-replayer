@@ -20,6 +20,7 @@ import {
 	positionNames,
 	type Timeline,
 } from "@hand-replayer/table";
+import { newTournamentId } from "./tournament-id";
 
 /**
  * The editor's model: a draft the form edits, and `compile`, which turns it
@@ -489,7 +490,9 @@ export function newDraft(): Draft {
 		rake: "",
 		untyped: { sb: "default", bb: "default" },
 		tournament: {
-			id: "",
+			// Made now, so the preview, an export and every save of the hand
+			// have the same one; a cash record leaves it out.
+			id: newTournamentId(),
 			name: "",
 			buyIn: "",
 			level: "1",

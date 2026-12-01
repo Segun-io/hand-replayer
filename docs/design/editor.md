@@ -87,7 +87,7 @@ The setup asks first for what every hand needs and keeps the rest one press away
 **The order.** Four sections, from top to bottom:
 
 1. *Game*: cash game or tournament. It comes first because it decides what follows: whether there is a Tournament section, a currency and a rake.
-2. *Tournament* (tournaments only): the name, which is optional, and "More settings".
+2. *Tournament* (tournaments only): the name, which is optional, and "More settings". The tournament's id is never asked for or shown (issue #168). A new hand holds one from the start, `9` and nine random digits made in the browser, so its preview, an export before saving and every save have the same number, and switching to a cash game and back keeps it. Its edits and "Save as a new hand" keep it, which is how a second hand of the same tournament is built; every other hand started at `/new` is a new tournament. All digits, it is written into a PokerStars or GGPoker export as it is (with names shown) and comes back from the import, so the hands of one tournament export under one number. A loaded hand keeps its own id, an empty one included. The replay's heading never shows a number the editor made: a hand with no source is titled by the tournament's name, or "Tournament hand".
 3. *Blinds*: the currency (cash games), the small and the big blind, and "More settings".
 4. *Players*: the number of players, the hero's position, "Stacks in", the players, the hero first, and "More settings" with who the hero is.
 
