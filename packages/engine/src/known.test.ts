@@ -25,3 +25,22 @@ test("known drops every field the engine's types don't have, at every level", ()
 	expect(known(extra)).toEqual(record);
 	expect(JSON.stringify(known(extra))).not.toContain("stray");
 });
+
+test("known keeps a record's session and its two keys, and drops any other key in it (#167)", () => {
+	const [record] = parsePokerStars(fixture).hands;
+	const session = { id: "a1B2c3D4e5F6g7H8", name: "Cash, Mon 30 Nov" };
+	const withSession: HandRecord = { ...record, session };
+	expect(known(withSession)).toEqual(withSession);
+	expect(known(withSession).session).toEqual(session);
+	const extra = {
+		...record,
+		session: { ...session, kind: "cash", owner: "someone" },
+	} as unknown as HandRecord;
+	expect(known(extra).session).toEqual(session);
+	expect(Object.keys(known(extra).session ?? {}).sort()).toEqual([
+		"id",
+		"name",
+	]);
+	// A record without one gets none.
+	expect(known(record)).not.toHaveProperty("session");
+});

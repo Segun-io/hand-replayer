@@ -30,6 +30,7 @@ const RECORD_KEYS: Keys<HandRecord> = {
 	deductions: true,
 	tableName: true,
 	tournament: true,
+	session: true,
 	source: true,
 	notes: true,
 };
@@ -59,6 +60,10 @@ const TOURNAMENT_KEYS: Keys<NonNullable<HandRecord["tournament"]>> = {
 	level: true,
 	playersLeft: true,
 	payouts: true,
+};
+const SESSION_KEYS: Keys<NonNullable<HandRecord["session"]>> = {
+	id: true,
+	name: true,
 };
 const SOURCE_KEYS: Keys<NonNullable<HandRecord["source"]>> = {
 	site: true,
@@ -114,6 +119,7 @@ export function known(record: HandRecord): HandRecord {
 		showdown: record.showdown?.map((s) => pick(s, SHOWDOWN_KEYS)),
 		deductions: record.deductions?.map((d) => pick(d, DEDUCTION_KEYS)),
 		tournament: maybe(record.tournament, TOURNAMENT_KEYS),
+		session: maybe(record.session, SESSION_KEYS),
 		source: maybe(record.source, SOURCE_KEYS),
 	};
 	// Fields the record didn't have stay absent rather than `undefined`.
