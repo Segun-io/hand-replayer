@@ -194,11 +194,11 @@ describe("blinds that fill each other in", () => {
 			expect(a.problems).toEqual(b.problems);
 			expect(a.posts).toEqual(b.posts);
 		};
-		same(setBlind(newDraft(), "sb", "2"), typedBoth(newDraft(), "2", "4"));
-		same(
-			setBlind(tournament(), "bb", "25"),
-			typedBoth(tournament(), "12", "25"),
-		);
+		const cash = newDraft();
+		same(setBlind(cash, "sb", "2"), typedBoth(cash, "2", "4"));
+		// One hand typed two ways: each new hand has a tournament id of its own.
+		const t = tournament();
+		same(setBlind(t, "bb", "25"), typedBoth(t, "12", "25"));
 		// A new hand's forced posts are the usual ones for the filled amounts.
 		expect(
 			compile(setBlind(tournament(), "sb", "300")).record?.actions,
@@ -587,7 +587,8 @@ describe("the record the editor writes is the one it wrote before", () => {
 			board: {},
 			rake: 0,
 			tournament: {
-				id: "",
+				// The id the new hand was made with (issue #168).
+				id: d.tournament.id,
 				name: "Sunday Major",
 				buyIn: 1100,
 				level: 12,

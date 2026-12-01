@@ -281,8 +281,10 @@ export function handTitle(record: HandRecord, anonymize = false) {
 		title: tournament
 			? anonymize
 				? "Tournament hand"
-				: // A hand built in the editor has no tournament number.
-					tournament.id
+				: // A hand built in the editor (no source) has no tournament
+					// number of a site's: its id is one the editor made up, which
+					// is never shown (issue #168).
+					tournament.id && record.source
 					? `Tournament #${tournament.id}`
 					: tournament.name || "Tournament hand"
 			: `${blinds} cash game`,

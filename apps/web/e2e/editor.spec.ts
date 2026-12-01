@@ -241,6 +241,11 @@ test("a tournament hand with a side pot is built, noted, saved and shared, then 
 	await expect(log(page).locator("[data-note]")).toHaveText(`Note${NOTE}`);
 
 	const path = await saveNewHand(page);
+	const publicId = path.slice("/h/".length);
+	// The new tournament has an id of its own, all digits (issue #168): it is
+	// written into an export as it is, and never shown.
+	const tournamentId = (await storedHand(page, publicId)).record.tournament?.id;
+	expect(tournamentId).toMatch(/^9\d{9}$/);
 
 	// The share link, in a browser that never saw the editor.
 	const other = await browser.newContext();
@@ -271,6 +276,7 @@ test("a tournament hand with a side pot is built, noted, saved and shared, then 
 		await page.getByRole("link", { name: "Edit" }).click();
 		await page.waitForURL(/\/h\/[0-9A-Za-z]{16}\/edit$/);
 		await expect(tab(page, "Actions")).toHaveAttribute("aria-selected", "true");
+		await expect(page.locator("body")).not.toContainText(tournamentId ?? "");
 		// It opens as it was saved: at its showdown, with its note.
 		await expect(next(page)).toHaveText("Showdown");
 		await expect(log(page).locator("[data-note]")).toHaveText(`Note${NOTE}`);
@@ -302,8 +308,11 @@ test("a tournament hand with a side pot is built, noted, saved and shared, then 
 		const end = await table(page).getAttribute("data-step");
 		// When the server's copy arrives it is the hand that was saved: the
 		// replay keeps its place.
-		const publicId = path.slice("/h/".length);
 		const at = await storedAt(page, publicId);
+		// The edit kept the tournament's id.
+		expect((await storedHand(page, publicId)).record.tournament?.id).toBe(
+			tournamentId,
+		);
 		socket.release();
 		await expect(page.locator(`[data-stored-at="${at}"]`)).toBeAttached();
 		await expect(table(page)).toHaveAttribute("data-step", end ?? "");
