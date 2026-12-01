@@ -833,7 +833,7 @@ test("several hands in one paste give a list to pick from", async ({
 	page,
 }) => {
 	await replayHand(page, `${mttText}\n\n${cashText}`);
-	const picker = page.getByLabel("Hand 1 of 2");
+	const picker = page.getByLabel("Hand 1 of 2", { exact: true });
 	await expect(picker.locator("option")).toHaveText([
 		/^1 · #999000000301 · A♣︎ K♦︎$/,
 		/^2 · #999000000302 · Q♥︎ J♥︎$/,
@@ -847,7 +847,7 @@ test("several hands in one paste give a list to pick from", async ({
 	await expect(
 		page.getByRole("heading", { name: "$0.02/$0.05 cash game" }),
 	).toBeVisible();
-	await expect(page.getByLabel("Hand 2 of 2")).toBeVisible();
+	await expect(page.getByLabel("Hand 2 of 2", { exact: true })).toBeVisible();
 	await expect(table(page)).toHaveAttribute("data-step", "0");
 	await page.keyboard.press("ArrowRight");
 	await potIs(page, "$0.07");
@@ -1301,7 +1301,7 @@ test("in a GGPoker hand a folded player's cards turn up after the betting, where
 	// The second hand ends on the turn without a showdown: the folded
 	// player's cards turn up on the step that pays the pot, and its row says
 	// so after the winner.
-	await page.getByLabel("Hand 1 of 2").selectOption("1");
+	await page.getByLabel("Hand 1 of 2", { exact: true }).selectOption("1");
 	await expect(table(page)).toHaveAttribute("data-step", "0");
 	const award = buildTimeline(noShowdown).frames.length - 1;
 	expect(buildTimeline(noShowdown).frames[award].kind).toBe("award");
@@ -1348,7 +1348,7 @@ test("one paste can hold hands from both sites, and problems keep their lines", 
 	await expect(
 		page.getByText("Imported 3 hands. 3 problems in the text."),
 	).toBeVisible();
-	const picker = page.getByLabel("Hand 1 of 3");
+	const picker = page.getByLabel("Hand 1 of 3", { exact: true });
 	await expect(picker.locator("option")).toHaveText([
 		/^1 · #999000000302 · Q♥︎ J♥︎$/,
 		/^2 · #HD9990000201 · 6♠︎ 4♣︎$/,
@@ -1456,7 +1456,7 @@ test("a long paste shows its progress, can be stopped, and gives up to 2,000 han
 		page.getByText("Imported 2,000 hands. 1 problem in the text."),
 	).toBeVisible();
 	await expect(
-		page.getByLabel("Hand 1 of 2,000").locator("option"),
+		page.getByLabel("Hand 1 of 2,000", { exact: true }).locator("option"),
 	).toHaveCount(2000);
 	await page.getByRole("button", { name: "Review" }).click();
 	const row = page.getByRole("alert").getByRole("button");
