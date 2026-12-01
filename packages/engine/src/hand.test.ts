@@ -1066,9 +1066,15 @@ describe("the session a hand was played in (#167)", () => {
 		};
 		// The text, or the reason a format can't write the hand (PokerStars
 		// has no run it twice).
-		const written = (write: (r: HandRecord) => string, r: HandRecord) => {
+		// A record with no source is written with the time it is exported at,
+		// unless the caller gives one; both exports of a pair get the same.
+		const playedAt = "2026-11-30T12:00:00.000Z";
+		const written = (
+			write: (r: HandRecord, o: { playedAt: string }) => string,
+			r: HandRecord,
+		) => {
 			try {
-				return write(r);
+				return write(r, { playedAt });
 			} catch (error) {
 				return `refused: ${(error as Error).message}`;
 			}
