@@ -140,6 +140,127 @@ test("marks the streets, the bets and the raise where the thumb is at their step
 	}
 });
 
+/** Where each mark's centre is, in page pixels, by step. */
+const centres = (page: Page) =>
+	page.locator(".scrub-mark").evaluateAll((spans) =>
+		spans.map((span) => {
+			const box = span.getBoundingClientRect();
+			return {
+				step: Number((span as HTMLElement).dataset.step),
+				x: box.left + box.width / 2,
+			};
+		}),
+	);
+
+test("a click at a mark's centre goes to that mark's step", async ({
+	page,
+}) => {
+	await replayHand(page, hand);
+	const last = Number(await slider(page).getAttribute("max"));
+	for (const width of [375, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		await slider(page).scrollIntoViewIfNeeded();
+		const input = await slider(page).boundingBox();
+		if (!input) throw new Error("The scrubber has no box");
+		const y = input.y + input.height / 2;
+		for (const { step, x } of await centres(page)) {
+			// From another step: the first, or the last for the early marks.
+			const from = step < last / 2 ? last : 0;
+			await slider(page).fill(String(from));
+			await expect(table(page)).toHaveAttribute("data-step", String(from));
+			await page.mouse.click(x, y);
+			await expect(table(page)).toHaveAttribute("data-step", String(step));
+		}
+	}
+});
+
+/**
+ * The colours drawn at the given points of the page, as "r,g,b", read from
+ * a screenshot, so they are what forced colours leave on screen.
+ */
+async function colours(page: Page, points: { x: number; y: number }[]) {
+	const shot = await page.screenshot();
+	return page.evaluate(
+		async ({ png, points }) => {
+			const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+			const image = await createImageBitmap(
+				new Blob([bytes], { type: "image/png" }),
+			);
+			const canvas = new OffscreenCanvas(image.width, image.height);
+			const context = canvas.getContext("2d");
+			if (!context) throw new Error("No 2D context");
+			context.drawImage(image, 0, 0);
+			const scale = image.width / window.innerWidth;
+			return points.map(({ x, y }) => {
+				const [r, g, b] = context.getImageData(
+					Math.round(x * scale),
+					Math.round(y * scale),
+					1,
+					1,
+				).data;
+				return `${r},${g},${b}`;
+			});
+		},
+		{ png: shot.toString("base64"), points },
+	);
+}
+
+test("in forced colours the track, its fill, both marks, the thumb and the focus ring stay apart", async ({
+	page,
+}) => {
+	await page.emulateMedia({ forcedColors: "active" });
+	await replayHand(page, hand);
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.mouse.move(0, 0);
+	const flop = stepOfStreet(hand, "street", "flop");
+	const raise = stepOfAction(hand, 11);
+	const river = stepOfStreet(hand, "street", "river");
+	// On the turn raise: the flop's marks are on the fill, the river's on
+	// the rest of the track.
+	await slider(page).fill(String(raise));
+	await expect(table(page)).toHaveAttribute("data-step", String(raise));
+	const input = await slider(page).boundingBox();
+	if (!input) throw new Error("The scrubber has no box");
+	const y = input.y + input.height / 2;
+	const byStep = new Map((await centres(page)).map((m) => [m.step, m.x]));
+	const at = (step: number) => byStep.get(step) as number;
+	const flopX = at(flop);
+	const betX = at(stepOfAction(hand, 7));
+	const turnX = at(stepOfStreet(hand, "street", "turn"));
+	const [page_, fill, rest, street, action, aboveStreet, aboveAction, thumb] =
+		await colours(page, [
+			{ x: flopX, y: y - 20 }, // the page, above the track
+			{ x: (flopX + betX) / 2, y }, // the fill, between two marks
+			{ x: (at(raise) + 14 + at(river)) / 2, y }, // the track past the thumb
+			{ x: flopX, y }, // a street mark
+			{ x: betX, y }, // an action mark
+			{ x: turnX, y: y - 5 }, // a street mark's top, above the track
+			{ x: betX, y: y - 5 }, // above an action mark: the page
+			{ x: at(raise), y }, // the thumb's middle
+		]);
+	expect(new Set([page_, fill, rest, street]).size).toBe(4);
+	expect(action).toBe(street);
+	expect(aboveStreet).toBe(street);
+	expect(aboveAction).toBe(page_);
+	expect(thumb).not.toBe(page_);
+	expect(thumb).not.toBe(rest);
+	expect(thumb).not.toBe(street);
+
+	// Keyboard focus draws a ring around the input in a colour of its own
+	// on the page.
+	const left = { x: input.x - 3, y };
+	const [unfocused] = await colours(page, [left]);
+	expect(unfocused).toBe(page_);
+	await slider(page).focus();
+	await page.keyboard.press("ArrowRight");
+	await expect(table(page)).toHaveAttribute("data-step", String(raise + 1));
+	expect(
+		await slider(page).evaluate((el) => el.matches(":focus-visible")),
+	).toBe(true);
+	const [focused] = await colours(page, [left]);
+	expect(focused).not.toBe(page_);
+});
+
 test("a hand that ends before the flop has no street marks", async ({
 	page,
 }) => {

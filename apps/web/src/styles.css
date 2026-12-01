@@ -105,6 +105,44 @@ body {
 	position: relative;
 	--track: transparent;
 }
+/*
+ * Forced colours (Windows High Contrast and the like): the browser would
+ * drop the track's gradient and paint the marks' and the thumb's
+ * backgrounds in the page's colour, leaving only the thumb's edge. So the
+ * scrubber keeps its own colours there, each the system colour that stands
+ * for the role it has in the themes: the fill in Highlight (the accent),
+ * the rest of the track in GrayText (the input's edge), the marks in
+ * CanvasText (the text) and the thumb in Highlight with a Canvas ring (the
+ * page), and the focus ring in CanvasText. Marks are still told apart by
+ * height.
+ */
+@media (forced-colors: active) {
+	.scrub-track,
+	.scrub .scrubber {
+		forced-color-adjust: none;
+	}
+	.scrub-track {
+		background: linear-gradient(
+			to right,
+			Highlight calc(10px + (100% - 20px) * var(--at)),
+			GrayText calc(10px + (100% - 20px) * var(--at))
+		);
+	}
+	.scrub-mark {
+		background: CanvasText;
+	}
+	.scrub .scrubber::-webkit-slider-thumb {
+		border-color: Canvas;
+		background: Highlight;
+	}
+	.scrub .scrubber::-moz-range-thumb {
+		border-color: Canvas;
+		background: Highlight;
+	}
+	.scrub .scrubber:focus-visible {
+		outline-color: CanvasText;
+	}
+}
 
 /*
  * How far the reading of a long paste has got: the scrubber's track, with
