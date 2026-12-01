@@ -27,6 +27,8 @@ export default defineSchema({
 		bb: v.number(),
 		tableSize: v.number(),
 		tournamentId: v.optional(v.string()),
+		/** The record's `session.id`, when it has one (#167). */
+		sessionId: v.optional(v.string()),
 		playedAt: v.optional(v.string()),
 		heroPosition: v.optional(v.string()),
 		/** Who owns the hand, once there are accounts. Empty for now. */
@@ -38,7 +40,9 @@ export default defineSchema({
 		// A save sent again with the edit token it was first sent with finds
 		// the hand it made (`create`, issue #129).
 		.index("by_editTokenHash", ["editTokenHash"])
-		.index("by_tournamentId", ["tournamentId"]),
+		.index("by_tournamentId", ["tournamentId"])
+		// Indexes scoped to an owner wait until there are accounts.
+		.index("by_sessionId", ["sessionId"]),
 	/**
 	 * One document: the guard's counts across the whole deployment, kept by
 	 * the mutations that save and delete hands. See the ceilings in hands.ts.

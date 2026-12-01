@@ -363,6 +363,92 @@ describe("hands", () => {
 		expect(doc.stakes).toBe(`${cash.sb}/${cash.bb}`);
 	});
 
+	it("copies the record's session id out, and finds the hand by it (#167)", async () => {
+		const t = setup();
+		const session = { id: "a1B2c3D4e5F6g7H8", name: "Cash, Mon 30 Nov" };
+		const sessionDoc = (publicId: string) =>
+			t.run((ctx) =>
+				ctx.db
+					.query("hands")
+					.withIndex("by_publicId", (q) => q.eq("publicId", publicId))
+					.unique(),
+			);
+		const inSession = (id: string) =>
+			t.run((ctx) =>
+				ctx.db
+					.query("hands")
+					.withIndex("by_sessionId", (q) => q.eq("sessionId", id))
+					.collect(),
+			);
+
+		// Created with a session: stored with the record, and copied out.
+		const withOne = await t.action(api.hands.create, {
+			turnstileToken: PASS,
+			record: { ...cash, session },
+		});
+		expect(
+			(await t.query(api.hands.get, { publicId: withOne.publicId }))?.record,
+		).toEqual({ ...cash, session });
+		expect((await sessionDoc(withOne.publicId))?.sessionId).toBe(session.id);
+
+		// Created without one: no field at all.
+		const without = await t.action(api.hands.create, {
+			turnstileToken: PASS,
+			record: cash,
+		});
+		const plain = await sessionDoc(without.publicId);
+		expect(plain).not.toHaveProperty("sessionId");
+		expect(
+			(await t.query(api.hands.get, { publicId: without.publicId }))?.record,
+		).not.toHaveProperty("session");
+
+		expect((await inSession(session.id)).map((d) => d.publicId)).toEqual([
+			withOne.publicId,
+		]);
+
+		// Updated into the session, then out of it.
+		await t.action(api.hands.update, {
+			publicId: without.publicId,
+			editToken: without.editToken,
+			record: { ...mtt, session },
+		});
+		expect((await sessionDoc(without.publicId))?.sessionId).toBe(session.id);
+		expect((await inSession(session.id)).map((d) => d.publicId).sort()).toEqual(
+			[withOne.publicId, without.publicId].sort(),
+		);
+		await t.action(api.hands.update, {
+			publicId: withOne.publicId,
+			editToken: withOne.editToken,
+			record: cash,
+		});
+		expect(await sessionDoc(withOne.publicId)).not.toHaveProperty("sessionId");
+		expect((await inSession(session.id)).map((d) => d.publicId)).toEqual([
+			without.publicId,
+		]);
+		// Nothing else in the session but its id and name is kept.
+		await t.action(api.hands.update, {
+			publicId: without.publicId,
+			editToken: without.editToken,
+			record: { ...mtt, session: { ...session, kind: "cash" } },
+		});
+		expect(
+			(await t.query(api.hands.get, { publicId: without.publicId }))?.record,
+		).toEqual({ ...mtt, session });
+	});
+
+	it("refuses a record whose session isn't one, and stores nothing (#167)", async () => {
+		const t = setup();
+		const failed = await failure(
+			t.action(api.hands.create, {
+				turnstileToken: PASS,
+				record: { ...cash, session: { id: "short", name: "" } },
+			}),
+		);
+		expect(failed).toMatchObject({ code: "invalid" });
+		expect(JSON.stringify(failed)).toContain("session");
+		expect(await t.run((ctx) => ctx.db.query("hands").collect())).toEqual([]);
+	});
+
 	describe("an update from an editor opened on an older version", () => {
 		/** A hand saved, opened in two places, and saved from the first. */
 		async function savedTwice(t: ReturnType<typeof setup>) {

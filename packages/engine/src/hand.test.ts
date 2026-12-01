@@ -12,6 +12,7 @@ import ggRunItTwice from "./ggpoker/fixtures/run_it_twice.txt?raw";
 import ggSidePotRake from "./ggpoker/fixtures/side_pot_rake.txt?raw";
 import {
 	type Card,
+	contentKey,
 	fingerprint,
 	type HandRecord,
 	hash64,
@@ -340,6 +341,13 @@ describe("migrate and validate on hostile records", () => {
 				},
 			],
 			[
+				"a long session name",
+				{
+					...v1,
+					session: { id: "0".repeat(16), name: fill("", "🂡 ", n) },
+				},
+			],
+			[
 				"long seat names and notes",
 				{
 					...v1,
@@ -415,6 +423,9 @@ describe("fingerprint", () => {
 		expect(fingerprint(reordered)).toBe(fingerprint(hand));
 		expect(
 			fingerprint({ ...hand, source: undefined, notes: { 0: "note" } }),
+		).toBe(fingerprint(hand));
+		expect(
+			fingerprint({ ...hand, session: { id: "0".repeat(16), name: "S" } }),
 		).toBe(fingerprint(hand));
 		expect(sourceOf(hand).fingerprint).toBe(fingerprint(hand));
 	});
@@ -974,6 +985,103 @@ describe("the version 2 fields' checks", () => {
 		expect(exportGGPoker(moved(gg(ggGtowMtt))).split("\n")[0]).toMatch(
 			/ - 2026\/11\/27 20:05:13$/,
 		);
+	});
+});
+
+describe("the session a hand was played in (#167)", () => {
+	const hand = stars(psGtowCash);
+	const session = { id: "a1B2c3D4e5F6g7H8", name: "Cash, Mon 30 Nov" };
+	const withSession = (h: HandRecord): HandRecord => ({ ...h, session });
+
+	it.each<[string, unknown]>([
+		["a name", session],
+		["an empty name", { ...session, name: "" }],
+		["a name of 100 characters", { ...session, name: "n".repeat(100) }],
+		// Characters, not UTF-16 units: each of these is two.
+		["a name of 100 emoji", { ...session, name: "🂡".repeat(100) }],
+	])("is accepted with %s", (_, value) => {
+		expect(validate({ ...hand, session: value })).toEqual([]);
+		expect(
+			migrate(JSON.parse(JSON.stringify({ ...hand, session: value }))),
+		).toEqual({ ...hand, session: value });
+	});
+
+	it.each<[string, unknown]>([
+		["an id of 15 characters", { ...session, id: "a1B2c3D4e5F6g7H" }],
+		["an id of 17 characters", { ...session, id: "a1B2c3D4e5F6g7H8i" }],
+		["an id with a dash", { ...session, id: "a1B2c3D4e5F6g7-8" }],
+		[
+			"an id with a line break at its end",
+			{ ...session, id: `${session.id}\n` },
+		],
+		["an id that is a number", { ...session, id: 1234567890123456 }],
+		["no id", { name: session.name }],
+		["a name with a line feed", { ...session, name: "Two\nlines" }],
+		["a name with a carriage return", { ...session, name: "Two\rlines" }],
+		["a name with a line separator", { ...session, name: "Two\u2028lines" }],
+		["a name of 101 characters", { ...session, name: "n".repeat(101) }],
+		["a name of 101 emoji", { ...session, name: "🂡".repeat(101) }],
+		["no name", { id: session.id }],
+		["a name that is a number", { ...session, name: 7 }],
+		["a string", "a1B2c3D4e5F6g7H8"],
+		["an array", [session.id, session.name]],
+		["null", null],
+	])("is refused at path session with %s", (_, value) => {
+		expect(validateSchema({ ...hand, session: value })).toEqual([
+			{ path: "session", reason: "Invalid session" },
+		]);
+		expect(validate({ ...hand, session: value })).toEqual([
+			expect.objectContaining({ path: "session" }),
+		]);
+		expect(() => migrate({ ...hand, session: value })).toThrow("session");
+	});
+
+	it("is not needed: a version 2 record without one migrates and validates unchanged", () => {
+		for (const [, h] of all) {
+			expect(h).not.toHaveProperty("session");
+			const stored = JSON.parse(JSON.stringify(h));
+			expect(migrate(stored)).toEqual(h);
+			expect(migrate(stored)).not.toHaveProperty("session");
+			expect(validate(stored)).toEqual([]);
+		}
+	});
+
+	it("changes neither the content key nor the fingerprint", () => {
+		for (const [, h] of all) {
+			expect(contentKey(withSession(h))).toBe(contentKey(h));
+			expect(fingerprint(withSession(h))).toBe(fingerprint(h));
+			// An imported hand given a session is not edited.
+			expect(sourceOf(h).fingerprint).toBe(fingerprint(withSession(h)));
+		}
+	});
+
+	it("changes no line of either export, imported or edited", () => {
+		const edited = (h: HandRecord): HandRecord => ({
+			...withoutRaw(h),
+			tableName: "Edited",
+		});
+		const built = (h: HandRecord): HandRecord => {
+			const { source: _source, ...rest } = h;
+			return rest;
+		};
+		// The text, or the reason a format can't write the hand (PokerStars
+		// has no run it twice).
+		const written = (write: (r: HandRecord) => string, r: HandRecord) => {
+			try {
+				return write(r);
+			} catch (error) {
+				return `refused: ${(error as Error).message}`;
+			}
+		};
+		let texts = 0;
+		for (const [, h] of all)
+			for (const record of [h, withoutRaw(h), edited(h), built(h)])
+				for (const write of [exportPokerStars, exportGGPoker]) {
+					const text = written(write, record);
+					expect(written(write, withSession(record))).toBe(text);
+					if (!text.startsWith("refused")) texts++;
+				}
+		expect(texts).toBeGreaterThan(60);
 	});
 });
 

@@ -175,6 +175,7 @@ function queryFields(record: HandRecord) {
 		bb: record.bb,
 		tableSize: record.tableSize,
 		tournamentId: record.tournament?.id,
+		sessionId: record.session?.id,
 		playedAt: record.source?.playedAt,
 		heroPosition:
 			record.heroSeat === undefined

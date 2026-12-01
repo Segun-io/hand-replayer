@@ -73,6 +73,18 @@ export interface HandRecord {
 		playersLeft: number;
 		payouts: readonly number[];
 	};
+	/**
+	 * The session the hand was played in, as the user groups hands. It isn't
+	 * how the hand was played: `contentKey`, so the fingerprint, and the
+	 * exporters leave it out, and setting or changing it doesn't make an
+	 * imported hand count as edited. No importer writes one (#165, #167).
+	 */
+	session?: {
+		/** Made by the client: 16 characters of [0-9A-Za-z], random, never changed once made. */
+		id: string;
+		/** Shown to the user; one line, at most 100 characters, may be empty. */
+		name: string;
+	};
 	source?: {
 		site: string;
 		originalHandId: string;
@@ -110,7 +122,8 @@ export interface HandError {
  * name, stack, cards), actions in order, boards, showdown in order, rake and
  * its parts, and the tournament's id, name, buy-in and level. It is built from
  * those fields by name, so a key the schema doesn't know is left out, as are
- * the versions, `notes` and the tournament's `playersLeft` and `payouts`.
+ * the versions, `notes`, `session` and the tournament's `playersLeft` and
+ * `payouts`.
  *
  * `source` is left out although the exporters read it. Its `playedAt` and
  * `headerTime` are the header's time: a hand whose time is corrected is still
@@ -433,6 +446,8 @@ function firstLineStarting(text: string, prefix: string): string | undefined {
 // What `.` does not match.
 const LINE_BREAK = /[\n\r\u2028\u2029]/;
 const YEAR = /^\d{4}\/$/;
+const SESSION_ID = /^[0-9A-Za-z]{16}$/;
+const SESSION_NAME_MAX = 100;
 
 /**
  * The header's time: what `/ - (\d{4}\/.+?)\s*$/.exec(line)?.[1]` gives, in
@@ -715,6 +730,22 @@ export function validateSchema(value: unknown): HandError[] {
 				t.payouts.every(amount),
 			"tournament",
 			"Invalid tournament",
+		);
+	}
+	if (h.session !== undefined) {
+		const s = h.session;
+		check(
+			object(s) &&
+				typeof s.id === "string" &&
+				SESSION_ID.test(s.id) &&
+				typeof s.name === "string" &&
+				// Counted in characters (code points), not UTF-16 units; a name
+				// far too long in units is refused before it is counted.
+				s.name.length <= 2 * SESSION_NAME_MAX &&
+				!LINE_BREAK.test(s.name) &&
+				[...s.name].length <= SESSION_NAME_MAX,
+			"session",
+			"Invalid session",
 		);
 	}
 	if (h.deductions !== undefined)

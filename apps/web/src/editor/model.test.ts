@@ -1020,6 +1020,72 @@ describe("a saved hand opened in the editor", () => {
 	});
 });
 
+describe("a hand's session (#167)", () => {
+	// The editor shows no session and makes none; it keeps one that something
+	// else wrote, through every edit and "Save as a new hand".
+	const session = { id: "a1B2c3D4e5F6g7H8", name: "Cash, Mon 30 Nov" };
+	const built = (): HandRecord => {
+		const c = compile(tournamentHand());
+		expect(c.problems).toEqual([]);
+		return { ...(c.record as HandRecord), session };
+	};
+	const mtt = imported.find(({ name }) => name.startsWith("pokerstars_mtt"));
+	if (!mtt) throw new Error("The tournament sample is missing");
+	const fromRecords: [string, HandRecord][] = [
+		["a hand built here", built()],
+		["an imported hand", { ...mtt.record, session }],
+	];
+
+	test.each(fromRecords)("%s keeps it when compiled unchanged", (_, record) => {
+		const c = compile(draftFromRecord(record));
+		expect(c.problems).toEqual([]);
+		expect(c.record?.session).toEqual(session);
+		expect(c.record).toEqual({
+			...record,
+			seats: [...record.seats].sort((a, b) => a.seat - b.seat),
+		});
+		// Still the hand that was imported: its original text stays.
+		expect(recordToSave(c.record as HandRecord)).toBe(c.record);
+	});
+
+	test.each(fromRecords)(
+		"%s keeps it after an action is edited, and saved as a new hand",
+		(_, record) => {
+			const draft = draftFromRecord(record);
+			// The last action taken back, and another the engine lists played
+			// in its place.
+			const last = draft.actions.length - 1;
+			const cut = removeFrom(draft, last);
+			const { next } = compile(cut);
+			if (next.kind !== "act") throw new Error("Nobody is to act");
+			const other = next.legal.find((l) => l.type !== draft.actions[last].type);
+			if (!other) throw new Error("No other action to play");
+			const edited = act(cut, other.type);
+			const c = compile(edited);
+			expect(c.record).toBeDefined();
+			expect(contentKey(c.record as HandRecord)).not.toBe(contentKey(record));
+			expect(c.record?.session).toEqual(session);
+			// "Save as a new hand" and a save over the hand both send this.
+			expect(recordToSave(c.record as HandRecord).session).toEqual(session);
+			// An amount changed.
+			const bet = draft.actions.map((a) => a.type).lastIndexOf("bet");
+			if (bet !== -1) {
+				const amount = (draft.actions[bet] as { amount: number }).amount;
+				const more = compile(setAmount(draft, bet, amount + 1));
+				expect(more.record?.session).toEqual(session);
+			}
+		},
+	);
+
+	test("a new hand has none", () => {
+		const c = compile(tournamentHand());
+		expect(c.record).toBeDefined();
+		expect(c.record).not.toHaveProperty("session");
+		const again = compile(draftFromRecord(c.record as HandRecord));
+		expect(again.record).not.toHaveProperty("session");
+	});
+});
+
 describe("the unit a stack is shown in never changes the stack (review R1)", () => {
 	/**
 	 * The review's hand: a tournament at 300/600 with stacks 12,345, 20,000 and
