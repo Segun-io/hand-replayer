@@ -1601,11 +1601,19 @@ describe("the smaller findings of the review", () => {
 		}
 	});
 
-	test("R3, R4: the usual posts are accepted by the engine for short stacks, and never leave the hand stuck", () => {
-		const flop = ["2c", "3d", "4h"] as const;
-		let stuck = 0;
-		let checked = 0;
-		for (const size of [2, 3, 4, 6])
+	// One test for each table size, so that none of them runs long on a busy
+	// machine (issue #139); together they check the same 1,620 hands.
+	test.each([
+		{ size: 2, hands: 72 },
+		{ size: 3, hands: 324 },
+		{ size: 4, hands: 576 },
+		{ size: 6, hands: 648 },
+	])(
+		"R3, R4: the usual posts are accepted by the engine for short stacks, and never leave the hand stuck: $size seats",
+		({ size, hands }) => {
+			const flop = ["2c", "3d", "4h"] as const;
+			let stuck = 0;
+			let checked = 0;
 			for (let button = 1; button <= size; button += size > 4 ? 2 : 1)
 				for (const anteType of ["none", "bb", "each"] as const)
 					for (const straddle of size > 2 ? ["", "200"] : [""]) {
@@ -1648,9 +1656,11 @@ describe("the smaller findings of the review", () => {
 								expect(dealt.problems, name).toEqual([]);
 							}
 					}
-		expect(checked).toBeGreaterThan(1500);
-		expect(stuck).toBeGreaterThan(0);
-	});
+			expect(checked).toBe(hands);
+			// Heads-up there is no straddle, so no hand that can't be.
+			expect(stuck > 0).toBe(size > 2);
+		},
+	);
 
 	test("R4: an ante that takes the straddler's whole stack is a problem at the straddle", () => {
 		// The review's hand: stacks 30, 70, 10,000 and 10,000, the button on
