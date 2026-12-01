@@ -271,6 +271,11 @@ test("a tournament hand with a side pot is built, noted, saved and shared, then 
 		);
 		// Nobody but the browser that saved the hand is offered Edit.
 		await expect(viewer.getByRole("link", { name: "Edit" })).toHaveCount(0);
+		// A note is written only in the editor: the saved hand's page, on the
+		// noted action, has no note button (issue #154).
+		await expect(
+			viewer.getByRole("button", { name: /^(Add|Edit) note$/ }),
+		).toHaveCount(0);
 
 		// Back in the browser that saved it: edit the hand.
 		await page.getByRole("link", { name: "Edit" }).click();

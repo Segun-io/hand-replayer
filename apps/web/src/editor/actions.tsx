@@ -10,6 +10,7 @@ import {
 	type ReactNode,
 	useEffect,
 	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -341,13 +342,125 @@ function Row(props: ActionsProps & { row: LogRow; index: number | null }) {
 function ActionEditor(props: ActionsProps & { index: number }) {
 	const { draft, compiled, change, index, amount } = props;
 	const action = draft.actions[index];
-	const noteId = useId();
 	const amountId = useId();
 	const money = draft.game === "cash" && isMoney(draft.currency);
 	const sized = action.type === "bet" || action.type === "raise";
 	const [text, setText] = useState(
 		sized ? amountText(action.amount, money) : "",
 	);
+	// What the engine allows where this action is made.
+	const legal = useMemo(() => {
+		if (!sized || !compiled.shown) return undefined;
+		const found = legalAt(compiled.shown, compiled.postCount + index).find(
+			(l) => l.type === action.type,
+		);
+		return found && "min" in found ? found : undefined;
+	}, [sized, compiled.shown, compiled.postCount, index, action.type]);
+	const typed = parseAmount(text, money);
+	const allowed =
+		typed !== null && !!legal && typed >= legal.min && typed <= legal.max;
+	const changed = sized && typed !== action.amount;
+	// The editor opens inside the log's box: bring it into the part that shows.
+	const box = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		// Not returned: in some browsers scrolling gives back a promise.
+		box.current?.scrollIntoView({ block: "nearest" });
+	}, []);
+
+	return (
+		<div
+			ref={box}
+			className="flex flex-col gap-3 border-y border-border bg-muted px-3 py-3"
+		>
+			<NoteField draft={draft} change={change} index={index} />
+
+			{sized && (
+				<form
+					className="flex flex-col gap-1"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (allowed && changed && typed !== null)
+							change((d) => setAmount(d, index, typed));
+					}}
+				>
+					<label htmlFor={amountId} className={label}>
+						{action.type === "bet" ? "Bet" : "Raise to"}
+					</label>
+					<div className="flex gap-2">
+						<input
+							id={amountId}
+							type="text"
+							inputMode="decimal"
+							autoComplete="off"
+							aria-invalid={allowed ? undefined : true}
+							aria-describedby={`${amountId}-range`}
+							className={`${field} h-11 min-w-0 flex-1 px-3 text-sm font-semibold tabular-nums aria-invalid:border-2 aria-invalid:border-destructive`}
+							value={text}
+							onChange={(event) => setText(event.target.value)}
+						/>
+						<Button
+							type="submit"
+							variant="outline"
+							size="touch"
+							disabled={!allowed || !changed}
+						>
+							Change amount
+						</Button>
+					</div>
+					{legal &&
+						(allowed ? (
+							<p id={`${amountId}-range`} className={`${label} tabular-nums`}>
+								Min {amount(legal.min)} · Max {amount(legal.max)}
+							</p>
+						) : (
+							<ProblemText id={`${amountId}-range`}>
+								{(typed === null && commaProblem(text, money)) ||
+									`Enter an amount from ${amount(legal.min)} to ${amount(legal.max)}.`}
+							</ProblemText>
+						))}
+				</form>
+			)}
+
+			<div className="flex flex-wrap justify-between gap-2">
+				<Button
+					variant="ghost"
+					size="touch"
+					onClick={() => {
+						props.onSelect(null);
+						change((d) => removeFrom(d, index));
+					}}
+				>
+					Remove from here
+				</Button>
+				<Button
+					variant="outline"
+					size="touch"
+					onClick={() => props.onSelect(null)}
+				>
+					Done
+				</Button>
+			</div>
+		</div>
+	);
+}
+
+/**
+ * An action's note: the field, its counter and its limits (`NOTE_LENGTH`,
+ * `NOTE_UNITS`), written into the draft as it is typed (`setNote`). The
+ * action editor under a row of the log has it, and so does the preview's
+ * note dialog (`NoteDialog`); both write the same note.
+ */
+export function NoteField(props: {
+	draft: Draft;
+	change: Change;
+	/** The action's index in `draft.actions`. */
+	index: number;
+	/** The textarea's id, for a dialog that puts the focus in it. */
+	id?: string;
+}) {
+	const { draft, change, index } = props;
+	const ownId = useId();
+	const noteId = props.id ?? ownId;
 	const note = draft.notes[index] ?? "";
 	// The most the note has been in this editor, in each count: an undo may
 	// put back as much (`historyFits`).
@@ -369,6 +482,16 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 	// The field's text when an input was last measured, so that the end of a
 	// composition already measured isn't measured again.
 	const settled = useRef(note);
+	// The note may be written by the other editor of it too (the action
+	// editor's field and the preview's note dialog, issue #154): what it was
+	// written to there is the field's text as measured, or a composition
+	// that ends with the text this field last measured would be taken for
+	// one already measured and lost (review of #154, R1). A change this field
+	// made itself leaves the note as it measured it, so this changes nothing
+	// for it.
+	useLayoutEffect(() => {
+		settled.current = note;
+	}, [note]);
 	// The selection the browser said, just before, that an input of this type
 	// was made at, kept for the rest of that task, and the selection a
 	// composition started at, kept until the task after its end: where the
@@ -509,191 +632,98 @@ function ActionEditor(props: ActionsProps & { index: number }) {
 		if (box.value !== settled.current) settle(box, "insertCompositionText");
 		else setFull(null);
 	};
-	// What the engine allows where this action is made.
-	const legal = useMemo(() => {
-		if (!sized || !compiled.shown) return undefined;
-		const found = legalAt(compiled.shown, compiled.postCount + index).find(
-			(l) => l.type === action.type,
-		);
-		return found && "min" in found ? found : undefined;
-	}, [sized, compiled.shown, compiled.postCount, index, action.type]);
-	const typed = parseAmount(text, money);
-	const allowed =
-		typed !== null && !!legal && typed >= legal.min && typed <= legal.max;
-	const changed = sized && typed !== action.amount;
-	// The editor opens inside the log's box: bring it into the part that shows.
-	const box = useRef<HTMLDivElement>(null);
-	useEffect(() => {
-		// Not returned: in some browsers scrolling gives back a promise.
-		box.current?.scrollIntoView({ block: "nearest" });
-	}, []);
 
 	return (
-		<div
-			ref={box}
-			className="flex flex-col gap-3 border-y border-border bg-muted px-3 py-3"
-		>
-			<div className="flex flex-col gap-1">
-				<div className="flex items-baseline justify-between gap-2">
-					<label htmlFor={noteId} className={label}>
-						Note
-					</label>
-					<span className={`${label} tabular-nums`}>
-						{noteLength(composing ?? note)} / {NOTE_LENGTH}
-					</span>
-				</div>
-				<textarea
-					ref={area}
-					id={noteId}
-					rows={3}
-					aria-describedby={
-						tooLong ? `${noteId}-long` : full ? `${noteId}-full` : undefined
+		<div className="flex flex-col gap-1">
+			<div className="flex items-baseline justify-between gap-2">
+				<label htmlFor={noteId} className={label}>
+					Note
+				</label>
+				<span className={`${label} tabular-nums`}>
+					{noteLength(composing ?? note)} / {NOTE_LENGTH}
+				</span>
+			</div>
+			<textarea
+				ref={area}
+				id={noteId}
+				rows={3}
+				aria-describedby={
+					tooLong ? `${noteId}-long` : full ? `${noteId}-full` : undefined
+				}
+				placeholder="What to notice about this action"
+				className={`${field} w-full resize-y px-3 py-2 text-[15px] leading-[1.4] placeholder:text-muted-foreground`}
+				value={composing ?? note}
+				onChange={(event) => {
+					const box = event.target;
+					const input = event.nativeEvent as InputEvent;
+					const echo = inserted.current;
+					inserted.current = null;
+					if (echo !== null && box.value === echo) {
+						// The editor's own insert of what fits of an input.
+						const caret = box.selectionEnd;
+						settled.current = echo;
+						change((d) => setNote(d, index, echo, caret));
+						return;
 					}
-					placeholder="What to notice about this action"
-					className={`${field} w-full resize-y px-3 py-2 text-[15px] leading-[1.4] placeholder:text-muted-foreground`}
-					value={composing ?? note}
-					onChange={(event) => {
-						const box = event.target;
-						const input = event.nativeEvent as InputEvent;
-						const echo = inserted.current;
-						inserted.current = null;
-						if (echo !== null && box.value === echo) {
-							// The editor's own insert of what fits of an input.
-							const caret = box.selectionEnd;
-							settled.current = echo;
-							change((d) => setNote(d, index, echo, caret));
-							return;
-						}
-						if (input.isComposing) {
-							// A composition under way is left as it is until it
-							// ends. When it is past a limit the status line says so
-							// already, so that nothing moves when it ends, as on a
-							// click that ends it (review of #100, N6).
-							// Shortened until it fits again, the line goes (review
-							// of #100, N14).
-							setComposing(box.value);
-							const kept = fitNote(note, box.value, box.selectionEnd);
-							setFull(kept.note !== box.value ? kept.cut : null);
-						} else if (/Composition$/.test(input.inputType ?? ""))
-							composed(box);
-						else settle(box, input.inputType ?? "");
-					}}
-					onCompositionStart={(event) => {
-						const box = event.currentTarget;
-						composition.current = event.nativeEvent.isTrusted
-							? {
-									type: "insertCompositionText",
-									start: box.selectionStart,
-									end: box.selectionEnd,
-								}
-							: null;
-					}}
-					onCompositionEnd={(event) => {
-						composed(event.currentTarget);
-						const ended = composition.current;
-						setTimeout(() => {
-							if (composition.current === ended) composition.current = null;
-						});
-					}}
-				/>
-				{tooLong && (
-					<p
-						id={`${noteId}-long`}
-						className="text-[15px] leading-[1.4] text-muted-foreground"
-					>
-						<span className="font-bold text-foreground">
-							{noteLength(note) > NOTE_LENGTH
-								? `This note is longer than the editor's ${NOTE_LENGTH} characters.`
-								: "This note takes more room than the editor gives a note."}
-						</span>{" "}
-						It is kept whole as it is. A change here can only make it shorter.
-					</p>
-				)}
+					if (input.isComposing) {
+						// A composition under way is left as it is until it
+						// ends. When it is past a limit the status line says so
+						// already, so that nothing moves when it ends, as on a
+						// click that ends it (review of #100, N6).
+						// Shortened until it fits again, the line goes (review
+						// of #100, N14).
+						setComposing(box.value);
+						const kept = fitNote(note, box.value, box.selectionEnd);
+						setFull(kept.note !== box.value ? kept.cut : null);
+					} else if (/Composition$/.test(input.inputType ?? "")) composed(box);
+					else settle(box, input.inputType ?? "");
+				}}
+				onCompositionStart={(event) => {
+					const box = event.currentTarget;
+					composition.current = event.nativeEvent.isTrusted
+						? {
+								type: "insertCompositionText",
+								start: box.selectionStart,
+								end: box.selectionEnd,
+							}
+						: null;
+				}}
+				onCompositionEnd={(event) => {
+					composed(event.currentTarget);
+					const ended = composition.current;
+					setTimeout(() => {
+						if (composition.current === ended) composition.current = null;
+					});
+				}}
+			/>
+			{tooLong && (
 				<p
-					id={`${noteId}-full`}
-					role="status"
-					data-note-full={full ?? undefined}
-					className="text-[15px] leading-[1.4] text-muted-foreground empty:hidden"
+					id={`${noteId}-long`}
+					className="text-[15px] leading-[1.4] text-muted-foreground"
 				>
-					{full && (
-						<>
-							<span className="font-bold text-foreground">
-								The note is full.
-							</span>{" "}
-							{full === "length"
-								? `A note has at most ${NOTE_LENGTH} characters, so what didn't fit wasn't added.`
-								: `Its characters are joined from many parts, such as an emoji family or a letter with stacked marks, and a note holds ${NOTE_UNITS.toLocaleString("en-US")} parts, so what didn't fit wasn't added.`}
-						</>
-					)}
+					<span className="font-bold text-foreground">
+						{noteLength(note) > NOTE_LENGTH
+							? `This note is longer than the editor's ${NOTE_LENGTH} characters.`
+							: "This note takes more room than the editor gives a note."}
+					</span>{" "}
+					It is kept whole as it is. A change here can only make it shorter.
 				</p>
-			</div>
-
-			{sized && (
-				<form
-					className="flex flex-col gap-1"
-					onSubmit={(event) => {
-						event.preventDefault();
-						if (allowed && changed && typed !== null)
-							change((d) => setAmount(d, index, typed));
-					}}
-				>
-					<label htmlFor={amountId} className={label}>
-						{action.type === "bet" ? "Bet" : "Raise to"}
-					</label>
-					<div className="flex gap-2">
-						<input
-							id={amountId}
-							type="text"
-							inputMode="decimal"
-							autoComplete="off"
-							aria-invalid={allowed ? undefined : true}
-							aria-describedby={`${amountId}-range`}
-							className={`${field} h-11 min-w-0 flex-1 px-3 text-sm font-semibold tabular-nums aria-invalid:border-2 aria-invalid:border-destructive`}
-							value={text}
-							onChange={(event) => setText(event.target.value)}
-						/>
-						<Button
-							type="submit"
-							variant="outline"
-							size="touch"
-							disabled={!allowed || !changed}
-						>
-							Change amount
-						</Button>
-					</div>
-					{legal &&
-						(allowed ? (
-							<p id={`${amountId}-range`} className={`${label} tabular-nums`}>
-								Min {amount(legal.min)} · Max {amount(legal.max)}
-							</p>
-						) : (
-							<ProblemText id={`${amountId}-range`}>
-								{(typed === null && commaProblem(text, money)) ||
-									`Enter an amount from ${amount(legal.min)} to ${amount(legal.max)}.`}
-							</ProblemText>
-						))}
-				</form>
 			)}
-
-			<div className="flex flex-wrap justify-between gap-2">
-				<Button
-					variant="ghost"
-					size="touch"
-					onClick={() => {
-						props.onSelect(null);
-						change((d) => removeFrom(d, index));
-					}}
-				>
-					Remove from here
-				</Button>
-				<Button
-					variant="outline"
-					size="touch"
-					onClick={() => props.onSelect(null)}
-				>
-					Done
-				</Button>
-			</div>
+			<p
+				id={`${noteId}-full`}
+				role="status"
+				data-note-full={full ?? undefined}
+				className="text-[15px] leading-[1.4] text-muted-foreground empty:hidden"
+			>
+				{full && (
+					<>
+						<span className="font-bold text-foreground">The note is full.</span>{" "}
+						{full === "length"
+							? `A note has at most ${NOTE_LENGTH} characters, so what didn't fit wasn't added.`
+							: `Its characters are joined from many parts, such as an emoji family or a letter with stacked marks, and a note holds ${NOTE_UNITS.toLocaleString("en-US")} parts, so what didn't fit wasn't added.`}
+					</>
+				)}
+			</p>
 		</div>
 	);
 }
@@ -1049,7 +1079,10 @@ function Act(
 			if (
 				target.isContentEditable ||
 				["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
-				target.closest("[role=dialog]")
+				target.closest("[role=dialog]") ||
+				// A dialog just opened, before its focus is in it: a key typed
+				// at once is the dialog's, not the page's (issue #154).
+				document.querySelector("[role=dialog]")
 			)
 				return;
 			const key = event.key.toLowerCase();
