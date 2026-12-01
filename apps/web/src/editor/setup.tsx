@@ -272,6 +272,7 @@ export function Setup(props: {
 				<Segmented
 					legend="Kind of game"
 					name="game"
+					fit
 					value={draft.game}
 					onValue={(game) => change((d) => setGame(d, game))}
 					options={[
@@ -590,6 +591,7 @@ export function Setup(props: {
 				<Segmented
 					legend="Stacks in"
 					labelled
+					size="small"
 					name="stack-unit"
 					value={draft.stackUnit}
 					onValue={(unit) => change((d) => setStackUnit(d, unit))}

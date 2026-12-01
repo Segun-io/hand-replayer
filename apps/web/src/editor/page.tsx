@@ -823,7 +823,7 @@ function Tabs(props: {
 		<div
 			role="tablist"
 			aria-label="Editor"
-			className="mx-4 mt-4 grid grid-cols-3 border border-input bg-card sm:mx-6 lg:mx-4 lg:grid-cols-2"
+			className="grid grid-cols-3 border-b border-border lg:grid-cols-2"
 			onKeyDown={(event) => {
 				const move =
 					event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -842,12 +842,15 @@ function Tabs(props: {
 			{TABS.map((t) => {
 				const current =
 					tab === t.id || (t.id === "actions" && tab === "preview");
-				// Below 1024px only the tab itself is current.
+				// Below 1024px only the tab itself is current. The current tab is
+				// the text colour on the accent bar, which sits over the strip's
+				// hairline; the others are muted, with no fill (editor brief,
+				// "Three levels of choice").
 				const state =
 					tab === t.id
-						? "bg-muted text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:bg-primary"
+						? "text-foreground after:absolute after:inset-x-0 after:-bottom-px after:h-[3px] after:bg-primary"
 						: current
-							? "text-muted-foreground lg:bg-muted lg:text-foreground lg:after:absolute lg:after:inset-x-0 lg:after:bottom-0 lg:after:h-[3px] lg:after:bg-primary"
+							? "text-muted-foreground lg:text-foreground lg:after:absolute lg:after:inset-x-0 lg:after:-bottom-px lg:after:h-[3px] lg:after:bg-primary"
 							: "text-muted-foreground";
 				return (
 					<button
@@ -860,7 +863,7 @@ function Tabs(props: {
 							t.id === "preview" ? "editor-preview" : `editor-panel-${t.id}`
 						}
 						tabIndex={tab === t.id ? 0 : -1}
-						className={`relative flex h-[42px] items-center justify-center gap-2 border-l border-border text-sm font-semibold outline-none first:border-l-0 hover:bg-muted focus-visible:z-10 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${state} ${t.id === "preview" ? "lg:hidden" : ""}`}
+						className={`relative flex h-12 items-center justify-center gap-2 text-[15px] font-bold outline-none hover:text-foreground focus-visible:z-10 focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${state} ${t.id === "preview" ? "lg:hidden" : ""}`}
 						onClick={() => props.onTab(t.id)}
 					>
 						{t.name}
