@@ -122,12 +122,12 @@ test("/ shows the two ways with the same weight; replay opens the paste view and
 	await expect(startScreen(page)).toBeVisible();
 	// The paste box is not on the first screen any more.
 	await expect(box(page)).toHaveCount(0);
-	// The heading, one sentence and the two choices; under them, in a browser
-	// that has saved no hand, the list's heading and one sentence, and nothing
-	// else (issue #102; saved-list.spec.ts has the list's own tests).
+	// The two choices and nothing above them but a heading only screen
+	// readers are given (issue #162); under them, in a browser that has saved
+	// no hand, the list's heading and one sentence, and nothing else (issue
+	// #102; saved-list.spec.ts has the list's own tests).
 	const words = [
-		"Two ways to start",
-		"Either way the hand opens on the table, to step through one action at a time with its pot odds, SPR and equity. Nothing is saved unless you save a hand.",
+		"Start a hand",
 		REPLAY,
 		"Paste a PokerStars or GGPoker hand history and watch it back.",
 		BUILD,
@@ -153,6 +153,33 @@ test("/ shows the two ways with the same weight; replay opens the paste view and
 	await expect(
 		page.getByRole("heading", { level: 2 }).filter({ visible: true }),
 	).toHaveText([REPLAY, BUILD, "Saved hands"]);
+	// Just the two choices (issue #162): the old heading and its sentence are
+	// gone, and the page's heading is for screen readers only, drawn in no
+	// more than a pixel.
+	for (const gone of ["Two ways to start", "Either way the hand opens"])
+		await expect(page.getByText(gone)).toHaveCount(0);
+	const heading = await startScreen(page).boundingBox();
+	expect(heading?.width).toBeLessThanOrEqual(1);
+	expect(heading?.height).toBeLessThanOrEqual(1);
+	// Each choice leads with an icon, hidden from screen readers, and is still
+	// named by its title alone.
+	for (const name of [REPLAY, BUILD]) {
+		const icon = way(page, name).locator("svg[data-way-icon]");
+		await expect(icon).toBeVisible();
+		await expect(icon).toHaveAttribute("aria-hidden", "true");
+		const [iconBox, titleBox] = [
+			await icon.boundingBox(),
+			await way(page, name).locator("h2").boundingBox(),
+		];
+		expect(iconBox?.width).toBe(24);
+		// It leads: before the title, on the title's line.
+		expect((iconBox?.x ?? 0) + 24).toBeLessThan(titleBox?.x ?? 0);
+		expect(Math.abs((iconBox?.y ?? 0) - (titleBox?.y ?? 0))).toBeLessThan(4);
+	}
+	await expect(page.getByRole("main").getByRole("link")).toHaveText([
+		/^Replay a hand history/,
+		/^Build a hand/,
+	]);
 
 	// The same weight: the same box, side by side, drawn the same way.
 	const drawn = (name: string) =>
@@ -166,6 +193,8 @@ test("/ shows the two ways with the same weight; replay opens the paste view and
 				fill: style.backgroundColor,
 				edge: style.borderColor,
 				title: getComputedStyle(link.querySelector("h2") as Element).font,
+				icon: link.querySelector("svg[data-way-icon]")?.getBoundingClientRect()
+					.width,
 			};
 		});
 	const [replay, build] = [await drawn(REPLAY), await drawn(BUILD)];

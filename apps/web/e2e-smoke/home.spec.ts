@@ -88,8 +88,8 @@ test("production opens on the two ways to start, and replays a pasted hand with 
 	// view. The choices are links, so they work before the script is alive.
 	await page.goto("/");
 	await expect(
-		page.getByRole("heading", { name: "Two ways to start" }),
-	).toBeVisible();
+		page.getByRole("heading", { level: 1, name: "Start a hand" }),
+	).toBeAttached();
 	await expect(
 		page.getByRole("link", { name: "Build a hand" }),
 	).toHaveAttribute("href", "/new");
