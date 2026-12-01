@@ -14,6 +14,7 @@ import {
 	type Street,
 } from "@hand-replayer/engine";
 import { clockwiseFrom, positionNames } from "./positions";
+import { type TurnStats, turnStats } from "./turn";
 
 /**
  * What a step shows:
@@ -171,15 +172,22 @@ export type Outcome =
 	| { kind: "undecided" };
 
 /**
- * Every bet size and every set of pots the hand shows at some step. The
- * renderer keeps room for the widest of them, so the table is laid out once
- * for the hand and does not move when a large bet appears.
+ * Every bet size and every set of pots the hand shows at some step, and the
+ * to-act figures of every step. The renderer keeps room for the widest of
+ * them, so the table is laid out once for the hand and does not move when a
+ * large bet appears, nor when the to-act callout is drawn or hidden.
  */
 export interface HandAmounts {
 	/** Each amount that stands in front of a seat at some step. */
 	bets: number[];
 	/** Each list of main and side pot amounts the hand goes through. */
 	pots: number[][];
+	/**
+	 * The figures the to-act callout shows on each step (`turnStats`). The
+	 * layout keeps the callout's room beside every seat from them whether or
+	 * not the callout is drawn (issue #161).
+	 */
+	turn: TurnStats;
 }
 
 export interface Timeline {
@@ -935,6 +943,7 @@ export function buildTimeline(
 			),
 		],
 		pots: [...potLists.values()],
+		turn: turnStats({ states, frames, record }),
 	};
 
 	return {

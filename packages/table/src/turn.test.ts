@@ -6,6 +6,7 @@ import {
 } from "@hand-replayer/engine";
 import { describe, expect, it } from "vitest";
 import { drawn, type Mark, within } from "../test/drawn";
+import { crowdedHand } from "../test/hands";
 import {
 	finalTable,
 	fixtures,
@@ -336,6 +337,40 @@ describe("the callout on the table", () => {
 			}
 		}
 	});
+
+	// Issue #161: the room is the hand's, kept whether or not the callout is
+	// drawn, so turning it on or off moves nothing.
+	it.each([2, 3, 4, 5, 6, 7, 8, 9])(
+		"keeps one layout with %i seats whether it is asked for or not: the same unit, felt, seats, bets, board and callout rooms",
+		(seats) => {
+			for (const record of [
+				crowdedHand(seats, "flop", false),
+				crowdedHand(seats, "turn", true),
+			]) {
+				const timeline = buildTimeline(record);
+				const scene = sceneAt(timeline, 0);
+				for (const [width, height] of [
+					...SHAPES,
+					[1040, 648],
+					[1280, 800],
+					[360, 479],
+				])
+					for (const units of ["chips", "bb"] as const) {
+						const options: RenderOptions = { width, height, units };
+						const without = layoutFor(scene, options);
+						const withIt = layoutFor(scene, {
+							...options,
+							turn: turnStats(timeline),
+						});
+						expect(withIt).toEqual(without);
+						expect(without.fits).toBe(true);
+						// The rooms are kept without it too, beside every seat.
+						for (const seat of without.seats)
+							expect(seat.callout).toBeDefined();
+					}
+			}
+		},
+	);
 
 	it("draws nothing new when it isn't asked for", () => {
 		const timeline = buildTimeline(sidePotShowdown);

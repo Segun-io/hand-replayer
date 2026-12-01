@@ -77,11 +77,11 @@ describe("layoutTable", () => {
 				// What is drawn of a seat is in the middle of its room, with air
 				// on every side, and the plate, cards and tag are inside it.
 				expect(seat.footprint.x - seat.room.x).toBeCloseTo(0.75 * u);
-				expect(seat.footprint.y - seat.room.y).toBeCloseTo(0.65 * u);
+				expect(seat.footprint.y - seat.room.y).toBeCloseTo(0.25 * u);
 				expect(seat.room.w).toBeCloseTo(ROOM.seatW * u);
 				expect(seat.room.h).toBeCloseTo(ROOM.seatH * u);
 				expect(seat.footprint.w).toBeCloseTo(SIZE.plateW * u);
-				expect(seat.footprint.h).toBeCloseTo(13.5 * u);
+				expect(seat.footprint.h).toBeCloseTo(14.3 * u);
 				expect(seat.cards[0].y).toBeCloseTo(seat.footprint.y);
 				expect(seat.tag.y + (SIZE.tagH * u) / 2).toBeCloseTo(
 					seat.footprint.y + seat.footprint.h,
@@ -185,7 +185,7 @@ describe("layoutTable", () => {
 	it("draws every part smaller than the room it is given", () => {
 		const footprint =
 			SIZE.plateH + SIZE.holeShow + SIZE.tagDrop + SIZE.tagH / 2;
-		expect(footprint).toBeCloseTo(13.5);
+		expect(footprint).toBeCloseTo(14.3);
 		expect(SIZE.plateW).toBeLessThan(ROOM.seatW);
 		expect(footprint).toBeLessThan(ROOM.seatH);
 		// A bet marker: chip, gap and tag are no taller than its room, and a
@@ -201,6 +201,14 @@ describe("layoutTable", () => {
 		expect(3 * SIZE.noteLine + 3).toBeLessThan(ROOM.noteBand);
 		// The two cards of a hand stand on their plate.
 		expect(2 * SIZE.holeW + SIZE.holeGap).toBeLessThan(SIZE.plateW);
+		// Issue #161: the hole cards are larger than the 5.4u by 7.6u they
+		// were, against a plate of the same size, in a card's shape, and as
+		// much of each hides behind the plate as did.
+		expect(SIZE.holeW).toBeGreaterThan(5.4);
+		expect(SIZE.holeH).toBeGreaterThan(7.6);
+		expect(SIZE.plateW).toBe(18.5);
+		expect(SIZE.holeW / SIZE.holeH).toBeCloseTo(5.4 / 7.6, 2);
+		expect(SIZE.holeH - SIZE.holeShow).toBeCloseTo(7.6 - 4.9);
 	});
 
 	it("gives wider amounts their room by drawing the parts smaller, never by overlapping", () => {

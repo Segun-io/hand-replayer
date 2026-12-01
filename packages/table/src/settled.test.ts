@@ -109,12 +109,19 @@ const stable = (value: unknown) =>
 const digest = (value: unknown) =>
 	createHash("sha256").update(stable(value)).digest("hex").slice(0, 10);
 
+/**
+ * The sizes of the whole hand, less the to-act figures (`HandAmounts.turn`):
+ * they came later (issue #161), the engine's `stats()` works them out and
+ * `turn.test.ts` checks them, and they show on a step only in the callout.
+ */
+const amountsOf = ({ turn: _, ...amounts }: Timeline["amounts"]) => amounts;
+
 /** What the timeline says of the whole hand, then of each step standing still. */
 const settledParts = (timeline: Timeline): unknown[] => [
 	{
 		outcome: timeline.outcome,
 		runs: timeline.runs,
-		amounts: timeline.amounts,
+		amounts: amountsOf(timeline.amounts),
 		shownAt: timeline.shownAt,
 		faceUpFrom: timeline.faceUpFrom,
 		positions: timeline.positions,
@@ -125,7 +132,10 @@ const settledParts = (timeline: Timeline): unknown[] => [
 			step,
 			// What moves into the step, without when: the moments are motion.
 			moves: tweens.map(({ begin: _b, finish: _f, ...move }) => move),
-			scene: sceneAt(timeline, settled),
+			scene: (({ amounts, ...scene }) => ({
+				...scene,
+				amounts: amountsOf(amounts),
+			}))(sceneAt(timeline, settled)),
 		}),
 	),
 ];

@@ -19,6 +19,7 @@ import {
 } from "./draw";
 import {
 	type CalloutForm,
+	type LayoutInput,
 	layoutTable,
 	type Point,
 	type Rect,
@@ -164,10 +165,11 @@ export interface RenderOptions {
 	/**
 	 * Draws the to-act callout: the figures of the player whose turn it is,
 	 * beside that player's seat. Pass what `turnStats` gives for the hand's
-	 * timeline on every scene of it, as `plates` is passed: the layout keeps
-	 * a room for the callout beside every seat for the whole hand, so the
-	 * table may be drawn smaller with it. Left out, nothing of it is drawn
-	 * and nothing moves.
+	 * timeline on every scene of it, as `plates` is passed. The layout keeps
+	 * a room for the callout beside every seat for the whole hand whether or
+	 * not this is passed (from the hand's own figures, `HandAmounts.turn`),
+	 * so passing it or leaving it out draws or hides the callout and moves
+	 * nothing else.
 	 */
 	turn?: TurnStats;
 }
@@ -445,10 +447,17 @@ function calloutRooms(
 
 /** The layout `render` uses for a scene, for callers that need its geometry. */
 export function layoutFor(scene: Scene, options: RenderOptions): TableLayout {
+	return layoutTable(layoutInput(scene, options));
+}
+
+/** What `layoutFor` asks `layoutTable` for. */
+export function layoutInput(scene: Scene, options: RenderOptions): LayoutInput {
 	const stats = options.overlay?.stats?.length ?? 0;
-	const grid =
-		options.turn && calloutGrid(options.turn, scene, options.units ?? "chips");
-	return layoutTable({
+	// The callout's room is kept from the hand's own figures, whether or not
+	// the caller asks for the callout (`turn`): turning it on or off draws or
+	// hides it and moves nothing else (issue #161).
+	const grid = calloutGrid(scene.amounts.turn, scene, options.units ?? "chips");
+	return {
 		width: options.width,
 		height: options.height,
 		seats: scene.seats.length,
@@ -457,7 +466,7 @@ export function layoutFor(scene: Scene, options: RenderOptions): TableLayout {
 		...roomFor(scene, options.units ?? "chips"),
 		...(scene.runs && { runs: { shared: scene.runs.shared } }),
 		...(grid && { callout: calloutRooms(grid) }),
-	});
+	};
 }
 
 /**
@@ -938,9 +947,9 @@ export function render(ctx: Ctx, scene: Scene, options: RenderOptions): void {
 	// The to-act callout, beside the seat whose turn it is, in its room.
 	const figures = options.turn && turnAt(options.turn, scene);
 	const turnSlot = figures && slotBySeat.get(figures.seat);
+	// Its columns are the hand's, the ones its room was kept for.
 	const grid =
-		figures &&
-		calloutGrid(options.turn as TurnStats, scene, options.units ?? "chips");
+		figures && calloutGrid(scene.amounts.turn, scene, options.units ?? "chips");
 	if (figures && turnSlot?.callout && grid) {
 		const { room, form } = turnSlot.callout;
 		const { columns } = grid[form];

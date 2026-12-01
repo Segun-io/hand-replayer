@@ -29,31 +29,33 @@ These are the designer's picks, not the owner's:
 Everything is sized in one unit, `u`. The layout keeps a **room** for each part (`ROOM` in `layout.ts`) and draws the part smaller than its room, in its middle (`SIZE`), so every part has air around it. The unit starts at `min(width / 66, height / (60 + bands))`, the largest size at which the table's height, or the rooms of two facing seats with their bets, fill the canvas, and shrinks 3% at a time until no room touches another. The same rules lay out every shape, so the live player can be any size. "Sizes" below lists what is drawn and the room it has.
 
 - **Seats** sit on a stadium-shaped ring. The hero is at the bottom centre and the other occupied seats follow clockwise by seat number, spaced evenly along the ring. Empty chairs are not drawn. A seat that would sit beside the board slides along the ring until its bet has room.
-- **A seat** is a plate of 18.5 × 6.8u. Two hole cards (5.4 × 7.6u) stand behind its top edge with their rank and suit in the part that shows (4.9u), the action tag hangs on its bottom edge, and the dealer button sits on the plate corner nearest the felt. In a hand whose stacks leave the equity no room beside them, the equity stands on a tab of its own behind the same top edge, beside the cards (see "Sizes", where the stack line stops). Its room is 20 × 14.8u.
+- **A seat** is a plate of 18.5 × 6.8u. Two hole cards (6 × 8.4u) stand behind its top edge with their rank and suit in the part that shows (5.7u), the action tag hangs on its bottom edge, and the dealer button sits on the plate corner nearest the felt. In a hand whose stacks leave the equity no room beside them, the equity stands on a tab of its own behind the same top edge, beside the cards (see "Sizes", where the stack line stops). Its room is 20 × 14.8u.
 - **Bet marker** (chip and amount tag): inside the seat, towards the middle of the table, in a room of 12 × 3.4u that starts 1u from the seat's.
 - **Centre block**: the pot tag, 1.1u, then the board row of five slots (cards 6.4 × 9u, 0.8u apart), stacked around the centre of the table. Empty slots show as outlines. With side pots, a second line in the pot tag lists them.
 - **A hand run twice** (see "Run twice" below) keeps room in the centre block for two rows of board cards, on every step of the hand: 10.8u more than the room of one row, half of it above the usual row and half below. When the runs share no card it also keeps 3.6u on each side of the rows, for the run marks. The unit starts at `height / (70.8 + bands)` where that is the smaller, and the seats keep clear of the taller block, so nothing is laid out again when the second board appears.
 - **Room for amounts**: the layout keeps 12u for a bet marker and 26u for the pot tag, which fit a bet of six characters (`49,600`, drawn 11.6u wide) and two pots of six characters (25.9u). When a hand has a wider bet or pot line at any step, in the units being drawn, the room grows by the extra width and the unit shrinks if it must. The widths come from the font's figures (no digit is wider than 0.55em), so the layout needs no canvas. The whole hand is measured once, so the table does not move when a large bet appears. The marks of some currencies are wider than 0.55em (`€`, and the `M` and `X` of `MX$`), which the rooms don't count: with two pots in euros or pesos the pot tag can be 0.01u wider than its room (0.04px at 360px), 0.5u short of anything else. Counting them would move the layout of every such hand, so it is left as found (issue #117; `drawn.test.ts` gives the pot tag that hundredth and holds it there).
 - **Bands**: a stats strip above the table (6.4u a row) and a note band below it (14u). Each is reserved for the whole hand when the caller passes stats or the hand has notes, so the table never jumps between steps.
-- **The to-act callout** (issue #144), when the caller asks for it: a room beside every seat, towards the centre of the table, for the figures of the player whose turn it is (see "To-act callout" under Components). Each seat's room touches no other part's room; it may touch another seat's callout room, since one seat is to act at a time. The rooms are kept for the whole hand, so a crowded table is drawn smaller with the callout than without it (see "Sizes"), and nothing moves between steps. Without it, nothing is laid out differently.
+- **The to-act callout** (issue #144): a room beside every seat, towards the centre of the table, for the figures of the player whose turn it is (see "To-act callout" under Components). Each seat's room touches no other part's room; it may touch another seat's callout room, since one seat is to act at a time. The rooms are kept for the whole hand, and since issue #161 for every hand, whether the caller asks for the callout or not: there is one layout, the one #144 drew with Stats on, and turning Stats on or off draws or hides the callout and moves nothing else, on the page, in the editor's preview, in the video and on the dev route. A crowded table is drawn smaller for it than it was before #144 (see "What it costs in size" under "To-act callout"). A hand in which nobody is ever to act (everyone all in on the blinds) keeps no callout room.
+
+The units below are those of an ordinary hand, whose callout room is 31.2 × 12.4u wide and 22.5 × 17.3u narrow (issue #161; before it, without the callout's room, in brackets):
 
 | Shape | Size | `u` with 6 seats, no bands | `u` with 9 seats, no bands | Table |
 | --- | --- | --- | --- | --- |
-| 16:9 | 1920 × 1080 | 17.5px | 17px | Landscape racetrack, seats along top and bottom |
-| 9:16 | 1080 × 1920 | 15.4px | 12.9px | Upright racetrack, at most 1.85 times as tall as wide, centred |
-| 1:1 | 1080 × 1080 | 13.7px | 10.4px | Near circle |
-| Phone live player | 390 wide | 5.6px | 4.6px | Same as 9:16; with 9 seats names are 11.1px and stacks 12px |
+| 16:9 | 1920 × 1080 | 15px (17.5px) | 12.5px (17px) | Landscape racetrack, seats along top and bottom |
+| 9:16 | 1080 × 1920 | 14.1px (15.4px) | 12.1px (12.9px) | Upright racetrack, at most 1.85 times as tall as wide, centred |
+| 1:1 | 1080 × 1080 | 11.7px (13.7px) | 10.4px (10.4px) | Near circle |
+| Phone live player | 390 × 519 | 4.8px (5.6px) | 3.9px (4.6px) | Same as 9:16; with 9 seats names are 9.4px and stacks 10.1px (11.1px and 12px) |
 
 A hand run twice is drawn smaller where its taller centre block needs the room. The first figure is for runs that share the flop or the flop and turn; the second, where it differs, for a whole board run twice, whose run marks stand beside the rows:
 
 | Shape | Size | `u` with 2 seats | `u` with 6 seats | `u` with 9 seats |
 | --- | --- | --- | --- | --- |
-| 16:9 | 1920 × 1080 | 15.3px | 15.3px | 15.3px, 14.8px |
-| 9:16 | 1080 × 1920 | 16.4px | 13.6px | 12.8px, 11.7px |
-| 1:1 | 1080 × 1080 | 15.3px | 12.3px | 9.7px, 9.1px |
-| The page's phone shape | 360 × 480 | 5.5px | 4.3px, 4.2px | 4.3px, 3.9px |
+| 16:9 | 1920 × 1080 | 15.3px | 14.8px (15.3px) | 10.9px (15.3px, 14.8px) |
+| 9:16 | 1080 × 1920 | 16.4px | 13.6px | 11.4px (12.8px, 11.7px) |
+| 1:1 | 1080 × 1080 | 15.3px | 10.6px (12.3px) | 9.7px, 9.1px |
+| The page's phone shape | 360 × 480 | 5.3px (5.5px) | 4.3px, 4.1px (4.3px, 4.2px) | 3.5px (4.3px, 3.9px) |
 
-With a note band and a row of stats above the table as well (a video with everything on), a whole board run twice at nine seats measures 11.8px in 16:9, 11.7px in 9:16 and 9px in 1:1. Every case from 2 to 9 seats fits without a part touching another (`layout.test.ts`).
+With a note band and a row of stats above the table as well, a whole board run twice at nine seats measures 9.9px in 16:9 (11.8px before issue #161), 11.7px in 9:16 and 8.5px in 1:1 (9px). Every case from 2 to 9 seats fits without a part touching another (`layout.test.ts`).
 
 States:
 
@@ -133,7 +135,7 @@ The parts were made a step smaller against the felt in issue #107 (the owner: "r
 | Plate padding, left and right | 1.5u | 1.1u | −27% |
 | To-act bar, which the plate's text starts after | 0.9u | 0.8u | −11% |
 | Between a name and the position beside it | at least 1u | at least 0.7u | a name has the room it had, in its own size (4.4em beside `UTG+1`, 4em on the plate of the player to act), so no name is cut sooner |
-| Hole card | 6 × 8.4u, 5.4u showing | 5.4 × 7.6u, 4.9u showing | −10% |
+| Hole card | 6 × 8.4u, 5.4u showing | 5.4 × 7.6u, 4.9u showing; since issue #161, 6 × 8.4u, 5.7u showing | −10%, then +11% wide and +16% showing |
 | Board card | 7.2 × 10u | 6.4 × 9u | −11%, −10% |
 | Rows of a hand run twice | 5.4u above and below the one row | 4.9u | −9% |
 | Run mark | 2.8u square | 2.6u square | −7% |
@@ -144,12 +146,14 @@ The parts were made a step smaller against the felt in issue #107 (the owner: "r
 | Dealer button | radius 1.5u, its middle 0.4u inside the plate's side | radius 1.35u, 0.75u inside | −10% |
 | Note bubble | lines 3.3u apart | lines 3.1u apart | −6% |
 
+**Bigger hole cards** (issue #161). The owner asked for the hole cards a little bigger against the plate. They are the 6 × 8.4u they were before #107, now on the plate of 18.5u, with 5.7u standing above it and 2.7u behind it, as much as before. So the rank is 3.42u, and the two cards take 12.5u of the plate's width (68%, where they took 61%). The seat's room is as it was, 20 × 14.8u, so nothing else is laid out differently: the seat's footprint is 18.5 × 14.3u, with 0.25u of air above and below it in its room and 0.75u at each side. Taller than that, the cards would leave the seat's room; wider, the equity's tab (below) would cover a suit.
+
 Type, with the size in CSS pixels on the smallest ordinary table (below):
 
 | Level | Before | Now | Change | Smallest, before → now |
 | --- | --- | --- | --- | --- |
 | Card rank, board | 4.32u | 3.84u | −11% | 18.4 → 16.4px |
-| Card rank, hole card | 3.24u | 2.94u | −9% | 13.8 → 12.6px |
+| Card rank, hole card | 3.24u | 2.94u; since issue #161, 3.42u | −9%, then +16% | 13.8 → 12.6px, then 12.3px at 3.6px a unit (below) |
 | Amount (stack, pot, stats values) | 3u | 2.6u | −13% | 12.8 → 11.1px |
 | Bet (bet marker, equity) | 2.5u | 2.3u | −8% | 10.7 → 9.8px |
 | Name (names, notes) | 2.5u | 2.4u | −4%, held by the floor | 10.7 → 10.2px |
@@ -160,6 +164,8 @@ Type, with the size in CSS pixels on the smallest ordinary table (below):
 
 - **Words in mixed case** (names, notes) are at least **10px**. Their lowercase letters are then 5px tall, which is about as small as a letter can be and still be read without effort on a phone screen. Names were 10.7px, so the Name level goes to 2.4u (10.2px) and no further; 2.3u would be 9.8px.
 - **Capitals and figures** (labels, tags, amounts) are at least **8px**. They are 0.7em tall, so 5.6px, and they are short words in bold or semi-bold with wide tracking (`BTN`, `POT`, `FOLD`). The Label level was already there (1.9u, 8.1px), so it keeps its size, and the Tag level stops at the same 1.9u. **No text is set smaller than 1.9u.**
+
+**The floor and the callout's room** (issue #161). The floor was set on the table without the callout's room, and `layout.test.ts` holds it there. Since every hand keeps that room, a crowded table on a phone is drawn under it: nine seats at 360 × 479 have 3.6px a unit (labels 6.8px, names 8.6px), and eight seats 3.5px. Issue #144's PR left that price to the owner, who chose the one layout #144 drew with Stats on (issue #161), so it is now the size of a crowded table on a phone.
 
 So the figures took the full step, and names, tags and labels the little the floor leaves. A table that is drawn smaller than the ordinary one keeps the same sizes in units, as before, and its text is smaller with it: with a note band, eight seats at 360px have a unit of 4.15px (labels 7.9px, names 10px); a whole board run twice has 3.9px with five or nine seats (labels 7.4px, names 9.4px); and the smallest table the page can draw at 360px, eight seats with a note band and a whole board run twice, has 3.56px (labels 6.8px, as they were, and names 8.5px where they were 8.9px). `layout.test.ts` holds the two floors on the ordinary table.
 
@@ -186,7 +192,7 @@ A caller passes the answer on every scene of the hand (`plates` in `render`'s op
 **Where the stack line stops.** Beside a whole percent, at 10.09u. From there the stack has the line to itself and the equity has a tab (issue #117), on every plate of the hand and on every step:
 
 - **The tab** stands behind the plate's top edge, as the hole cards do, with 2.3u of it showing: the plate's surface and border, with the equity in the accent colour at 1.9u, weight 700 (the Tag level's size and weight without its tracking: it is figures). It is as wide as its text and 0.4u of padding each side, so `100%` makes it 4.9u, `44%` 4.4u and `0%` 3.3u, and it ends flush with the plate's side: the side away from the corner the dealer button has on that seat, so the two never share an end of the plate.
-- **It belongs to the cards.** An equity is the chance of the hand whose cards are face up, and only such a hand has one, so the tab stands beside those cards, where poker sites put it. The cards are 11.3u wide in the middle of a plate of 18.5u, which leaves 3.6u at each end: a tab wider than that stands in front of the outer edge of the nearer card, by up to 1.3u for `100%`. It covers only the card's margin: the suit is 0.5u clear of it and the rank is above it (`drawn.test.ts` holds both).
+- **It belongs to the cards.** An equity is the chance of the hand whose cards are face up, and only such a hand has one, so the tab stands beside those cards, where poker sites put it. The cards are 12.5u wide in the middle of a plate of 18.5u (11.3u before issue #161), which leaves 3u at each end: a tab wider than that stands in front of the outer edge of the nearer card, by up to 1.9u for `100%`. It covers only the card's margin: the suit is 0.1u clear of it and the rank is above it (`drawn.test.ts` holds both).
 - **The stack** is alone on its line of 16.3u, 15.5u on the plate of the player to act, at the Amount level. That holds every stack of up to 13 characters and some of 14: `2,000.00 CHF` (13.8u), `MX$12,345.50` (14.3u), `$1,234,518.40` (14.1u).
 
 What was weighed against the tab, and why it lost: the equity at the 1.9u floor beside the stack gains 0.85u, which holds no stack of ten characters; the stack at a smaller size shrinks the number a viewer reads most on every plate of every hand in francs, pesos and rupees, and beside `100%` it would need the floor for `2,000.00 CHF`; the equity on the name line cuts every name to four or five characters, or cuts it on the step the equity appears, and in the position's place it hides the position of exactly the players a showdown is about; and leaving the equity off the plate takes it from every hand in those three currencies and from every video, which has no table of players beside it.
@@ -408,7 +414,9 @@ Issue #144, the first half of the owner's stats mode. The brief was posted on th
 
 **When.** On a step where some seat is to act, beside that seat; nowhere between streets, at the showdown or on the award. It goes with the to-act bar (`turnAt`): while a step's move runs the bar is still on the seat it was on, and so are the callout and its figures; once the step has settled, its chips landed, the bar and the callout move to the next seat together with the step's figures. On Play a betting action's hold keeps both on the player who acted, with the figures they acted on, until the hand-off 500ms at 1× before the hold ends, and then both move together (issue #166; see "The to-act bar's hand-off" under Motion). It never fades or slides.
 
-**Asked for by the caller.** `render` draws it when its options have `turn`, what `turnStats(timeline)` gives for the hand, passed with every scene as `plates` is. Without it nothing is drawn or laid out differently: the settled pins and the screenshots are as they were. The replay page passes it while its Stats button is on (issue #145; [the replayer's brief](replayer.md), "Stats mode on the board"); the video and the editor's preview don't pass it.
+**Asked for by the caller.** `render` draws it when its options have `turn`, what `turnStats(timeline)` gives for the hand, passed with every scene as `plates` is. The replay page passes it while its Stats button is on (issue #145; [the replayer's brief](replayer.md), "Stats mode on the board"), the video passes it on every frame while its Stats switch is on (issue #160), and `/dev/table` while its switch is on; the editor's preview doesn't pass it.
+
+**One layout, on or off** (issue #161). The rooms don't depend on `turn`. The layout keeps them from the hand's own figures, which `buildTimeline` works out with `turnStats` and puts with the hand's amounts (`HandAmounts.turn`), so every scene of a hand carries them and `layoutFor` gives the same unit, felt, seats, bets, board and callout rooms with `turn` and without it (`turn.test.ts`, for 2 to 9 seats in every shape, and `drawn.test.ts` for every hand it draws). Turning Stats on or off draws or hides the callout and moves nothing else, and the editor's preview, which never draws it, is laid out as the replay is. The owner chose this (issue #161): the table as #144 drew it with Stats on, with the player's plates smaller against a bigger felt, at all times, rather than a table that changes size under the viewer. The callout's own columns come from the same figures, so the callout drawn is always the one its room was kept for. The settled pins don't cover the figures (`settled.test.ts` leaves `HandAmounts.turn` out of its digests; `turn.test.ts` checks them against the engine's `stats()`), and no settled step changed.
 
 Its sizes, in `u` (`SIZE.callout…` and `ROOM.callout…` in `layout.ts`):
 
@@ -426,7 +434,7 @@ Its sizes, in `u` (`SIZE.callout…` and `ROOM.callout…` in `layout.ts`):
 | The most its room is from the seat's | 6u |
 | How much of the seat's room it lies beside or over, at least | 4u |
 
-**What it costs in size.** A table with few seats has room for the callout as it is; a crowded one is drawn smaller. Measured on the crowded hand of `drawn.test.ts` (a bet at every seat), the unit without and with the callout:
+**What it costs in size.** A table with few seats has room for the callout as it is; a crowded one is drawn smaller, and since issue #161 it always is, Stats on or off. Measured on the crowded hand of `drawn.test.ts` (a bet at every seat), the unit as it was with Stats off before issue #161, and as it is now:
 
 | Shape | 2 seats | 6 seats | 8 seats | 9 seats |
 | --- | --- | --- | --- | --- |
@@ -435,7 +443,7 @@ Its sizes, in `u` (`SIZE.callout…` and `ROOM.callout…` in `layout.ts`):
 | The page at 360 × 479 | 5.5 → 5.3px | 4.7 → 4.1px | 4.1 → 3.5px | 4.3 → 3.5px |
 | The page on a desktop, 1040 × 648 | 8.8 → 8.8px | 8.8 → 8px | 8.8 → 6.5px | 8.5 → 6.5px |
 
-So on a phone the callout takes a crowded table under the floor in "Sizes": at 3.5px, labels are 6.7px and names 8.4px. That is the price of a room the size of a seat's beside every seat; the brief leaves to the owner whether the page's stats mode should do something else on a phone (issue #144's PR says so).
+So on a phone a crowded table is under the floor in "Sizes": at 3.5px, labels are 6.7px and names 8.4px. That is the price of a room the size of a seat's beside every seat. Issue #144's PR left it to the owner, who chose one layout over a table that changes size (issue #161).
 
 ## Dev route
 
