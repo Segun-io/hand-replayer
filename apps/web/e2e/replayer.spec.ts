@@ -279,7 +279,7 @@ for (const [name, viewport] of [
 			// The showdown's row names the hands, in the order they were shown,
 			// and the canvas's label reads the same.
 			await goTo(showdown);
-			const row = log.getByRole("button").last();
+			const row = log.locator('[aria-current="step"]');
 			await expect(row).toHaveText(
 				/^Showdown\s*a2a3a4a5 shows.*e1e2e3e4 shows/,
 			);
@@ -517,7 +517,9 @@ for (const [name, viewport] of [
 					formatRatio(stack.m),
 				);
 			await expect(
-				page.getByRole("region", { name: "Action log" }).getByRole("listitem"),
+				page
+					.getByRole("region", { name: "Action log" })
+					.locator("button:not([data-later])"),
 			).toHaveText([
 				"Preflop",
 				/^SB 250 · BB 500 · Antes 540$/,
@@ -979,8 +981,10 @@ test("a hand run twice replays both boards, with each run's winner and equity", 
 	await expect(page.getByRole("status")).toHaveText(
 		`Turn · run 1 · Step ${stepOf("street", "turn", 1) + 1} of ${total}`,
 	);
-	await expect(log.getByRole("button").last()).toHaveText(/^Turn · run 1/);
-	await expect(log.getByRole("button").last()).toContainText("Q♣︎");
+	await expect(log.locator('[aria-current="step"]')).toHaveText(
+		/^Turn · run 1/,
+	);
+	await expect(log.locator('[aria-current="step"]')).toContainText("Q♣︎");
 	await expect(table(page)).toHaveAccessibleName(/^Poker table, turn, run 1, /);
 	await expect(players).toContainText("Equity is for run 1.");
 	const first = equity({
@@ -997,7 +1001,10 @@ test("a hand run twice replays both boards, with each run's winner and equity", 
 	// The first run is paid: its winner, and half the pot left in the middle.
 	await goTo(stepOf("award", "river", 1));
 	await expect(log).toContainText("Run 1: 5e6f7a8b wins $8.07");
-	await expect(log).not.toContainText("Run 2");
+	// The second run's rows are listed, after this one, muted.
+	await expect(
+		log.locator("button:not([data-later])", { hasText: "Run 2" }),
+	).toHaveCount(0);
 	await potIs(page, "$8.08");
 	await expect(cell(page, villain, "stack")).toHaveText("$8.07");
 	await expect(page.locator(`tr[data-seat="${villain}"]`)).toContainText(
@@ -1013,8 +1020,10 @@ test("a hand run twice replays both boards, with each run's winner and equity", 
 	await expect(page.getByRole("status")).toHaveText(
 		`Turn · run 2 · Step ${stepOf("street", "turn", 2) + 1} of ${total}`,
 	);
-	await expect(log.getByRole("button").last()).toHaveText(/^Turn · run 2/);
-	await expect(log.getByRole("button").last()).toContainText("K♣︎");
+	await expect(log.locator('[aria-current="step"]')).toHaveText(
+		/^Turn · run 2/,
+	);
+	await expect(log.locator('[aria-current="step"]')).toContainText("K♣︎");
 	await expect(players).toContainText("Equity is for run 2.");
 	const second = equity({
 		hands: [
@@ -1141,6 +1150,174 @@ test("a GGPoker hand whose raked pot the two runs pay to two players says the sp
 	);
 });
 
+test("the log lists every step of the hand: later rows muted and without cards, the current one in view, and a row goes to its step", async ({
+	page,
+}) => {
+	const timeline = buildTimeline(foldShows);
+	const stepOf = (kind: string, street: string) =>
+		timeline.frames.findIndex((f) => f.kind === kind && f.street === street);
+	const flop = stepOf("street", "flop");
+	const turn = stepOf("street", "turn");
+	const river = stepOf("street", "river");
+	const showdown = timeline.frames.findIndex((f) => f.kind === "showdown");
+	const fold = timeline.frames.findIndex(
+		(f) =>
+			f.kind === "action" &&
+			foldShows.actions[f.actions[0]].type === "fold" &&
+			foldShows.actions[f.actions[0]].seat === 2,
+	);
+	const last = timeline.frames.length - 1;
+	expect(flop).toBeGreaterThan(0);
+	expect(fold).toBeGreaterThan(turn);
+	expect(showdown).toBeGreaterThan(river);
+	const slider = page.getByRole("slider", { name: "Step" });
+	const goTo = async (step: number) => {
+		await slider.fill(String(step));
+		await expect(table(page)).toHaveAttribute("data-step", String(step));
+	};
+	const log = page.getByRole("region", { name: "Action log" });
+	const rows = log.getByRole("button");
+	const current = log.locator('[aria-current="step"]');
+	/** Whether the current row is wholly inside the log's scroll box. */
+	const currentInBox = () =>
+		expect
+			.poll(() =>
+				current.evaluate((row) => {
+					const box = row.closest("ol")?.getBoundingClientRect();
+					const own = row.getBoundingClientRect();
+					return (
+						!!box && own.top >= box.top - 0.5 && own.bottom <= box.bottom + 0.5
+					);
+				}),
+			)
+			.toBe(true);
+
+	// A phone, where the log is a box of about eight rows.
+	await page.setViewportSize({ width: 390, height: 844 });
+	await replayHand(page, foldShowsText);
+
+	// The flop: every row of the hand is listed, the turn's and the river's
+	// too, and the ones after the flop are muted.
+	await goTo(flop);
+	await expect(rows).toHaveCount(timeline.frames.length);
+	await expect(rows.nth(turn)).toHaveText(/^Turn/);
+	await expect(rows.nth(river)).toHaveText(/^River/);
+	await expect(rows.nth(last)).toContainText("wins");
+	await expect(current).toHaveCount(1);
+	await expect(current).toHaveText(/^Flop/);
+	await expect(log.locator("[data-later]")).toHaveCount(last - flop);
+	for (const step of [turn, river, showdown, last])
+		await expect(rows.nth(step)).toHaveAttribute("data-later", "true");
+	await expect(rows.nth(flop - 1)).not.toHaveAttribute("data-later");
+	const colour = (step: number) =>
+		rows.nth(step).evaluate((row) => getComputedStyle(row).color);
+	expect(await colour(river)).not.toBe(await colour(flop - 1));
+
+	// No later row shows a card: not the turn's or the river's board, not the
+	// fold that shows, not the showdown's hands, which it names in words only.
+	await expect(rows.nth(flop).getByRole("img")).toHaveCount(3);
+	await expect(log.locator("[data-later]").getByRole("img")).toHaveCount(0);
+	await expect(rows.nth(fold)).toHaveText(/^Okafor folds and shows$/);
+	await expect(rows.nth(showdown)).toHaveText(
+		/^Showdown\s*Brannigan shows\s*Lindqvist mucks$/,
+	);
+	await expect(log.getByRole("img", { name: "Ace of spades" })).toHaveCount(0);
+	await expect(log.getByRole("img", { name: "Nine of hearts" })).toHaveCount(0);
+	await currentInBox();
+
+	// The last step, then back to the flop: the current row is in the box each
+	// time, not left where the box last scrolled.
+	await goTo(last);
+	await expect(log.locator("[data-later]")).toHaveCount(0);
+	await expect(rows.nth(showdown).getByRole("img")).toHaveCount(2);
+	await currentInBox();
+	await goTo(flop);
+	await expect(current).toHaveText(/^Flop/);
+	await currentInBox();
+
+	// A later row goes to its step: the table, the scrubber and the log move.
+	await rows.nth(river).click();
+	await expect(table(page)).toHaveAttribute("data-step", String(river));
+	await expect(slider).toHaveValue(String(river));
+	await expect(current).toHaveText(/^River/);
+	await expect(rows.nth(river)).not.toHaveAttribute("data-later");
+	await expect(rows.nth(river).getByRole("img")).toHaveCount(1);
+	await expect(log.locator("[data-later]")).toHaveCount(last - river);
+	// And by the keyboard.
+	await rows.nth(showdown).focus();
+	await page.keyboard.press("Enter");
+	await expect(table(page)).toHaveAttribute("data-step", String(showdown));
+	await expect(slider).toHaveValue(String(showdown));
+	await currentInBox();
+});
+
+test("a seek forward to a tall row shows all of it in the log when it fits, and its start when it doesn't, without moving the page", async ({
+	page,
+}) => {
+	// Seat 2 folds and shows on the turn. A long name wraps that row over
+	// many lines in the phone's log, which is about 288px tall.
+	const withName = (words: number): HandRecord => ({
+		...foldShows,
+		seats: foldShows.seats.map((p) =>
+			p.seat === 2 ? { ...p, name: `Okafor${" Wide".repeat(words)}` } : p,
+		),
+	});
+	const timeline = buildTimeline(foldShows);
+	const fold = timeline.frames.findIndex(
+		(f) =>
+			f.kind === "action" &&
+			foldShows.actions[f.actions[0]].type === "fold" &&
+			foldShows.actions[f.actions[0]].seat === 2,
+	);
+	expect(fold).toBeGreaterThan(8);
+	const log = page.getByRole("region", { name: "Action log" });
+	const current = log.locator('[aria-current="step"]');
+	/** The current row's top and bottom and the box's height, in the box. */
+	const place = () =>
+		current.evaluate((row) => {
+			const box = row.closest("ol") as HTMLElement;
+			const inner = box.getBoundingClientRect().top + box.clientTop;
+			const own = row.getBoundingClientRect();
+			return {
+				top: own.top - inner,
+				bottom: own.bottom - inner,
+				height: box.clientHeight,
+				pageY: window.scrollY,
+			};
+		});
+
+	await page.setViewportSize({ width: 360, height: 740 });
+	for (const [words, fits] of [
+		[50, true],
+		[120, false],
+	] as const) {
+		await replayHand(page, exportPokerStars(withName(words)));
+		const pageY = await page.evaluate(() => window.scrollY);
+		await page.getByRole("slider", { name: "Step" }).fill(String(fold));
+		await expect(table(page)).toHaveAttribute("data-step", String(fold));
+		await expect(current).toHaveText(/^Okafor( Wide)+ folds and shows/);
+		await expect
+			.poll(async () => {
+				const at = await place();
+				const tall = at.bottom - at.top;
+				// The row is as tall as the case needs: more than half the box
+				// when it fits, more than the box when it doesn't.
+				if (
+					fits ? tall <= at.height / 2 || tall > at.height : tall <= at.height
+				)
+					return `row ${tall}px in a ${at.height}px box`;
+				if (at.pageY !== pageY) return "the page scrolled";
+				if (fits)
+					return at.top >= -0.5 && at.bottom <= at.height + 0.5
+						? "in view"
+						: `row at ${at.top}–${at.bottom} of ${at.height}`;
+				return Math.abs(at.top) <= 0.5 ? "in view" : `row starts at ${at.top}`;
+			})
+			.toBe("in view");
+		await page.goto("about:blank");
+	}
+});
+
 test("a fold that shows turns the cards over at the fold; a mucked hand the text knows stays face down", async ({
 	page,
 }) => {
@@ -1173,7 +1350,7 @@ test("a fold that shows turns the cards over at the fold; a mucked hand the text
 	// and the row says so, with the cards.
 	await goTo(fold);
 	await faceUp(page).toEqual([1, 2]);
-	const row = log.getByRole("button").last();
+	const row = log.locator('[aria-current="step"]');
 	await expect(row).toHaveText(/^Okafor folds and shows/);
 	await expect(row.getByRole("img")).toHaveText(["A♠︎", "K♠︎"]);
 	await expect(table(page)).toHaveAccessibleName(
@@ -1207,7 +1384,7 @@ test("a fold that shows turns the cards over at the fold; a mucked hand the text
 		/^Showdown\s*Brannigan shows.*Lindqvist mucks$/,
 	);
 	// The winner collects, with the stacks the engine gives.
-	await expect(log.getByRole("button").last()).toHaveText(
+	await expect(log.locator('[aria-current="step"]')).toHaveText(
 		"Brannigan wins $215.00",
 	);
 	await expect(cell(page, 1, "stack")).toHaveText("$237.00");
@@ -1232,7 +1409,7 @@ test("a fold that shows turns the cards over at the fold; a mucked hand the text
 	await expect(cell(page, 5, "equity")).toHaveText("unknown");
 	await goTo(fold);
 	await faceUp(page).toEqual([1, 3]);
-	await expect(log.getByRole("button").last()).toHaveText(
+	await expect(log.locator('[aria-current="step"]')).toHaveText(
 		/^Okafor folds and shows/,
 	);
 });
@@ -1282,7 +1459,7 @@ test("in a GGPoker hand a folded player's cards turn up after the betting, where
 	// and its row says so after the hands still in. They stay to the end.
 	await goTo(showdown);
 	await faceUp(page).toEqual([1, 2]);
-	const row = log.getByRole("button").last();
+	const row = log.locator('[aria-current="step"]');
 	await expect(row).toHaveText(
 		/^Showdown\s*Brannigan shows.*Lindqvist mucks\s*Okafor shows/,
 	);
@@ -1312,7 +1489,7 @@ test("in a GGPoker hand a folded player's cards turn up after the betting, where
 	}
 	await goTo(award);
 	await faceUp(page).toEqual([1, 2]);
-	const paid = log.getByRole("button").last();
+	const paid = log.locator('[aria-current="step"]');
 	await expect(paid).toHaveText(/^Brannigan wins \$63\.00\s*Okafor shows/);
 	await expect(paid.locator("[data-hand]").getByRole("img")).toHaveText([
 		"A♠︎",
@@ -1328,7 +1505,7 @@ test("in a GGPoker hand a folded player's cards turn up after the betting, where
 	await showAllCards(page).click();
 	await goTo(award);
 	await faceUp(page).toEqual([1]);
-	await expect(log.getByRole("button").last()).toHaveText(
+	await expect(log.locator('[aria-current="step"]')).toHaveText(
 		/^Brannigan wins \$63\.00\s*Okafor shows/,
 	);
 });

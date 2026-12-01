@@ -1152,7 +1152,11 @@ export function Note({ text }: { text: string }) {
 	);
 }
 
-/** The steps so far, as words. A row goes to its step. */
+/**
+ * Every step of the hand, as words. A row goes to its step. The rows after
+ * the current step are muted and show no cards: a later street's board and
+ * the hole cards a later row names stay hidden until the replay reaches it.
+ */
 const Log = memo(function Log(props: {
 	rows: LogRow[];
 	step: number;
@@ -1160,11 +1164,23 @@ const Log = memo(function Log(props: {
 }) {
 	const { rows, step } = props;
 	const list = useRef<HTMLOListElement>(null);
-	// Follow the current step, inside the box only: the page stays put.
+	// Keep the current row in view, inside the box only: the page stays put.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: scrolls when the step changes.
 	useEffect(() => {
-		const element = list.current;
-		if (element) element.scrollTop = element.scrollHeight;
+		const box = list.current;
+		const current = box?.querySelector<HTMLElement>('[aria-current="step"]');
+		if (!box || !current) return;
+		// The list is the row's offset parent (it is positioned).
+		const top = current.offsetTop;
+		const height = current.offsetHeight;
+		const bottom = top + height;
+		// Show the row whole, with up to one row's room around it where the box
+		// has room to spare; a row taller than the box shows its start.
+		const room = Math.max(0, Math.min(height, (box.clientHeight - height) / 2));
+		if (height > box.clientHeight || top - room < box.scrollTop)
+			box.scrollTop = Math.max(0, top - room);
+		else if (bottom + room > box.scrollTop + box.clientHeight)
+			box.scrollTop = bottom + room - box.clientHeight;
 	}, [step]);
 
 	return (
@@ -1174,10 +1190,11 @@ const Log = memo(function Log(props: {
 		>
 			<ol
 				ref={list}
-				className="h-72 overflow-y-auto border border-border bg-card lg:h-auto lg:min-h-0 lg:flex-1"
+				className="relative h-72 overflow-y-auto border border-border bg-card lg:h-auto lg:min-h-0 lg:flex-1"
 			>
-				{rows.slice(0, step + 1).map((row) => {
+				{rows.map((row) => {
 					const current = row.step === step;
+					const later = row.step > step;
 					const heading = row.kind === "deal" || row.kind === "street";
 					return (
 						<li
@@ -1189,9 +1206,10 @@ const Log = memo(function Log(props: {
 							<button
 								type="button"
 								aria-current={current ? "step" : undefined}
+								data-later={later || undefined}
 								className={`relative flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left outline-none hover:bg-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${
 									heading ? label : "text-[15px] leading-[1.4]"
-								} ${current ? "bg-muted before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-primary" : ""}`}
+								} ${current ? "bg-muted before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-primary" : ""} ${later ? "text-muted-foreground" : ""}`}
 								onClick={() => props.onGoTo(row.step)}
 							>
 								{row.hands ? (
@@ -1209,9 +1227,10 @@ const Log = memo(function Log(props: {
 												className="flex min-w-0 items-center gap-1.5"
 											>
 												<span className="min-w-0 break-words">{hand.text}</span>
-												{hand.cards.map((card) => (
-													<CardFace key={card} card={card} />
-												))}
+												{!later &&
+													hand.cards.map((card) => (
+														<CardFace key={card} card={card} />
+													))}
 											</span>
 										))}
 									</span>
@@ -1221,7 +1240,7 @@ const Log = memo(function Log(props: {
 										{row.note && <Note text={row.note} />}
 									</span>
 								)}
-								{row.cards.length > 0 && (
+								{!later && row.cards.length > 0 && (
 									<span className="flex gap-1">
 										{row.cards.map((card) => (
 											<CardFace key={card} card={card} />
