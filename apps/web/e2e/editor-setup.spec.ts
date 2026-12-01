@@ -192,7 +192,7 @@ for (const width of [375, 768, 1280])
 		});
 		expect(cash.fill).not.toBe(clear);
 		expect((await look(option("Kind of game", "Tournament"))).edge).toBe(0);
-		expect(await press("Kind of game", "Cash game")).toBe(42);
+		expect(await press("Kind of game", "Cash game")).toBe(44);
 		// It is as wide as its options, not the panel.
 		const game = await page
 			.getByRole("group", { name: "Kind of game" })
@@ -211,6 +211,63 @@ for (const width of [375, 768, 1280])
 		expect(await press("Stacks in", "Big blinds")).toBe(44);
 		expect(await tooWide(page)).toEqual([]);
 	});
+
+// In forced colours a shadow isn't drawn, so the chosen option of a field
+// and of a small choice takes the system's Highlight fill instead: it must
+// still differ from the others, and not by the accent bar or an outline.
+test.describe("in forced colours", () => {
+	test.use({ forcedColors: "active" });
+
+	test("the chosen option of the kind of game and of Stacks in is shown by the system's Highlight", async ({
+		page,
+	}) => {
+		await openEditor(page);
+		const look = (group: string, name: string) =>
+			page
+				.getByRole("group", { name: group })
+				.locator("label")
+				.filter({ has: page.getByRole("radio", { name, exact: true }) })
+				.evaluate((element) => {
+					const style = getComputedStyle(element);
+					// The system colour as the browser computes it here.
+					const probe = document.createElement("div");
+					probe.style.backgroundColor = "Highlight";
+					probe.style.color = "HighlightText";
+					probe.style.setProperty("forced-color-adjust", "none");
+					document.body.append(probe);
+					const system = getComputedStyle(probe);
+					const highlight = [system.backgroundColor, system.color];
+					probe.remove();
+					return {
+						fill: style.backgroundColor,
+						text: style.color,
+						highlight,
+						bar: getComputedStyle(element, "::after").content !== "none",
+						outline: style.outlineStyle,
+					};
+				});
+		for (const [group, chosen, other] of [
+			["Kind of game", "Cash game", "Tournament"],
+			["Stacks in", "Big blinds", "USD"],
+		]) {
+			const on = await look(group, chosen);
+			const off = await look(group, other);
+			expect(on.fill).toBe(on.highlight[0]);
+			expect(on.text).toBe(on.highlight[1]);
+			expect(off.fill).not.toBe(on.fill);
+			expect(off.text).not.toBe(on.text);
+			expect(on).toMatchObject({ bar: false, outline: "none" });
+		}
+		// The choice moves with the keys, and the Highlight with it.
+		await page.getByRole("radio", { name: "Cash game" }).focus();
+		await page.keyboard.press("ArrowRight");
+		const tournament = await look("Kind of game", "Tournament");
+		expect(tournament.fill).toBe(tournament.highlight[0]);
+		expect((await look("Kind of game", "Cash game")).fill).not.toBe(
+			tournament.fill,
+		);
+	});
+});
 
 test("a new tournament asks for its name first, with the buy-in, the level, the players left and the payouts behind More settings", async ({
 	page,

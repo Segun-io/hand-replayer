@@ -205,7 +205,8 @@ export function SelectField(props: {
  * One choice of a few: radio buttons drawn joined in a row, so the arrow keys
  * move the choice. The chosen one has the raised fill and an inner edge in
  * the text colour; the accent bar is the tabs' alone (editor brief, "Three
- * levels of choice").
+ * levels of choice"). In forced colours, where a shadow is not drawn, the
+ * chosen one takes the system's Highlight fill and HighlightText.
  *
  * - `field` (the default): a field of the form, 44px tall, its options at
  *   control level. `fit` sizes it to its options instead of the width.
@@ -253,20 +254,21 @@ export function Segmented<T extends string>(props: {
 					<label
 						key={option.value}
 						title={option.title}
-						className={`relative flex cursor-pointer items-center justify-center border-l border-input whitespace-nowrap text-muted-foreground first:border-l-0 hover:bg-muted hover:text-foreground has-checked:bg-muted has-checked:text-foreground has-focus-visible:z-10 has-focus-visible:outline-solid has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring ${
+						className={`relative flex cursor-pointer items-center justify-center border-l border-input whitespace-nowrap text-muted-foreground first:border-l-0 hover:bg-muted hover:text-foreground has-checked:bg-muted has-checked:text-foreground has-focus-visible:z-10 has-focus-visible:outline-solid has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring forced-colors:has-checked:border-[color:CanvasText] forced-colors:has-checked:bg-[color:Highlight] forced-colors:has-checked:text-[color:HighlightText] forced-colors:has-checked:shadow-none forced-colors:has-checked:forced-color-adjust-none forced-colors:has-focus-visible:outline-[color:CanvasText] ${
 							small
 								? "h-[30px] px-3 text-xs font-semibold tracking-[0.06em] uppercase has-checked:shadow-[inset_0_0_0_1px_var(--foreground)]"
 								: "h-[42px] px-4 text-sm font-semibold has-checked:shadow-[inset_0_0_0_2px_var(--foreground)]"
 						}`}
 					>
 						{/*
-						 * Over the whole label, so a click and the keys reach it; for a
-						 * small one 7px past it above and below, a 44px press.
+						 * Over the whole label, so a click and the keys reach it, and
+						 * past it above and below to a 44px press: 1px over the
+						 * group's edge for a field, 7px for a small one.
 						 */}
 						<input
 							type="radio"
 							name={props.name}
-							className={`absolute inset-x-0 cursor-pointer opacity-0 ${small ? "-inset-y-[7px]" : "inset-y-0"}`}
+							className={`absolute inset-x-0 cursor-pointer opacity-0 ${small ? "-inset-y-[7px]" : "-inset-y-px"}`}
 							checked={props.value === option.value}
 							onChange={() => props.onValue(option.value)}
 						/>
