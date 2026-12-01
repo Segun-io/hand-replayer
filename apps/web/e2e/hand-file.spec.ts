@@ -91,10 +91,9 @@ test("choosing a .txt file with several hands opens the first, with the hand pic
 	await expect(
 		page.getByRole("heading", { name: "Tournament #999000301" }),
 	).toBeVisible();
-	await expect(page.getByLabel("Hand 1 of 2").locator("option")).toHaveText([
-		/^1 · #999000000301 · /,
-		/^2 · #999000000302 · /,
-	]);
+	await expect(
+		page.getByLabel("Hand 1 of 2", { exact: true }).locator("option"),
+	).toHaveText([/^1 · #999000000301 · /, /^2 · #999000000302 · /]);
 	// No problem was found in the Windows line ends.
 	await expect(page.getByText(/problems? in the text/)).toHaveCount(0);
 });
@@ -112,7 +111,7 @@ test("dropping a .txt file on the box opens its replay, and several hands give t
 	await page.getByRole("button", { name: "New hand" }).click();
 	await dropFile(page, textFile("session.txt", twoHands));
 	await expect(table(page)).toHaveAttribute("data-step", "0");
-	await expect(page.getByLabel("Hand 1 of 2")).toBeVisible();
+	await expect(page.getByLabel("Hand 1 of 2", { exact: true })).toBeVisible();
 });
 
 test("a file that isn't text is turned down with a message, and nothing changes", async ({
