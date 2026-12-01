@@ -60,6 +60,91 @@ body {
 }
 
 /*
+ * The replay's and the editor preview's scrubber (`Scrubber`, issue #159):
+ * the input draws only its thumb, and the track, its fill and the hand's
+ * marks are drawn behind it, so the thumb passes over the marks. `--at` is
+ * how far along a step is, 0 to 1; the thumb's centre is there at
+ * `10px + (100% - 20px) * at`, half the thumb in from each end, in Chromium,
+ * Firefox and WebKit alike, and the fill and every mark are put by the same
+ * rule.
+ */
+.scrub {
+	position: relative;
+}
+.scrub-track {
+	position: absolute;
+	inset-inline: 0;
+	top: 50%;
+	height: 4px;
+	margin-top: -2px;
+	pointer-events: none;
+	background: linear-gradient(
+		to right,
+		var(--primary) calc(10px + (100% - 20px) * var(--at)),
+		var(--input) calc(10px + (100% - 20px) * var(--at))
+	);
+}
+/*
+ * A street mark: a tick across the track, in the text's colour, which reads
+ * on the fill and on the rest of the track in both themes. An action mark:
+ * the same tick, shorter.
+ */
+.scrub-mark {
+	position: absolute;
+	left: calc(10px + (100% - 20px) * var(--at) - 1px);
+	width: 2px;
+	top: -5px;
+	height: 14px;
+	background: var(--foreground);
+}
+.scrub-mark[data-kind="action"] {
+	top: -2px;
+	height: 8px;
+}
+.scrub .scrubber {
+	position: relative;
+	--track: transparent;
+}
+/*
+ * Forced colours (Windows High Contrast and the like): the browser would
+ * drop the track's gradient and paint the marks' and the thumb's
+ * backgrounds in the page's colour, leaving only the thumb's edge. So the
+ * scrubber keeps its own colours there, each the system colour that stands
+ * for the role it has in the themes: the fill in Highlight (the accent),
+ * the rest of the track in GrayText (the input's edge), the marks in
+ * CanvasText (the text) and the thumb in Highlight with a Canvas ring (the
+ * page), and the focus ring in CanvasText. Marks are still told apart by
+ * height.
+ */
+@media (forced-colors: active) {
+	.scrub-track,
+	.scrub .scrubber {
+		forced-color-adjust: none;
+	}
+	.scrub-track {
+		background: linear-gradient(
+			to right,
+			Highlight calc(10px + (100% - 20px) * var(--at)),
+			GrayText calc(10px + (100% - 20px) * var(--at))
+		);
+	}
+	.scrub-mark {
+		background: CanvasText;
+	}
+	.scrub .scrubber::-webkit-slider-thumb {
+		border-color: Canvas;
+		background: Highlight;
+	}
+	.scrub .scrubber::-moz-range-thumb {
+		border-color: Canvas;
+		background: Highlight;
+	}
+	.scrub .scrubber:focus-visible {
+		outline-color: CanvasText;
+	}
+}
+
+/*
  * How far the reading of a long paste has got: the scrubber's track, with
  * no thumb.
  */
