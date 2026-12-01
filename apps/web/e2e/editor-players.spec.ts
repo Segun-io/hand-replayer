@@ -8,6 +8,7 @@ import {
 	type Page,
 	test,
 } from "@playwright/test";
+import { namePlayers, sixNamedPlayers } from "./editor-hand";
 import { CLOUDFLARE_WAIT, saveInDialog, TEST_TOKEN } from "./person-check";
 import { BACKEND } from "./servers";
 
@@ -43,6 +44,16 @@ const rows = (page: Page) => setup(page).locator("li[data-seat]");
 const composer = (page: Page) => page.getByRole("region", { name: "Next" });
 const next = (page: Page) => composer(page).locator("[data-next]");
 const tab = (page: Page, name: string) => page.getByRole("tab", { name });
+/** Opens the Players section's More settings, where the Hero select is. */
+const openHeroPicker = (page: Page) =>
+	setup(page)
+		.getByRole("button", { name: "More settings for the players" })
+		.click();
+/** A row's remove button, by the record's seat. */
+const removeSeat = (page: Page, seat: number) =>
+	setup(page)
+		.locator(`li[data-seat="${seat}"]`)
+		.getByRole("button", { name: /^Remove / });
 
 /** The rows of the Players section, as the form shows them. */
 const shown = (page: Page) =>
@@ -168,6 +179,10 @@ test("a six-player cash hand is built from the hero's position at 360px by keybo
 	await page.setViewportSize({ width: 360, height: 740 });
 	await page.goto("/new");
 	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+	// Six players, chosen by keyboard.
+	await tabTo(page, field(page, "Number of players"));
+	await page.keyboard.press("6");
+	await expect(field(page, "Number of players")).toHaveValue("6");
 
 	// A new hand starts from the hero, who is on the button.
 	const position = field(page, "Hero's position");
@@ -180,7 +195,8 @@ test("a six-player cash hand is built from the hero's position at 360px by keybo
 		"SB",
 		"BB",
 	]);
-	await expect(field(page, "Hero")).toHaveValue("1");
+	// Who the hero is is behind More settings (issue #152).
+	await expect(field(page, "Hero")).toHaveCount(0);
 	await expect(setup(page).locator("[data-button-on]")).toHaveText(
 		"The hero is on the button.",
 	);
@@ -194,8 +210,9 @@ test("a six-player cash hand is built from the hero's position at 360px by keybo
 	await tabTo(page, position);
 	await page.keyboard.press("c");
 	await expect(position).toHaveValue("CO");
+	// A player with no name is named by position.
 	await expect(setup(page).locator("[data-button-on]")).toHaveText(
-		"The button is on Player 2.",
+		"The button is on the BTN.",
 	);
 	// The hero's row is first, and the others follow as they sit.
 	expect(await shown(page)).toEqual(
@@ -203,7 +220,7 @@ test("a six-player cash hand is built from the hero's position at 360px by keybo
 			seat: i + 1,
 			position: name,
 			hero: i === 0,
-			name: `Player ${i + 1}`,
+			name: "",
 		})),
 	);
 
@@ -350,8 +367,9 @@ test("a saved hand with gaps between its seats is shown by position from the her
 	}));
 	expect(await shown(page)).toEqual(asLoaded);
 	await expect(field(page, "Hero's position")).toHaveValue("BTN");
+	await openHeroPicker(page);
 	await expect(field(page, "Hero")).toHaveValue("7");
-	await expect(field(page, "Seats at the table")).toHaveValue("9");
+	await expect(field(page, "Number of players")).toHaveValue("9");
 	await expect(setup(page).locator("[data-empty-seats]")).toContainText(
 		"2 empty seats",
 	);
@@ -396,7 +414,7 @@ test("a saved hand with gaps between its seats is shown by position from the her
 		"1 empty seat",
 	);
 	// Removing them leaves the others where they are.
-	await setup(page).getByRole("button", { name: "Remove Player 8" }).click();
+	await removeSeat(page, 5).click();
 	expect((await shown(page)).map((row) => row.seat)).toEqual(order);
 
 	// A player who acted leaves: their first action stays listed, by name,
@@ -446,25 +464,25 @@ test("a saved hand with one empty seat: a player added and removed, and a seat m
 	await setup(page).getByRole("button", { name: "Add player" }).click();
 	expect(await shown(page)).toEqual([
 		{ ...asLoaded[0], position: "HJ" },
-		{ seat: 1, position: "CO", hero: false, name: "Player 6" },
+		{ seat: 1, position: "CO", hero: false, name: "" },
 		...asLoaded.slice(1),
 	]);
 	await expect(field(page, "Hero's position")).toHaveValue("HJ");
 	await expect(buttonOn).toHaveText(`The button is on ${name(2)}.`);
 	await expect(setup(page).locator("[data-empty-seats]")).toHaveCount(0);
 	// And removed again: the hand is as it was loaded.
-	await setup(page).getByRole("button", { name: "Remove Player 6" }).click();
+	await removeSeat(page, 1).click();
 	expect(await shown(page)).toEqual(asLoaded);
 	await expect(field(page, "Hero's position")).toHaveValue("CO");
 
 	// One seat more brings a player, who sits in the seat added; one seat
 	// fewer takes that seat and its player, whatever was typed for them.
-	await field(page, "Seats at the table").selectOption("7");
+	await field(page, "Number of players").selectOption("7");
 	expect((await shown(page)).map((row) => row.seat)).toEqual([
 		6, 7, 2, 3, 4, 5,
 	]);
 	await field(page, "Name of the CO").fill("Somebody new");
-	await field(page, "Seats at the table").selectOption("6");
+	await field(page, "Number of players").selectOption("6");
 	expect(await shown(page)).toEqual(asLoaded);
 	await expect(setup(page).locator("[data-empty-seats]")).toContainText(
 		"1 empty seat",
@@ -518,6 +536,7 @@ test("a saved hand whose player on the button is removed: the button stays on th
 		[],
 	);
 	// With another hero the line only says where the button is.
+	await openHeroPicker(page);
 	await field(page, "Hero").selectOption({ label: name(1) });
 	await expect(field(page, "Hero's position")).toHaveValue("SB");
 	await expect(buttonOn).toHaveText("The button is on an empty seat.");
@@ -529,6 +548,7 @@ test("a player removed by mistake can be put back at 360px by keyboard, with wha
 	await page.setViewportSize({ width: 360, height: 740 });
 	await page.goto("/new");
 	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
+	await sixNamedPlayers(page);
 	const left = setup(page).locator("[data-left]");
 	const problems = page.getByRole("region", { name: "Hand so far" });
 	// A name as long as a name can be, for the player after under the gun.
@@ -604,8 +624,30 @@ test("a smaller table says who left it and offers them back, until something els
 	await page.goto("/new");
 	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
 	const left = setup(page).locator("[data-left]");
-	const seats = field(page, "Seats at the table");
+	const seats = field(page, "Number of players");
 	await seats.selectOption("9");
+	// Players with no name are counted (issue #152).
+	await expect(rows(page)).toHaveCount(9);
+	await seats.selectOption("6");
+	await expect(left).toHaveText(
+		"3 players with no name left the table.Put them back",
+	);
+	await seats.selectOption("5");
+	await expect(left).toHaveText(
+		"4 players with no name left the table.Put them back",
+	);
+	await left.getByRole("button", { name: "Put them back" }).click();
+	await expect(rows(page)).toHaveCount(9);
+	await expect(seats).toHaveValue("9");
+	await seats.selectOption("8");
+	await expect(left).toHaveText(
+		"A player with no name left the table.Put a player with no name back",
+	);
+	await left
+		.getByRole("button", { name: "Put a player with no name back" })
+		.click();
+	// Named, they are named.
+	await namePlayers(page);
 	const nine = await shown(page);
 	expect(nine.map((row) => row.name)).toEqual(
 		[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `Player ${n}`),

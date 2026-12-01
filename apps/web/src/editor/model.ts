@@ -437,11 +437,44 @@ const postsAreStandard = (
 	record: PostFields,
 ): boolean => samePosts(posts, standardPosts(record));
 
-/** A new hand: a six-handed cash game that is valid as it stands. */
+/**
+ * The name each player has in the record, by seat: the name typed, or for a
+ * player with none, in seat order, "Villain 1", "Villain 2", … and "Hero"
+ * for the hero, each one no other player has (issue #152). Two players who
+ * typed the same name keep it: that is a problem `compile` shows.
+ */
+export function recordNames(draft: Draft): Record<number, string> {
+	const typed = draft.seats.filter((s) => s.name.trim());
+	const taken = new Set(typed.flatMap((s) => [s.name, s.name.trim()]));
+	const names: Record<number, string> = {};
+	let villain = 1;
+	const nextVillain = () => {
+		while (taken.has(`Villain ${villain}`)) villain++;
+		return `Villain ${villain++}`;
+	};
+	for (const s of [...draft.seats].sort(bySeat)) {
+		if (s.name.trim()) {
+			names[s.seat] = s.name;
+			continue;
+		}
+		const name =
+			s.seat === draft.heroSeat && !taken.has("Hero") ? "Hero" : nextVillain();
+		taken.add(name);
+		names[s.seat] = name;
+	}
+	return names;
+}
+
+/**
+ * A new hand: an eight-handed cash game that is valid as it stands. Nobody
+ * has a name, the hero included: the record calls the hero "Hero" and the
+ * others "Villain 1", "Villain 2", … (`recordNames`), and the name fields say
+ * so in their placeholders.
+ */
 export function newDraft(): Draft {
 	return {
 		game: "cash",
-		tableSize: 6,
+		tableSize: 8,
 		currency: "USD",
 		sb: "0.50",
 		bb: "1",
@@ -459,9 +492,9 @@ export function newDraft(): Draft {
 			payouts: "",
 		},
 		stackUnit: "bb",
-		seats: [1, 2, 3, 4, 5, 6].map((seat) => ({
+		seats: [1, 2, 3, 4, 5, 6, 7, 8].map((seat) => ({
 			seat,
-			name: `Player ${seat}`,
+			name: "",
 			stack: "100",
 			stackIn: "bb",
 			cards: null,
@@ -892,14 +925,16 @@ export function compile(draft: Draft): Compiled {
 		else rake = n;
 	}
 	const names = new Set<string>();
+	const given = recordNames(draft);
 	const seats = draft.seats.map((s) => {
-		// The name goes into the record as it is: a loaded hand's names are
-		// part of its fingerprint. The form trims a name when its field is left.
-		const { name } = s;
-		if (!name.trim()) setup(`seat-${s.seat}-name`, "Enter a name.");
-		else if (names.has(name))
+		// A typed name goes into the record as it is: a loaded hand's names
+		// are part of its fingerprint. The form trims a name when its field is
+		// left. A player with no name gets one no other player has.
+		const typed = s.name.trim() ? s.name : null;
+		if (typed !== null && names.has(typed))
 			setup(`seat-${s.seat}-name`, "Two players can't have the same name.");
-		names.add(name);
+		if (typed !== null) names.add(typed);
+		const name = typed ?? given[s.seat];
 		// The stack is the amount it was typed as, in the unit it was typed in.
 		// Without a big blind, a stack in big blinds waits for it.
 		const stack =
@@ -1536,14 +1571,12 @@ function compacted(draft: Draft): Draft {
 	return renumbered(based, new Map(seats.map((s, i) => [s.seat, i + 1])));
 }
 
+/** A new player has no name: the record names them (`recordNames`). */
 const blankSeat = (draft: Draft, seat: number): SeatDraft => {
-	const taken = new Set(draft.seats.map((s) => s.name));
-	let number = draft.seats.length + 1;
-	while (taken.has(`Player ${number}`)) number++;
 	const first = draft.seats[0];
 	return {
 		seat,
-		name: `Player ${number}`,
+		name: "",
 		stack: first?.stack ?? "",
 		stackIn: first?.stackIn ?? draft.stackUnit,
 		cards: null,
@@ -1705,7 +1738,8 @@ export function removePlayer(draft: Draft, seat: number): Draft {
 }
 
 /**
- * Seats at the table. More seats come with a player each: in a loaded hand
+ * The number of players ("Seats at the table" before issue #152, and still the
+ * record's `tableSize`). More seats come with a player each: in a loaded hand
  * the player sits in the seat that was added, and in a hand built here in
  * the next seat after the players (`addPlayer`), which keeps it seated in
  * order.
@@ -1856,7 +1890,12 @@ export function setPosition(draft: Draft, position: string): Draft {
 	return postsState(draft).kind === "kept" ? repost(draft) : draft;
 }
 
-/** Who the hero is, or nobody. It changes only that: no seat moves. */
+/**
+ * Who the hero is, or nobody. It changes only that: no seat moves and no name
+ * changes. A new hand's players have no name, so the record calls whoever is
+ * the hero "Hero" (`recordNames`), and a name a player typed stays theirs
+ * (issue #152).
+ */
 export const setHero = (draft: Draft, heroSeat: number | null): Draft => ({
 	...draft,
 	heroSeat,

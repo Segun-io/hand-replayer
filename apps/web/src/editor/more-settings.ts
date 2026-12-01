@@ -2,15 +2,16 @@ import type { Draft } from "./model";
 
 /**
  * "More settings": what the setup form keeps behind a disclosure in its
- * Blinds and Tournament sections (`docs/design/editor.md`, "Setup: what is
+ * Tournament, Blinds and Players sections (`docs/design/editor.md`, "Setup: what is
  * asked first"). Whether one is open is the page's to know, not the draft's:
  * everything here only reads a draft.
  */
-export type More = "blinds" | "tournament";
+export type More = "blinds" | "tournament" | "players";
 
 /** The places (`Place.id`) of the fields each one holds. */
 const PLACES: Record<More, readonly string[]> = {
 	blinds: ["anteType", "ante", "straddle", "rake"],
+	players: ["hero"],
 	tournament: [
 		"tournament-buyIn",
 		"tournament-level",
@@ -29,6 +30,7 @@ export const moreHolds = (which: More, place: string) =>
 /** The settings a closed section holds, by name, when none of them is set. */
 export function moreNames(draft: Draft, which: More): string {
 	if (which === "tournament") return "Buy-in, level, players left and payouts";
+	if (which === "players") return "Who the hero is";
 	return draft.game === "cash"
 		? "Ante, straddle and rake"
 		: "Ante and straddle";
@@ -57,6 +59,8 @@ export function moreSet(draft: Draft, which: More): string[] {
 			...(draft.game === "cash" ? part("rake", draft.rake) : []),
 		];
 	}
+	// A new hand has a hero, its first player, whom the rows show first.
+	if (which === "players") return draft.heroSeat === null ? ["no hero"] : [];
 	if (draft.game !== "tournament") return [];
 	const t = draft.tournament;
 	// Counted as `compile` reads them.

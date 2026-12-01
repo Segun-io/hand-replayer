@@ -589,7 +589,8 @@ describe("adding and removing players", () => {
 			"P3",
 			"P4",
 			"P5",
-			"Player 6",
+			// A new player has no name (issue #152).
+			"",
 		]);
 		expect(inOrder(back)).toBe(true);
 		expect(compile(back).problems).toEqual([]);
@@ -1095,7 +1096,8 @@ describe("a loaded hand keeps its own seats", () => {
 			"P2",
 			"P3",
 			"P4",
-			"Player 6",
+			// A new player has no name (issue #152).
+			"",
 			"P5",
 		]);
 		// The hero keeps the cutoff: the button is still on the next player.
@@ -1266,9 +1268,8 @@ describe("a loaded hand: edits that cancel out give the record that was loaded",
 		);
 		expect(small.seats).toHaveLength(d.seats.length + 1);
 		expect(small.heroSeat).not.toBeNull();
-		expect(small.seats.find((s) => s.seat === small.heroSeat)?.name).toMatch(
-			/^Player \d$/,
-		);
+		// The new player, who has no name (issue #152).
+		expect(small.seats.find((s) => s.seat === small.heroSeat)?.name).toBe("");
 		expect(Math.max(...small.seats.map((s) => s.seat))).toBeLessThanOrEqual(
 			size,
 		);

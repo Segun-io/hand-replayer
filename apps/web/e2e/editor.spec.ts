@@ -7,6 +7,7 @@ import {
 	type Page,
 	test,
 } from "@playwright/test";
+import { namePlayers, sixNamedPlayers } from "./editor-hand";
 import { openPaste, startScreen } from "./paste";
 import { CLOUDFLARE_WAIT, saveInDialog, TEST_TOKEN } from "./person-check";
 import { BACKEND } from "./servers";
@@ -58,11 +59,15 @@ async function openMoreSettings(page: Page) {
 	await expect(more).toHaveAttribute("aria-expanded", "true");
 }
 
-/** Opens the editor on a new hand and waits until it is alive. */
+/**
+ * Opens the editor on a new hand, waits until it is alive, and makes the hand
+ * six players named "Player 1" to "Player 6", as these tests were written for.
+ */
 async function openEditor(page: Page) {
 	await page.goto("/new");
 	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
 	await expect(tab(page, "Setup")).toHaveAttribute("aria-selected", "true");
+	await sixNamedPlayers(page);
 }
 
 /** Presses one of the composer's action buttons, by its whole name. */
@@ -93,7 +98,8 @@ async function pick(page: Page, cards: string[], confirm: string) {
  */
 async function setUpTournament(page: Page) {
 	await page.getByRole("radio", { name: "Tournament" }).check();
-	await field(page, "Seats at the table").selectOption("8");
+	await field(page, "Number of players").selectOption("8");
+	await namePlayers(page);
 	await field(page, "Small blind").fill("100");
 	await field(page, "Big blind").fill("200");
 	await openMoreSettings(page);
@@ -103,7 +109,11 @@ async function setUpTournament(page: Page) {
 	const stacks: Record<number, string> = { 3: "15000", 4: "3000", 6: "20000" };
 	for (let seat = 1; seat <= 8; seat++)
 		await field(page, `Stack of Player ${seat}`).fill(stacks[seat] ?? "10000");
-	// The hero is the sixth player: the lojack, five from the button.
+	// The hero is the sixth player: the lojack, five from the button. Who the
+	// hero is is behind the Players section's More settings.
+	await page
+		.getByRole("button", { name: "More settings for the players" })
+		.click();
 	await field(page, "Hero").selectOption({ label: "Player 6" });
 	await expect(field(page, "Hero's position")).toHaveValue("LJ");
 	await page.getByRole("button", { name: /^Cards of Player 6/ }).click();
@@ -529,7 +539,9 @@ test("undo takes back the last thing, and a hand that ends by folds awards the p
 });
 
 test("leaving with unsaved changes asks first", async ({ page }) => {
-	await openEditor(page);
+	// The new hand as it opens: `openEditor` would change it.
+	await page.goto("/new");
+	await expect(page.locator('[data-editor-ready="true"]')).toBeVisible();
 	// Untouched, the page just leaves: the wordmark goes to the start screen.
 	await page.getByRole("link", { name: "Hand Replayer" }).click();
 	await expect(startScreen(page)).toBeVisible();

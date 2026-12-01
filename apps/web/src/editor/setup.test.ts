@@ -473,6 +473,18 @@ describe("More settings", () => {
 		expect(moreHolds("tournament", "tournament-name")).toBe(false);
 		for (const outside of ["sb", "bb", "currency", "posts", "players"])
 			expect(moreHolds("blinds", outside)).toBe(false);
+		// Players: only who the hero is (issue #152).
+		expect(moreHolds("players", "hero")).toBe(true);
+		for (const outside of ["tableSize", "button", "players", "seat-2-name"])
+			expect(moreHolds("players", outside)).toBe(false);
+	});
+
+	test("Players' More settings holds who the hero is, and says when there is none", () => {
+		const d = newDraft();
+		expect(moreNames(d, "players")).toBe("Who the hero is");
+		expect(moreSet(d, "players")).toEqual([]);
+		expect(moreSet({ ...d, heroSeat: 4 }, "players")).toEqual([]);
+		expect(moreSet({ ...d, heroSeat: null }, "players")).toEqual(["no hero"]);
 	});
 
 	test.each(imported)(
@@ -483,7 +495,11 @@ describe("More settings", () => {
 			const before = JSON.stringify(d);
 			// Everything the form reads to draw the two disclosures and the
 			// blinds, open or closed.
-			for (const which of ["blinds", "tournament"] satisfies More[]) {
+			for (const which of [
+				"blinds",
+				"tournament",
+				"players",
+			] satisfies More[]) {
 				moreNames(d, which);
 				moreSet(d, which);
 			}
@@ -535,23 +551,25 @@ describe("the record the editor writes is the one it wrote before", () => {
 		const c = compile(d);
 		expect(c.problems).toEqual([]);
 		expect(validate(c.record as HandRecord)).toEqual([]);
+		// The hero is "Hero", and the players with no name are named in
+		// seat order (issue #152).
 		const seat = (n: number) => ({
 			seat: n,
-			name: `Player ${n}`,
+			name: n === 1 ? "Hero" : `Villain ${n - 1}`,
 			stack: 20000,
 		});
 		expect(c.record).toEqual({
 			version: 2,
 			schemaVersion: 2,
 			game: "NLHE",
-			tableSize: 6,
+			tableSize: 8,
 			sb: 100,
 			bb: 200,
 			ante: 25,
 			anteType: "bb",
 			straddle: 400,
 			currency: "chips",
-			seats: [1, 2, 3, 4, 5, 6].map(seat),
+			seats: [1, 2, 3, 4, 5, 6, 7, 8].map(seat),
 			buttonSeat: 1,
 			heroSeat: 1,
 			actions: [
@@ -598,7 +616,7 @@ describe("the record the editor writes is the one it wrote before", () => {
 		expect(c.record).not.toHaveProperty("straddle");
 		expect(c.record).not.toHaveProperty("tournament");
 		expect(c.record?.actions).toEqual([
-			...[1, 2, 3, 4, 5, 6].map((seat) => ({
+			...[1, 2, 3, 4, 5, 6, 7, 8].map((seat) => ({
 				seat,
 				street: "preflop",
 				type: "post",

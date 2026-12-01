@@ -28,6 +28,7 @@ import {
 	type Draft,
 	isMoney,
 	positionChoices,
+	recordNames,
 	removePlayer,
 	repost,
 	restorePosts,
@@ -92,7 +93,8 @@ export function handRequest(
 
 /**
  * The setup form, in the order a hand is asked for: the kind of game, a
- * tournament's name, the players, then the blinds. What most hands don't
+ * tournament's name, the blinds, then the players, whose stacks in big
+ * blinds read the blinds (issue #152). What most hands don't
  * need is behind "More settings" (`docs/design/editor.md`, "Setup: what is
  * asked first").
  */
@@ -115,11 +117,21 @@ export function Setup(props: {
 	const rows = tableOrder(draft);
 	const anchor = anchorSeat(draft);
 	const hero = draft.heroSeat !== null && draft.heroSeat === anchor;
-	/** A player by name, for a select: no seat number is shown anywhere. */
-	const players = rows.map((s, i) => ({
-		value: String(s.seat),
-		label: s.name.trim() || `Row ${i + 1}, no name`,
-	}));
+	/**
+	 * A player by name, for a select: no seat number is shown anywhere. One
+	 * with no name is called what the record will call them, with their
+	 * position, as the row shows it.
+	 */
+	const given = recordNames(draft);
+	const players = rows.map((s) => {
+		const position = compiled.positions[s.seat];
+		return {
+			value: String(s.seat),
+			label:
+				s.name.trim() ||
+				(position ? `${given[s.seat]} (${position})` : given[s.seat]),
+		};
+	});
 	/** A player in words, for the name of a control. */
 	const called = (seat: number) => {
 		const name = draft.seats.find((s) => s.seat === seat)?.name.trim();
@@ -154,6 +166,7 @@ export function Setup(props: {
 	const [removed, setRemoved] = useState<{
 		before: Draft;
 		after: Draft;
+		/** Who left, by name, or "" for a player with no name. */
 		who: readonly string[];
 		back: string;
 		/** Made by a smaller table: another one goes on from the same hand. */
@@ -161,7 +174,7 @@ export function Setup(props: {
 	} | null>(null);
 	const left = removed?.after === draft ? removed : null;
 	/**
-	 * "Seats at the table": a smaller table names who left it, with the way
+	 * "Number of players": a smaller table names who left it, with the way
 	 * back (issue #95, N24). Made smaller again straight after, it is one
 	 * change from the hand before the first, so every one of them comes back.
 	 */
@@ -173,7 +186,8 @@ export function Setup(props: {
 		const had = new Set(Object.keys(draft.kept.unseated ?? {}));
 		const who = Object.entries(after.kept.unseated ?? {})
 			.filter(([ghost]) => !had.has(ghost))
-			.map(([, player]) => player.name.trim() || "a player with no name")
+			// A player with no name is "" here, and counted (`leftWords`).
+			.map(([, player]) => player.name.trim())
 			// The highest seats leave first: named the other way round, in the
 			// order they sat in.
 			.reverse();
@@ -209,6 +223,7 @@ export function Setup(props: {
 	const [more, setMore] = useState<Record<More, boolean>>({
 		blinds: false,
 		tournament: false,
+		players: false,
 	});
 	// A problem is shown at the place it points to, so its section is open.
 	const held = (which: More) =>
@@ -217,19 +232,26 @@ export function Setup(props: {
 		);
 	const heldBlinds = held("blinds");
 	const heldTournament = held("tournament");
+	const heldPlayers = held("players");
 	// Opened by a problem, a section stays open once the problem is fixed, so
 	// that it doesn't close under the field the fix is typed into.
 	useEffect(() => {
-		if (heldBlinds || heldTournament)
+		if (heldBlinds || heldTournament || heldPlayers)
 			setMore((was) => ({
 				blinds: was.blinds || heldBlinds,
 				tournament: was.tournament || heldTournament,
+				players: was.players || heldPlayers,
 			}));
-	}, [heldBlinds, heldTournament]);
+	}, [heldBlinds, heldTournament, heldPlayers]);
+	const heldOf: Record<More, boolean> = {
+		blinds: heldBlinds,
+		tournament: heldTournament,
+		players: heldPlayers,
+	};
 	const moreProps = (which: More) => ({
 		open: more[which],
 		onOpen: (open: boolean) => setMore((was) => ({ ...was, [which]: open })),
-		held: which === "blinds" ? heldBlinds : heldTournament,
+		held: heldOf[which],
 		names: moreNames(draft, which),
 		set: moreSet(draft, which),
 	});
@@ -324,327 +346,6 @@ export function Setup(props: {
 					</MoreSettings>
 				</Section>
 			)}
-
-			<Section title="Players" place="players">
-				{problem("players") && <ProblemText>{problem("players")}</ProblemText>}
-				<div className="grid grid-cols-2 gap-x-2 gap-y-3">
-					<SelectField
-						place="tableSize"
-						label="Seats at the table"
-						value={String(draft.tableSize)}
-						onValue={(value) => tableSize(Number(value))}
-						options={[2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
-							value: String(n),
-							label: n === 2 ? "2 (heads-up)" : `${n}`,
-						}))}
-						problem={problem("tableSize")}
-						className="col-span-2"
-					/>
-					{hero ? (
-						<SelectField
-							place="button"
-							label="Hero's position"
-							value={position}
-							onValue={(value) => change((d) => setPosition(d, value))}
-							options={positions}
-							problem={problem("button")}
-						/>
-					) : (
-						<SelectField
-							place="button"
-							label="Button"
-							value={buttonOn ? String(draft.buttonSeat) : ""}
-							onValue={(value) =>
-								value && change((d) => setButton(d, Number(value)))
-							}
-							options={
-								buttonOn
-									? players
-									: [{ value: "", label: "On an empty seat" }, ...players]
-							}
-							problem={problem("button")}
-						/>
-					)}
-					<SelectField
-						place="hero"
-						label="Hero"
-						value={draft.heroSeat === null ? "" : String(draft.heroSeat)}
-						onValue={(value) =>
-							change((d) => setHero(d, value ? Number(value) : null))
-						}
-						options={[{ value: "", label: "No hero" }, ...players]}
-						problem={problem("hero")}
-					/>
-				</div>
-				{hero && (
-					// Said again when it changes, as a field's hint is; not a
-					// `status`, which the preview's and the notice's messages are.
-					<p
-						data-button-on
-						aria-live="polite"
-						className="text-[15px] leading-[1.4] text-muted-foreground"
-					>
-						{button.on === "hero"
-							? "The hero is on the button."
-							: button.on === "player"
-								? `The button is on ${called(button.seat)}.`
-								: button.heroLast
-									? "The button is on the empty seat after the hero, so the hero acts last after the flop, as the BTN."
-									: "The button is on an empty seat."}
-					</p>
-				)}
-				<Segmented
-					legend="Stacks in"
-					labelled
-					name="stack-unit"
-					value={draft.stackUnit}
-					onValue={(unit) => change((d) => setStackUnit(d, unit))}
-					options={[
-						{ value: "chips", label: money ? draft.currency : "Chips" },
-						{ value: "bb", label: "Big blinds" },
-					]}
-				/>
-				<p className="text-[15px] leading-[1.4] text-muted-foreground">
-					Switching changes no stack. One typed in big blinds follows the big
-					blind.
-				</p>
-
-				<div>
-					<div
-						aria-hidden="true"
-						className={`${label} hidden grid-cols-[3.5rem_minmax(0,1fr)_6rem_4.75rem_2.75rem] gap-2 pb-1 sm:grid`}
-					>
-						<span>Position</span>
-						<span>Name</span>
-						<span>Stack</span>
-						<span>Cards</span>
-					</div>
-					<ul>
-						{rows.map((seat) => {
-							// The seat's number is the row's key and the place of its
-							// problems; it is never shown.
-							const number = seat.seat;
-							const who = called(number);
-							const where =
-								number === draft.heroSeat
-									? "the hero"
-									: compiled.positions[number]
-										? `the ${compiled.positions[number]}`
-										: "this player";
-							const problems = ["name", "stack", "cards"]
-								.map((part) => problem(`seat-${number}-${part}`))
-								.filter(Boolean);
-							// The stack itself, when the field's big blinds are rounded.
-							const exact = stackRounded(draft, seat);
-							const exactId = `${placeId(`seat-${number}-stack`)}-exact`;
-							// A stack held in the other unit, while the big blind isn't one.
-							const waits = stackWaits(draft, seat);
-							const waitsId = `${placeId(`seat-${number}-stack`)}-waits`;
-							return (
-								<li
-									key={number}
-									data-seat={number}
-									data-position={compiled.positions[number]}
-									className="grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)_2.75rem] items-center gap-2 border-t border-border py-2 sm:grid-cols-[3.5rem_minmax(0,1fr)_6rem_4.75rem_2.75rem]"
-								>
-									<span className="flex flex-col items-start gap-0.5">
-										<span className={label}>
-											<span className="text-foreground">
-												{compiled.positions[number]}
-											</span>
-										</span>
-										{draft.heroSeat === number && (
-											<span className="bg-primary px-1 text-xs font-bold uppercase tracking-[0.06em] text-primary-foreground">
-												Hero
-											</span>
-										)}
-									</span>
-									<input
-										id={placeId(`seat-${number}-name`)}
-										type="text"
-										autoComplete="off"
-										spellCheck={false}
-										aria-label={`Name of ${where}`}
-										aria-invalid={
-											problem(`seat-${number}-name`) ? true : undefined
-										}
-										placeholder="Name"
-										maxLength={40}
-										className={`${field} col-span-2 h-11 min-w-0 px-3 text-sm font-semibold aria-invalid:border-2 aria-invalid:border-destructive sm:col-span-1`}
-										value={seat.name}
-										onChange={(event) =>
-											change((d) =>
-												setSeat(d, number, { name: event.target.value }),
-											)
-										}
-										onBlur={(event) => {
-											// Spaces around a typed name are not part of it.
-											const name = event.target.value.trim();
-											if (name !== event.target.value)
-												change((d) => setSeat(d, number, { name }));
-										}}
-									/>
-									<input
-										id={placeId(`seat-${number}-stack`)}
-										type="text"
-										inputMode="decimal"
-										autoComplete="off"
-										aria-label={`Stack of ${who}`}
-										aria-invalid={
-											problem(`seat-${number}-stack`) ? true : undefined
-										}
-										aria-describedby={
-											waits ? waitsId : exact === null ? undefined : exactId
-										}
-										readOnly={waits}
-										placeholder={waits ? "Needs BB" : "Stack"}
-										className={`${field} col-start-2 row-start-2 h-11 min-w-0 px-3 text-sm font-semibold tabular-nums aria-invalid:border-2 aria-invalid:border-destructive sm:col-start-auto sm:row-start-auto`}
-										value={stackText(draft, seat)}
-										onChange={(event) =>
-											change((d) =>
-												setSeat(d, number, { stack: event.target.value }),
-											)
-										}
-									/>
-									<button
-										id={placeId(`seat-${number}-cards`)}
-										type="button"
-										aria-label={`Cards of ${who}: ${seat.cards ? seat.cards.map(cardText).join(" ") : "not set"}`}
-										className={`${field} col-start-3 row-start-2 flex h-11 items-center justify-center gap-1 hover:bg-muted active:translate-y-px sm:col-start-auto sm:row-start-auto`}
-										onClick={() =>
-											props.pick(
-												handRequest(draft, number, (cards) =>
-													change((d) => setCards(d, number, cards)),
-												),
-											)
-										}
-									>
-										{seat.cards ? (
-											seat.cards.map((card) => (
-												<CardFace key={card} card={card} />
-											))
-										) : (
-											<>
-												<EmptyCard />
-												<EmptyCard />
-											</>
-										)}
-									</button>
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon-touch"
-										className="col-start-4 row-start-1 sm:col-start-auto sm:row-start-auto"
-										aria-label={`Remove ${who}`}
-										title={
-											headsUp ? "A hand needs two players" : `Remove ${who}`
-										}
-										disabled={headsUp}
-										onClick={() => {
-											const after = removePlayer(draft, number);
-											if (after === draft) return;
-											setRemoved({
-												before: draft,
-												after,
-												who: [who],
-												back: placeId(`seat-${number}-name`),
-											});
-											change(() => after);
-											setFocus("put-back");
-										}}
-									>
-										<svg
-											aria-hidden="true"
-											width="16"
-											height="16"
-											viewBox="0 0 16 16"
-											fill="none"
-											stroke="currentColor"
-											strokeWidth="2"
-										>
-											<path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
-										</svg>
-									</Button>
-									{waits && (
-										<p
-											id={waitsId}
-											data-waits
-											className="col-span-full text-[15px] leading-[1.4] text-muted-foreground tabular-nums"
-										>
-											Held as {seat.stack.trim()}{" "}
-											{seat.stackIn === "bb"
-												? "big blinds"
-												: money
-													? draft.currency
-													: "chips"}
-											. It shows here, and can be changed, once the big blind is
-											set.
-										</p>
-									)}
-									{exact !== null && (
-										<p
-											id={exactId}
-											data-exact
-											className="col-span-full text-[15px] leading-[1.4] text-muted-foreground tabular-nums"
-										>
-											Exactly {exactly(exact)}.
-										</p>
-									)}
-									{problems.length > 0 && (
-										<div className="col-span-full">
-											<ProblemText>{problems.join(" ")}</ProblemText>
-										</div>
-									)}
-								</li>
-							);
-						})}
-					</ul>
-					{left && (
-						<div
-							data-left
-							className="flex flex-wrap items-center gap-x-2 border-t border-border py-1"
-						>
-							<span className="min-w-0 flex-1 basis-40 text-[15px] leading-[1.4] break-words text-muted-foreground">
-								{sentence(list(left.who))} left the table.
-							</span>
-							<Button
-								ref={putBack}
-								type="button"
-								variant="ghost"
-								size="touch"
-								className="h-auto min-h-11 max-w-full py-2 text-left whitespace-normal"
-								onClick={() => {
-									change((d) => (d === left.after ? left.before : d));
-									setRemoved(null);
-									setFocus(left.back);
-								}}
-							>
-								<span className="min-w-0 break-words">
-									Put {left.who.length === 1 ? left.who[0] : "them"} back
-								</span>
-							</Button>
-						</div>
-					)}
-					{empty > 0 && (
-						<div
-							data-empty-seats={empty}
-							className="flex items-center gap-2 border-t border-border py-1"
-						>
-							<span className="flex-1 text-[15px] text-muted-foreground">
-								{empty === 1 ? "1 empty seat" : `${empty} empty seats`}
-							</span>
-							<Button
-								type="button"
-								variant="ghost"
-								size="touch"
-								onClick={() => change(addPlayer)}
-							>
-								Add player
-							</Button>
-						</div>
-					)}
-				</div>
-			</Section>
 
 			<Section title="Blinds">
 				<div className="grid grid-cols-2 gap-x-2 gap-y-3">
@@ -828,6 +529,334 @@ export function Setup(props: {
 				)}
 			</Section>
 
+			<Section title="Players" place="players">
+				{problem("players") && <ProblemText>{problem("players")}</ProblemText>}
+				<div className="grid grid-cols-2 gap-x-2 gap-y-3">
+					<SelectField
+						place="tableSize"
+						label="Number of players"
+						value={String(draft.tableSize)}
+						onValue={(value) => tableSize(Number(value))}
+						options={[2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
+							value: String(n),
+							label: n === 2 ? "2 (heads-up)" : `${n}`,
+						}))}
+						problem={problem("tableSize")}
+						className="col-span-2"
+					/>
+					{hero ? (
+						<SelectField
+							place="button"
+							label="Hero's position"
+							value={position}
+							onValue={(value) => change((d) => setPosition(d, value))}
+							options={positions}
+							problem={problem("button")}
+						/>
+					) : (
+						<SelectField
+							place="button"
+							label="Button"
+							value={buttonOn ? String(draft.buttonSeat) : ""}
+							onValue={(value) =>
+								value && change((d) => setButton(d, Number(value)))
+							}
+							options={
+								buttonOn
+									? players
+									: [{ value: "", label: "On an empty seat" }, ...players]
+							}
+							problem={problem("button")}
+						/>
+					)}
+				</div>
+				{hero && (
+					// Said again when it changes, as a field's hint is; not a
+					// `status`, which the preview's and the notice's messages are.
+					<p
+						data-button-on
+						aria-live="polite"
+						className="text-[15px] leading-[1.4] text-muted-foreground"
+					>
+						{button.on === "hero"
+							? "The hero is on the button."
+							: button.on === "player"
+								? `The button is on ${called(button.seat)}.`
+								: button.heroLast
+									? "The button is on the empty seat after the hero, so the hero acts last after the flop, as the BTN."
+									: "The button is on an empty seat."}
+					</p>
+				)}
+				<Segmented
+					legend="Stacks in"
+					labelled
+					name="stack-unit"
+					value={draft.stackUnit}
+					onValue={(unit) => change((d) => setStackUnit(d, unit))}
+					options={[
+						{ value: "chips", label: money ? draft.currency : "Chips" },
+						{ value: "bb", label: "Big blinds" },
+					]}
+				/>
+				<p className="text-[15px] leading-[1.4] text-muted-foreground">
+					Switching changes no stack. One typed in big blinds follows the big
+					blind.
+				</p>
+
+				<div>
+					<div
+						aria-hidden="true"
+						className={`${label} hidden grid-cols-[3.5rem_minmax(0,1fr)_6rem_4.75rem_2.75rem] gap-2 pb-1 sm:grid`}
+					>
+						<span>Position</span>
+						<span>Name</span>
+						<span>Stack</span>
+						<span>Cards</span>
+					</div>
+					<ul>
+						{rows.map((seat) => {
+							// The seat's number is the row's key and the place of its
+							// problems; it is never shown.
+							const number = seat.seat;
+							const who = called(number);
+							const where =
+								number === draft.heroSeat
+									? "the hero"
+									: compiled.positions[number]
+										? `the ${compiled.positions[number]}`
+										: "this player";
+							const problems = ["name", "stack", "cards"]
+								.map((part) => problem(`seat-${number}-${part}`))
+								.filter(Boolean);
+							// The stack itself, when the field's big blinds are rounded.
+							const exact = stackRounded(draft, seat);
+							const exactId = `${placeId(`seat-${number}-stack`)}-exact`;
+							// A stack held in the other unit, while the big blind isn't one.
+							const waits = stackWaits(draft, seat);
+							const waitsId = `${placeId(`seat-${number}-stack`)}-waits`;
+							return (
+								<li
+									key={number}
+									data-seat={number}
+									data-position={compiled.positions[number]}
+									className="grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)_2.75rem] items-center gap-2 border-t border-border py-2 sm:grid-cols-[3.5rem_minmax(0,1fr)_6rem_4.75rem_2.75rem]"
+								>
+									<span className="flex flex-col items-start gap-0.5">
+										<span className={label}>
+											<span className="text-foreground">
+												{compiled.positions[number]}
+											</span>
+										</span>
+										{draft.heroSeat === number && (
+											<span className="bg-primary px-1 text-xs font-bold uppercase tracking-[0.06em] text-primary-foreground">
+												Hero
+											</span>
+										)}
+									</span>
+									<input
+										id={placeId(`seat-${number}-name`)}
+										type="text"
+										autoComplete="off"
+										spellCheck={false}
+										aria-label={`Name of ${where}`}
+										aria-invalid={
+											problem(`seat-${number}-name`) ? true : undefined
+										}
+										placeholder={number === draft.heroSeat ? "Hero" : "Villain"}
+										maxLength={40}
+										className={`${field} col-span-2 h-11 min-w-0 px-3 text-sm font-semibold aria-invalid:border-2 aria-invalid:border-destructive sm:col-span-1`}
+										value={seat.name}
+										onChange={(event) =>
+											change((d) =>
+												setSeat(d, number, { name: event.target.value }),
+											)
+										}
+										onBlur={(event) => {
+											// Spaces around a typed name are not part of it.
+											const name = event.target.value.trim();
+											if (name !== event.target.value)
+												change((d) => setSeat(d, number, { name }));
+										}}
+									/>
+									<input
+										id={placeId(`seat-${number}-stack`)}
+										type="text"
+										inputMode="decimal"
+										autoComplete="off"
+										aria-label={`Stack of ${who}`}
+										aria-invalid={
+											problem(`seat-${number}-stack`) ? true : undefined
+										}
+										aria-describedby={
+											waits ? waitsId : exact === null ? undefined : exactId
+										}
+										readOnly={waits}
+										placeholder={waits ? "Needs BB" : "Stack"}
+										className={`${field} col-start-2 row-start-2 h-11 min-w-0 px-3 text-sm font-semibold tabular-nums aria-invalid:border-2 aria-invalid:border-destructive sm:col-start-auto sm:row-start-auto`}
+										value={stackText(draft, seat)}
+										onChange={(event) =>
+											change((d) =>
+												setSeat(d, number, { stack: event.target.value }),
+											)
+										}
+									/>
+									<button
+										id={placeId(`seat-${number}-cards`)}
+										type="button"
+										aria-label={`Cards of ${who}: ${seat.cards ? seat.cards.map(cardText).join(" ") : "not set"}`}
+										className={`${field} col-start-3 row-start-2 flex h-11 items-center justify-center gap-1 hover:bg-muted active:translate-y-px sm:col-start-auto sm:row-start-auto`}
+										onClick={() =>
+											props.pick(
+												handRequest(draft, number, (cards) =>
+													change((d) => setCards(d, number, cards)),
+												),
+											)
+										}
+									>
+										{seat.cards ? (
+											seat.cards.map((card) => (
+												<CardFace key={card} card={card} />
+											))
+										) : (
+											<>
+												<EmptyCard />
+												<EmptyCard />
+											</>
+										)}
+									</button>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-touch"
+										className="col-start-4 row-start-1 sm:col-start-auto sm:row-start-auto"
+										aria-label={`Remove ${who}`}
+										title={
+											headsUp ? "A hand needs two players" : `Remove ${who}`
+										}
+										disabled={headsUp}
+										onClick={() => {
+											const after = removePlayer(draft, number);
+											if (after === draft) return;
+											setRemoved({
+												before: draft,
+												after,
+												who: [who],
+												back: placeId(`seat-${number}-name`),
+											});
+											change(() => after);
+											setFocus("put-back");
+										}}
+									>
+										<svg
+											aria-hidden="true"
+											width="16"
+											height="16"
+											viewBox="0 0 16 16"
+											fill="none"
+											stroke="currentColor"
+											strokeWidth="2"
+										>
+											<path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+										</svg>
+									</Button>
+									{waits && (
+										<p
+											id={waitsId}
+											data-waits
+											className="col-span-full text-[15px] leading-[1.4] text-muted-foreground tabular-nums"
+										>
+											Held as {seat.stack.trim()}{" "}
+											{seat.stackIn === "bb"
+												? "big blinds"
+												: money
+													? draft.currency
+													: "chips"}
+											. It shows here, and can be changed, once the big blind is
+											set.
+										</p>
+									)}
+									{exact !== null && (
+										<p
+											id={exactId}
+											data-exact
+											className="col-span-full text-[15px] leading-[1.4] text-muted-foreground tabular-nums"
+										>
+											Exactly {exactly(exact)}.
+										</p>
+									)}
+									{problems.length > 0 && (
+										<div className="col-span-full">
+											<ProblemText>{problems.join(" ")}</ProblemText>
+										</div>
+									)}
+								</li>
+							);
+						})}
+					</ul>
+					{left && (
+						<div
+							data-left
+							className="flex flex-wrap items-center gap-x-2 border-t border-border py-1"
+						>
+							<span className="min-w-0 flex-1 basis-40 text-[15px] leading-[1.4] break-words text-muted-foreground">
+								{sentence(list(leftWords(left.who)))} left the table.
+							</span>
+							<Button
+								ref={putBack}
+								type="button"
+								variant="ghost"
+								size="touch"
+								className="h-auto min-h-11 max-w-full py-2 text-left whitespace-normal"
+								onClick={() => {
+									change((d) => (d === left.after ? left.before : d));
+									setRemoved(null);
+									setFocus(left.back);
+								}}
+							>
+								<span className="min-w-0 break-words">
+									Put {left.who.length === 1 ? leftWords(left.who)[0] : "them"}{" "}
+									back
+								</span>
+							</Button>
+						</div>
+					)}
+					{empty > 0 && (
+						<div
+							data-empty-seats={empty}
+							className="flex items-center gap-2 border-t border-border py-1"
+						>
+							<span className="flex-1 text-[15px] text-muted-foreground">
+								{empty === 1 ? "1 empty seat" : `${empty} empty seats`}
+							</span>
+							<Button
+								type="button"
+								variant="ghost"
+								size="touch"
+								onClick={() => change(addPlayer)}
+							>
+								Add player
+							</Button>
+						</div>
+					)}
+				</div>
+				<MoreSettings
+					id="editor-more-players"
+					of="for the players"
+					{...moreProps("players")}
+				>
+					<SelectField
+						place="hero"
+						label="Hero"
+						value={draft.heroSeat === null ? "" : String(draft.heroSeat)}
+						onValue={(value) =>
+							change((d) => setHero(d, value ? Number(value) : null))
+						}
+						options={[{ value: "", label: "No hero" }, ...players]}
+						problem={problem("hero")}
+					/>
+				</MoreSettings>
+			</Section>
+
 			<Button
 				type="submit"
 				variant="outline"
@@ -843,6 +872,23 @@ export function Setup(props: {
 /** Words that start a sentence: "the BB" is "The BB". */
 const sentence = (words: string) =>
 	`${words.slice(0, 1).toUpperCase()}${words.slice(1)}`;
+
+/**
+ * The players who left, in words: their names, in the order they sat, then
+ * those with no name counted ("a player with no name", "2 players with no
+ * name").
+ */
+const leftWords = (who: readonly string[]): string[] => {
+	const nameless = who.filter((name) => !name).length;
+	return [
+		...who.filter(Boolean),
+		...(nameless === 1
+			? ["a player with no name"]
+			: nameless > 1
+				? [`${nameless} players with no name`]
+				: []),
+	];
+};
 
 /** A list in words: "the big blind", "the ante and the button". */
 const list = (items: readonly string[]) =>
