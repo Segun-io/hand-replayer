@@ -70,7 +70,7 @@ const megabytes = (bytes: number) =>
 	`${(bytes / 1_000_000).toLocaleString("en-US", { maximumFractionDigits: 1 })} MB`;
 
 /**
- * The "Export video" dialog, opened from the replay's top bar or its "More
+ * The "Export video" dialog, opened from the replay's "Export" menu or its "More
  * actions" menu: the video's shape, speed and what it shows, then the
  * progress, and the file to download. The video is made in this browser;
  * nothing is sent anywhere.
@@ -85,6 +85,8 @@ export function ExportVideoDialog(props: {
 	speed: Speed;
 	theme: ThemeName;
 	onClose: () => void;
+	/** Where the focus goes when the dialog closes, when not back to its opener. */
+	finalFocus?: () => HTMLElement | boolean | null;
 }) {
 	// The video starts as the replay is: with cards hidden until they were
 	// shown unless the viewer chose otherwise, so it spoils no more than the
@@ -239,7 +241,7 @@ export function ExportVideoDialog(props: {
 				if (!open) props.onClose();
 			}}
 		>
-			<DialogContent>
+			<DialogContent finalFocus={props.finalFocus}>
 				<DialogHeader>
 					<DialogTitle>
 						{phase.kind === "done" ? "The video is ready" : "Export video"}

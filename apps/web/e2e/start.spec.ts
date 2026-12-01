@@ -658,14 +658,7 @@ test("every control in the top bar shows its whole focus outline on every page a
 			expect(await throughTheBar()).toEqual(
 				narrow
 					? ["Hand Replayer", "Save & share", "More actions", theme]
-					: [
-							"Hand Replayer",
-							"Export text",
-							"Export video",
-							"New hand",
-							"Save & share",
-							theme,
-						],
+					: ["Hand Replayer", "Export", "New hand", "Save & share", theme],
 			);
 
 			// The editor's Save is the bar's one accent fill.
@@ -684,15 +677,7 @@ test("every control in the top bar shows its whole focus outline on every page a
 			expect(await throughTheBar()).toEqual(
 				narrow
 					? ["Hand Replayer", "Edit", "Share", "More actions", theme]
-					: [
-							"Hand Replayer",
-							"Export text",
-							"Export video",
-							"Edit",
-							"Delete",
-							"Share",
-							theme,
-						],
+					: ["Hand Replayer", "Export", "Edit", "Delete", "Share", theme],
 			);
 
 			await page.goto(`/h/${hand.publicId}/edit`);

@@ -17,6 +17,7 @@ import {
 	type WebSocketRoute,
 } from "@playwright/test";
 import jsQR from "jsqr";
+import { chooseExport } from "./export-menu";
 import { openPaste } from "./paste";
 import {
 	CLOUDFLARE_WAIT,
@@ -505,13 +506,13 @@ test("/embed/:id renders the replayer alone, and any site may frame it", async (
 	}
 });
 
-test("a saved hand's page exports its text with names hidden as the page hides them, and the embed has no Export text", async ({
+test("a saved hand's page exports its text with names hidden as the page hides them, and the embed has no Export", async ({
 	page,
 }) => {
 	const { path, publicId } = await saveHand(page);
 	await page.goto(path);
 	await expect(table(page)).toHaveAttribute("data-step", "0");
-	await page.getByRole("button", { name: "Export text" }).click();
+	await chooseExport(page, "Text");
 	const dialog = page.getByRole("dialog", { name: "Export hand history" });
 	// Names start hidden on the page, and so in the text.
 	await expect(dialog.getByRole("switch")).toBeChecked();
@@ -531,9 +532,9 @@ test("a saved hand's page exports its text with names hidden as the page hides t
 
 	await page.goto(`/embed/${publicId}`);
 	await expect(table(page)).toHaveAttribute("data-step", "0");
-	await expect(page.getByRole("button", { name: "Export text" })).toHaveCount(
-		0,
-	);
+	await expect(
+		page.getByRole("button", { name: "Export", exact: true }),
+	).toHaveCount(0);
 });
 
 test("the share dialog says what anyone with the link gets", async ({

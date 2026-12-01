@@ -5,9 +5,10 @@ import { openPaste } from "./paste";
 import { TEST_TOKEN } from "./person-check";
 import { BACKEND } from "./servers";
 
-// Export text and Export video are in the replay's top bar (issue #146;
-// docs/design/replayer.md, "Top bar"): labelled from 768px, and below that
-// in "More actions", with New hand and Delete.
+// The exports are in the replay's top bar (issues #146 and #157;
+// docs/design/replayer.md, "Top bar"): from 768px in the menu of one
+// "Export" button, as Text and Video, and below that as Export text and
+// Export video in "More actions", with New hand and Delete.
 
 const mttText = readFileSync(
 	new URL("../../../docs/research/samples/pokerstars_mtt.txt", import.meta.url),
@@ -117,23 +118,28 @@ async function nothingOverlaps(page: Page, width: number) {
 test.describe("at 1280px", () => {
 	test.use({ viewport: { width: 1280, height: 720 } });
 
-	test("the top bar has Export text and Export video, with icons and words, before the page's own buttons, and the row under the table has none", async ({
+	test("the top bar has one Export button, with its word and a chevron, before the page's own buttons, and the row under the table has none", async ({
 		page,
 	}) => {
 		await replayHand(page);
 		const parts = await barParts(page);
 		expect(parts.map((part) => part.name)).toEqual([
 			"Hand Replayer",
-			"Export text",
-			"Export video",
+			"Export",
 			"New hand",
 			"Save & share",
 			"the theme control",
 		]);
-		for (const name of ["Export text", "Export video"]) {
-			const part = parts.find((p) => p.name === name);
-			expect(part, name).toMatchObject({ words: name, icon: true });
-		}
+		expect(parts.find((p) => p.name === "Export")).toMatchObject({
+			words: "Export",
+			icon: true,
+		});
+		const exportButton = bar(page).getByRole("button", {
+			name: "Export",
+			exact: true,
+		});
+		await expect(exportButton).toHaveAttribute("aria-haspopup", "menu");
+		await expect(exportButton).toHaveAttribute("aria-expanded", "false");
 		await expect(
 			page.getByRole("button", { name: "More actions" }),
 		).toBeHidden();
@@ -145,23 +151,118 @@ test.describe("at 1280px", () => {
 		for (const [i, name] of ["BB", "Hide names", "Sound"].entries())
 			await expect(switches.nth(i)).toHaveAccessibleName(name);
 
-		// Each opens its dialog, and the focus comes back to it.
-		const text = bar(page).getByRole("button", { name: "Export text" });
-		await text.click();
+		// Its menu holds Text and Video, each with its icon, and each opens
+		// its dialog, with the focus back on Export once the dialog closes.
+		const menu = page.getByRole("menu");
+		await exportButton.click();
+		await expect(exportButton).toHaveAttribute("aria-expanded", "true");
+		await expect(menu.getByRole("menuitem")).toHaveText(["Text", "Video"]);
+		for (const item of await menu.getByRole("menuitem").all())
+			await expect(item.locator(":scope > svg")).toHaveCount(1);
+		const box = await menu.boundingBox();
+		expect(box && box.x >= 0 && box.x + box.width <= 1280).toBe(true);
+		await menu.getByRole("menuitem", { name: "Text" }).click();
+		await expect(menu).toHaveCount(0);
 		await expect(
 			page.getByRole("dialog", { name: "Export hand history" }),
 		).toBeVisible();
 		await page.keyboard.press("Escape");
 		await expect(page.getByRole("dialog")).toHaveCount(0);
-		await expect(text).toBeFocused();
-		const video = bar(page).getByRole("button", { name: "Export video" });
-		await video.click();
+		await expect(exportButton).toBeFocused();
+
+		// By keyboard: Enter opens it on Text, ↓ moves to Video, Enter opens it.
+		await page.keyboard.press("Enter");
+		await expect(menu.getByRole("menuitem", { name: "Text" })).toBeFocused();
+		await page.keyboard.press("ArrowDown");
+		await expect(menu.getByRole("menuitem", { name: "Video" })).toBeFocused();
+		await page.keyboard.press("Enter");
 		await expect(
 			page.getByRole("dialog", { name: "Export video" }),
 		).toBeVisible();
 		await page.keyboard.press("Escape");
 		await expect(page.getByRole("dialog")).toHaveCount(0);
-		await expect(video).toBeFocused();
+		await expect(exportButton).toBeFocused();
+
+		// Escape closes the menu onto its button; the replay's keys don't
+		// act while the focus is in it.
+		await page.keyboard.press("Enter");
+		await expect(menu).toBeVisible();
+		await page.keyboard.press("ArrowRight");
+		await expect(table(page)).toHaveAttribute("data-step", "0");
+		await page.keyboard.press("Escape");
+		await expect(menu).toHaveCount(0);
+		await expect(exportButton).toBeFocused();
+	});
+
+	test("the Export menu open when the page narrows past 768px closes, with the focus on More actions", async ({
+		page,
+	}) => {
+		await replayHand(page);
+		const exportButton = bar(page).getByRole("button", {
+			name: "Export",
+			exact: true,
+		});
+		const menu = page.getByRole("menu");
+		await exportButton.focus();
+		await page.keyboard.press("Enter");
+		await expect(menu.getByRole("menuitem", { name: "Text" })).toBeFocused();
+
+		await page.setViewportSize({ width: 360, height: 740 });
+		await expect(exportButton).toBeHidden();
+		await expect(menu).toHaveCount(0);
+		const more = page.getByRole("button", { name: "More actions" });
+		await expect(more).toBeFocused();
+
+		// And back from 768px the menu stays shut until it is asked for.
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await expect(exportButton).toBeVisible();
+		await expect(menu).toHaveCount(0);
+		await exportButton.click();
+		await expect(menu.getByRole("menuitem")).toHaveText(["Text", "Video"]);
+	});
+
+	test("an export dialog closed after the page crossed 768px gives the focus to the button the bar shows then", async ({
+		page,
+	}) => {
+		await replayHand(page);
+		const exportButton = bar(page).getByRole("button", {
+			name: "Export",
+			exact: true,
+		});
+		const more = page.getByRole("button", { name: "More actions" });
+		const menu = page.getByRole("menu");
+
+		// Opened from Export, closed below 768px: on More actions.
+		await exportButton.focus();
+		await page.keyboard.press("Enter");
+		await page.keyboard.press("Enter");
+		await expect(
+			page.getByRole("dialog", { name: "Export hand history" }),
+		).toBeVisible();
+		await page.setViewportSize({ width: 360, height: 740 });
+		await page.keyboard.press("Escape");
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+		await expect(more).toBeFocused();
+
+		// Opened from More actions, closed from 768px: on Export.
+		await page.keyboard.press("Enter");
+		await menu.getByRole("menuitem", { name: "Export video" }).click();
+		await expect(
+			page.getByRole("dialog", { name: "Export video" }),
+		).toBeVisible();
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await page.keyboard.press("Escape");
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+		await expect(exportButton).toBeFocused();
+
+		// At the same width it is back on its opener, as before.
+		await page.keyboard.press("Enter");
+		await menu.getByRole("menuitem", { name: "Video" }).press("Enter");
+		await expect(
+			page.getByRole("dialog", { name: "Export video" }),
+		).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(exportButton).toBeFocused();
 	});
 });
 
@@ -216,7 +317,7 @@ test.describe("at 360px", () => {
 		await expect(bb).toBeChecked();
 	});
 
-	test("More actions open when the page grows past 768px closes, with the focus on Export text in the bar", async ({
+	test("More actions open when the page grows past 768px closes, with the focus on Export in the bar", async ({
 		page,
 	}) => {
 		await replayHand(page);
@@ -231,8 +332,9 @@ test.describe("at 360px", () => {
 		await page.setViewportSize({ width: 1280, height: 720 });
 		await expect(more).toBeHidden();
 		await expect(menu).toHaveCount(0);
-		const text = bar(page).getByRole("button", { name: "Export text" });
-		await expect(text).toBeFocused();
+		await expect(
+			bar(page).getByRole("button", { name: "Export", exact: true }),
+		).toBeFocused();
 
 		// And back below 768px the menu stays shut until it is asked for.
 		await page.setViewportSize({ width: 360, height: 740 });
@@ -267,7 +369,7 @@ test.describe("at 360px", () => {
 		await expect(more).toBeHidden();
 		await expect(menu).toHaveCount(0);
 		await expect(
-			bar(page).getByRole("button", { name: "Export text" }),
+			bar(page).getByRole("button", { name: "Export", exact: true }),
 		).toBeFocused();
 	});
 
