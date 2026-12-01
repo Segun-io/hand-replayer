@@ -477,8 +477,9 @@ function Replay(props: {
 		showAllButton.current?.focus({ preventScroll: true });
 	}, [onShowAll]);
 	// The to-act figures of every step, worked out once for the hand, and
-	// passed to the table only while Stats is on: with them the table keeps
-	// room for the callout beside every seat and is drawn smaller.
+	// passed to the table only while Stats is on, which draws the callout.
+	// The table keeps the callout's room beside every seat either way, so
+	// turning Stats on or off moves nothing else (issue #161).
 	const turnFigures = useMemo(() => turnStats(timeline), [timeline]);
 	const turn = props.stats ? turnFigures : undefined;
 

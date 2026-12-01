@@ -142,10 +142,11 @@ function must(ok: boolean, what: () => string): asserts ok {
 
 /**
  * The rooms of a layout are inside the canvas, and none touches another.
- * With callouts, so is each seat's callout room, which may touch only the
+ * So is each seat's callout room, which every hand here keeps whether the
+ * callout is asked for or not (issue #161), and which may touch only the
  * callout rooms of other seats: one seat is to act at a time.
  */
-function checkRooms(layout: TableLayout, where: string, turn: boolean) {
+function checkRooms(layout: TableLayout, where: string) {
 	must(layout.fits, () => `${where}: the layout doesn't fit`);
 	const rooms = roomsOf(layout);
 	const canvas = { x: 0, y: 0, w: layout.width, h: layout.height };
@@ -155,11 +156,8 @@ function checkRooms(layout: TableLayout, where: string, turn: boolean) {
 			must(!overlaps(room, other), () => `${where}: room ${i} touches another`);
 	}
 	for (const [i, seat] of layout.seats.entries()) {
-		must(
-			turn === (seat.callout !== undefined),
-			() => `${where}: seat ${i} ${turn ? "has no" : "has a"} callout room`,
-		);
-		if (!seat.callout) continue;
+		if (!seat.callout)
+			throw new Error(`${where}: seat ${i} has no callout room`);
 		const room = seat.callout.room;
 		must(
 			within(room, canvas),
@@ -632,7 +630,16 @@ function checkHand(
 	const where = `${name}, ${JSON.stringify(c)}`;
 	// A hand is laid out once: every step has the same layout.
 	const layout = layoutFor(sceneAt(timeline, 0), options);
-	const rooms = checkRooms(layout, where, c.turn === true);
+	const rooms = checkRooms(layout, where);
+	// Asking for the callout moves nothing.
+	const other = layoutFor(sceneAt(timeline, 0), {
+		...options,
+		turn: c.turn ? undefined : turnStats(timeline),
+	});
+	must(
+		JSON.stringify(other) === JSON.stringify(layout),
+		() => `${where}: the layout differs with the callout and without it`,
+	);
 	let boxes = 0;
 	for (const frame of timeline.frames)
 		boxes += check(
@@ -1289,13 +1296,7 @@ describe("a stack of any length on its plate", () => {
 						};
 						const layout = layoutFor(scene, options);
 						const where = `${name}, ${seats} seats, ${text}, turn ${turn}`;
-						check(
-							scene,
-							options,
-							layout,
-							checkRooms(layout, where, false),
-							where,
-						);
+						check(scene, options, layout, checkRooms(layout, where), where);
 						for (const s of scene.seats)
 							seen.add(
 								`${plates.equity}, ${shares[s.seat] === 1 ? "100%" : "44%"}${s.toAct ? ", to act" : ""}`,

@@ -295,3 +295,97 @@ test.describe("with reduced motion, while Play holds the bar on the player who a
 		await marked().toEqual([String(toAct.seat)]);
 	});
 });
+
+// One layout whether Stats is on or off (issue #161): the table keeps the
+// callout's room beside every seat for the whole hand either way, so
+// turning Stats on draws the callout and moves nothing else. The test
+// records the outline of the rail and the felt (the first two paths of a
+// picture, drawn with `arcTo`) and every text with where it is drawn.
+test("at 1280px with nine seats, turning Stats on or off leaves the felt and everything on it where they were", async ({
+	page,
+}) => {
+	expect(mtt.seats).toHaveLength(9);
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.addInitScript(() => {
+		type Picture = { arcs: number[][]; texts: string[] };
+		const store = window as unknown as { picture: Picture };
+		store.picture = { arcs: [], texts: [] };
+		const proto = CanvasRenderingContext2D.prototype;
+		const { fillRect, fillText, arcTo } = proto;
+		proto.fillRect = function (this: CanvasRenderingContext2D, x, y, w, h) {
+			if (x === 0 && y === 0 && w >= this.canvas.clientWidth - 1)
+				store.picture = { arcs: [], texts: [] };
+			return fillRect.call(this, x, y, w, h);
+		};
+		proto.arcTo = function (this: CanvasRenderingContext2D, ...args) {
+			if (store.picture.arcs.length < 8)
+				store.picture.arcs.push(args.map((n) => Math.round(n * 100) / 100));
+			return arcTo.apply(this, args);
+		};
+		proto.fillText = function (
+			this: CanvasRenderingContext2D,
+			text: string,
+			x: number,
+			y: number,
+			maxWidth?: number,
+		) {
+			store.picture.texts.push(
+				`${text} @ ${x.toFixed(2)}, ${y.toFixed(2)} ${this.font}`,
+			);
+			return maxWidth === undefined
+				? fillText.call(this, text, x, y)
+				: fillText.call(this, text, x, y, maxWidth);
+		};
+	});
+	const picture = () =>
+		page.evaluate(
+			() =>
+				(
+					window as unknown as {
+						picture: { arcs: number[][]; texts: string[] };
+					}
+				).picture,
+		);
+	const box = await openPaste(page);
+	await box.fill(text);
+	await page.getByRole("button", { name: "Replay hand" }).click();
+	await page.getByRole("slider", { name: "Step" }).fill(String(raise.step));
+	await expect(table(page)).toHaveAttribute("data-step", String(raise.step));
+	await expect(table(page)).toHaveAttribute("data-settled", "true");
+	await expect(statsButton(page)).toHaveAttribute("aria-pressed", "false");
+	await expect.poll(async () => (await picture()).arcs.length).toBe(8);
+	const off = await picture();
+	expect(off.texts.filter((t) => LABELS.includes(t.split(" @ ")[0]))).toEqual(
+		[],
+	);
+
+	await statsButton(page).click();
+	await expect(table(page)).toHaveAttribute(
+		"data-turn-seat",
+		String(toAct.seat),
+	);
+	/** The picture's texts without the callout's, which are one run. */
+	const withoutCallout = (texts: string[]) => {
+		const words = texts.map((t) => t.split(" @ ")[0]);
+		const at = words.findIndex((_, i) =>
+			callout.every((c, k) => words[i + k] === c),
+		);
+		return at < 0
+			? null
+			: [...texts.slice(0, at), ...texts.slice(at + callout.length)];
+	};
+	await expect
+		.poll(async () => withoutCallout((await picture()).texts))
+		.toEqual(off.texts);
+	expect((await picture()).arcs).toEqual(off.arcs);
+	// The felt is as wide as most of the canvas, not a stand-in shape.
+	const canvas = await table(page).boundingBox();
+	if (!canvas) throw new Error("The table is not on the page");
+	expect(off.arcs[0][2] - off.arcs[2][0]).toBeGreaterThan(canvas.width * 0.6);
+
+	// And off again: the same picture as before it was on.
+	await statsButton(page).click();
+	await expect(table(page)).not.toHaveAttribute("data-turn-seat");
+	await expect.poll(async () => (await picture()).texts).toEqual(off.texts);
+	expect((await picture()).arcs).toEqual(off.arcs);
+});

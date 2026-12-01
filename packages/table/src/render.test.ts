@@ -15,7 +15,13 @@ import {
 	winnerNotRecorded,
 } from "./fixtures";
 import { layoutTable, TYPE } from "./layout";
-import { equityInSight, layoutFor, type RenderOptions, render } from "./render";
+import {
+	equityInSight,
+	layoutFor,
+	layoutInput,
+	type RenderOptions,
+	render,
+} from "./render";
 import { themes } from "./theme";
 import { buildTimeline, READING, readingTime, sceneAt } from "./timeline";
 
@@ -364,13 +370,19 @@ describe("room for amounts", () => {
 		...video,
 		units,
 	});
-	/** The layout with the room every hand gets, whatever its amounts. */
-	const plain = (hand: ReturnType<typeof buildTimeline>) =>
+	/**
+	 * The layout with the room every hand gets, whatever its amounts: with
+	 * the room for its own to-act callout, which every hand keeps.
+	 */
+	const plain = (hand: ReturnType<typeof buildTimeline>, callout = true) =>
 		layoutTable({
 			width: 1920,
 			height: 1080,
 			seats: hand.record.seats.length,
 			note: sceneAt(hand, 0).hasNotes,
+			...(callout && {
+				callout: layoutInput(sceneAt(hand, 0), video).callout,
+			}),
 		});
 
 	it("lays a hand out once: every step gets the same layout", () => {
@@ -413,8 +425,9 @@ describe("room for amounts", () => {
 		);
 		expect(side.bet.x + marker / 2).toBeLessThan(layout.board[0].x);
 		// With only the usual room, the same marker reached into the room kept
-		// for the board.
-		const usual = plain(hand);
+		// for the board (in a layout without the callout's room, as before
+		// issue #161).
+		const usual = plain(hand, false);
 		expect(usual.seats[2].bet.x + (14.3 * usual.u) / 2).toBeGreaterThan(
 			usual.rooms.board.x,
 		);
@@ -507,7 +520,12 @@ describe("room for amounts", () => {
 		for (const [record, opts, u, seats] of pinned) {
 			const hand = buildTimeline(record);
 			const scene = sceneAt(hand, 0);
-			const layout = layoutFor(scene, opts);
+			// Without the room for the to-act callout, which every hand keeps
+			// since issue #161 and which these pins came before: they pin the
+			// room for wide amounts.
+			const { callout, ...input } = layoutInput(scene, opts);
+			expect(callout).toBeDefined();
+			const layout = layoutTable(input);
 			// Each of these hands has an amount wider than the usual room.
 			expect(layout).not.toEqual(
 				layoutTable({
