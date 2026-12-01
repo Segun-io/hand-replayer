@@ -202,9 +202,16 @@ export function SelectField(props: {
 }
 
 /**
- * One choice of a few, drawn as the replayer's street tabs: equal widths,
- * joined by hairlines, the chosen one raised with an accent bar. They are
- * radio buttons, so the arrow keys move the choice.
+ * One choice of a few: radio buttons drawn joined in a row, so the arrow keys
+ * move the choice. The chosen one has the raised fill and an inner edge in
+ * the text colour; the accent bar is the tabs' alone (editor brief, "Three
+ * levels of choice").
+ *
+ * - `field` (the default): a field of the form, 44px tall, its options at
+ *   control level. `fit` sizes it to its options instead of the width.
+ * - `small`: a lighter, secondary choice, 32px tall with its label beside it
+ *   on the same line, its options at label level. Each option still takes a
+ *   44px tall press.
  */
 export function Segmented<T extends string>(props: {
 	/** Names the group for a screen reader. */
@@ -215,17 +222,29 @@ export function Segmented<T extends string>(props: {
 	value: T | null;
 	onValue: (value: T) => void;
 	options: readonly { value: T; label: string; title?: string }[];
+	size?: "field" | "small";
+	/** As wide as its options, not the whole width (a `field`; `small` always is). */
+	fit?: boolean;
 	className?: string;
 }) {
+	const small = props.size === "small";
 	return (
 		<fieldset
-			className={`flex min-w-0 flex-col gap-1 ${props.className ?? ""}`}
+			className={`min-w-0 ${small ? "flow-root" : "flex flex-col gap-1"} ${props.className ?? ""}`}
 		>
-			<legend className={props.labelled ? `${label} mb-1` : "sr-only"}>
+			<legend
+				className={
+					!props.labelled
+						? "sr-only"
+						: small
+							? `${label} float-left mr-3 flex h-8 items-center`
+							: `${label} mb-1`
+				}
+			>
 				{props.legend}
 			</legend>
 			<div
-				className="grid border border-input bg-card"
+				className={`grid border border-input ${small ? "w-fit" : `bg-card ${props.fit ? "w-fit" : ""}`}`}
 				style={{
 					gridTemplateColumns: `repeat(${props.options.length}, minmax(0, 1fr))`,
 				}}
@@ -234,13 +253,20 @@ export function Segmented<T extends string>(props: {
 					<label
 						key={option.value}
 						title={option.title}
-						className="relative flex h-[42px] cursor-pointer items-center justify-center border-l border-border px-2 text-sm font-semibold whitespace-nowrap text-muted-foreground first:border-l-0 hover:bg-muted has-checked:bg-muted has-checked:text-foreground has-checked:after:absolute has-checked:after:inset-x-0 has-checked:after:bottom-0 has-checked:after:h-[3px] has-checked:after:bg-primary has-focus-visible:z-10 has-focus-visible:outline-solid has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"
+						className={`relative flex cursor-pointer items-center justify-center border-l border-input whitespace-nowrap text-muted-foreground first:border-l-0 hover:bg-muted hover:text-foreground has-checked:bg-muted has-checked:text-foreground has-focus-visible:z-10 has-focus-visible:outline-solid has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring ${
+							small
+								? "h-[30px] px-3 text-xs font-semibold tracking-[0.06em] uppercase has-checked:shadow-[inset_0_0_0_1px_var(--foreground)]"
+								: "h-[42px] px-4 text-sm font-semibold has-checked:shadow-[inset_0_0_0_2px_var(--foreground)]"
+						}`}
 					>
-						{/* Over the whole label, so a click and the keys reach it. */}
+						{/*
+						 * Over the whole label, so a click and the keys reach it; for a
+						 * small one 7px past it above and below, a 44px press.
+						 */}
 						<input
 							type="radio"
 							name={props.name}
-							className="absolute inset-0 cursor-pointer opacity-0"
+							className={`absolute inset-x-0 cursor-pointer opacity-0 ${small ? "-inset-y-[7px]" : "inset-y-0"}`}
 							checked={props.value === option.value}
 							onChange={() => props.onValue(option.value)}
 						/>

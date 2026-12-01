@@ -135,6 +135,83 @@ test("a new cash hand asks for the game, the blinds, then the players, with the 
 	await expect(startScreen(page)).toBeVisible();
 });
 
+// Issue #153: the tabs are the page's navigation, the kind of game a field
+// of the form, and "Stacks in" a lighter choice. docs/design/editor.md,
+// "Three levels of choice".
+for (const width of [375, 768, 1280])
+	test(`at ${width}px the tabs, the kind of game and Stacks in each have the look of their level`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height: 1000 });
+		await openEditor(page);
+		const look = (locator: Locator) =>
+			locator.evaluate((element) => {
+				const style = getComputedStyle(element);
+				const box = element.getBoundingClientRect();
+				return {
+					height: Math.round(box.height),
+					font: `${style.fontSize} ${style.fontWeight}`,
+					fill: style.backgroundColor,
+					bar: getComputedStyle(element, "::after").content !== "none",
+					// The width of an inner edge in a colour that shows, or 0.
+					edge: Number(
+						style.boxShadow.match(
+							/rgb\([^)]*\) 0px 0px 0px (\d+)px inset/,
+						)?.[1] ?? 0,
+					),
+				};
+			});
+		const option = (group: string, name: string) =>
+			page
+				.getByRole("group", { name: group })
+				.locator("label")
+				.filter({ has: page.getByRole("radio", { name, exact: true }) });
+		const press = (group: string, name: string) =>
+			page
+				.getByRole("group", { name: group })
+				.getByRole("radio", { name, exact: true })
+				.evaluate((input) => Math.round(input.getBoundingClientRect().height));
+		const clear = "rgba(0, 0, 0, 0)";
+
+		// 1. Navigation: tall, strong, no fill, the chosen one on the accent bar.
+		expect(await look(tab(page, "Setup"))).toEqual({
+			height: 48,
+			font: "15px 700",
+			fill: clear,
+			bar: true,
+			edge: 0,
+		});
+		expect((await look(tab(page, "Actions"))).bar).toBe(false);
+		// 2. A field: 44px at control level, chosen by an inner edge, no bar.
+		const cash = await look(option("Kind of game", "Cash game"));
+		expect(cash).toMatchObject({
+			height: 42,
+			font: "14px 600",
+			bar: false,
+			edge: 2,
+		});
+		expect(cash.fill).not.toBe(clear);
+		expect((await look(option("Kind of game", "Tournament"))).edge).toBe(0);
+		expect(await press("Kind of game", "Cash game")).toBe(42);
+		// It is as wide as its options, not the panel.
+		const game = await page
+			.getByRole("group", { name: "Kind of game" })
+			.locator(":scope > div")
+			.boundingBox();
+		const currency = await field(page, "Currency").boundingBox();
+		expect(game?.width).toBeLessThan((currency?.width ?? 0) - 40);
+		// 3. Secondary: smaller still, at label level, its press still 44px.
+		const big = await look(option("Stacks in", "Big blinds"));
+		expect(big).toMatchObject({
+			height: 30,
+			font: "12px 600",
+			bar: false,
+			edge: 1,
+		});
+		expect(await press("Stacks in", "Big blinds")).toBe(44);
+		expect(await tooWide(page)).toEqual([]);
+	});
+
 test("a new tournament asks for its name first, with the buy-in, the level, the players left and the payouts behind More settings", async ({
 	page,
 }) => {
