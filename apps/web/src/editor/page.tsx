@@ -78,6 +78,7 @@ import {
 	recordToSave,
 	undo,
 } from "./model";
+import { NoteButton, NoteDialog, type NoteTarget } from "./note-dialog";
 import { sameAsStored, sentKey } from "./own-save";
 import { Setup } from "./setup";
 
@@ -208,6 +209,12 @@ export function EditorPage(props: {
 	const [units, setUnits] = useState<Units>("chips");
 	const [selected, setSelected] = useState<number | null>(null);
 	const [picker, setPicker] = useState<PickerRequest | null>(null);
+	// The action whose note the preview's note dialog has open, and whether
+	// it had a note then.
+	const [noting, setNoting] = useState<{
+		target: NonNullable<NoteTarget>;
+		editing: boolean;
+	} | null>(null);
 	const [listed, setListed] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [failure, setFailure] = useState<string | null>(null);
@@ -318,6 +325,25 @@ export function EditorPage(props: {
 		},
 		[timeline, compiled.postCount],
 	);
+
+	// The preview's note dialog opens on the action on screen, paused there:
+	// while it is open the table stays on that action, as it does while a
+	// row's editor is open, and afterwards it follows the hand as before.
+	const notePinned = useRef<number | null>(null);
+	const openNote = useCallback(
+		(target: NonNullable<NoteTarget>) => {
+			if (playback.playing) playback.toggle();
+			notePinned.current = pinned.current;
+			pinned.current = target.step;
+			goTo(target.step);
+			setNoting({ target, editing: Boolean(draft.notes[target.index]) });
+		},
+		[playback, goTo, draft.notes],
+	);
+	const closeNote = useCallback(() => {
+		pinned.current = notePinned.current;
+		setNoting(null);
+	}, []);
 
 	const goToProblem = (problem: Problem) => {
 		setTab(problem.at.tab);
@@ -603,7 +629,10 @@ export function EditorPage(props: {
 			if (
 				target.isContentEditable ||
 				["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
-				target.closest("[role=dialog]")
+				target.closest("[role=dialog]") ||
+				// A dialog just opened, before its focus is in it: a key typed
+				// at once is the dialog's, not the page's (issue #154).
+				document.querySelector("[role=dialog]")
 			)
 				return;
 			// On the tabs the arrows move between tabs.
@@ -759,10 +788,20 @@ export function EditorPage(props: {
 					amount={amount}
 					sound={sound}
 					onSound={setSound}
+					draft={draft}
+					postCount={compiled.postCount}
+					onNote={openNote}
 				/>
 			</main>
 
 			<CardPicker request={picker} onClose={() => setPicker(null)} />
+			<NoteDialog
+				target={noting?.target ?? null}
+				editing={noting?.editing ?? false}
+				draft={draft}
+				change={change}
+				onClose={closeNote}
+			/>
 			<ShareDialog
 				open={failure !== null || creating !== null}
 				onOpenChange={(open) => {
@@ -1044,8 +1083,14 @@ function Preview(props: {
 	/** The replay's Sound switch: one stored choice for both. */
 	sound: boolean;
 	onSound: (on: boolean) => void;
+	/** The hand being built, whose actions take the notes. */
+	draft: Draft;
+	/** How many of the record's actions are forced posts, before the draft's. */
+	postCount: number;
+	/** Opens the note of the action on screen. */
+	onNote: (target: NonNullable<NoteTarget>) => void;
 }) {
-	const { timeline, playback, names, units, amount } = props;
+	const { timeline, playback, names, units, amount, draft } = props;
 	const { t, step, played, playing } = playback;
 	const { frames } = timeline;
 	const frame = frames[step];
@@ -1064,6 +1109,16 @@ function Preview(props: {
 		[timeline, names, amount],
 	);
 	const marks = useMemo(() => scrubMarks(timeline), [timeline]);
+	// The draft's action on screen, which a note goes on: none on the deal, a
+	// street, the showdown or the award, nor on a forced post.
+	const at =
+		!props.stale && frame.kind === "action"
+			? frame.actions[0] - props.postCount
+			: -1;
+	const noteTarget: NoteTarget =
+		at >= 0 && at < draft.actions.length
+			? { index: at, step, text: rows[step].text }
+			: null;
 	const description = [
 		`Poker table, ${STREET_NAMES[frame.street].toLowerCase()}, step ${step + 1} of ${frames.length}.`,
 		frame.kind === "action" || frame.kind === "award"
@@ -1146,6 +1201,13 @@ function Preview(props: {
 					>
 						<StepForwardIcon />
 					</Button>
+					<NoteButton
+						target={noteTarget}
+						noted={
+							noteTarget !== null && Boolean(draft.notes[noteTarget.index])
+						}
+						onOpen={() => noteTarget && props.onNote(noteTarget)}
+					/>
 					{/* Below 640px the switches have a line of their own. */}
 					<div className="flex w-full items-center gap-4 sm:ml-auto sm:w-auto">
 						{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch is the control. */}
