@@ -25,10 +25,10 @@ export const SIZE = {
 	bar: 0.8,
 	/** The least room between a name and the position beside it. */
 	nameGap: 0.7,
-	holeW: 5.4,
-	holeH: 7.6,
+	holeW: 6,
+	holeH: 8.4,
 	/** How much of a hole card stands above the plate. */
-	holeShow: 4.9,
+	holeShow: 5.7,
 	holeGap: 0.5,
 	boardW: 6.4,
 	boardH: 9,
@@ -98,7 +98,7 @@ export const TYPE = {
  * were, and only the parts shrank.
  */
 export const ROOM = {
-	/** A seat: plate, cards and tag. Its footprint is 18.5 by 13.5. */
+	/** A seat: plate, cards and tag. Its footprint is 18.5 by 14.3. */
 	seatW: 20,
 	seatH: 14.8,
 	/** A bet marker: chip, gap and an amount of six characters. */
@@ -158,7 +158,8 @@ export interface SeatSlot {
 	/** The room kept for the seat's bet marker, around `bet`. */
 	betRoom: Rect;
 	/**
-	 * Only when the layout was asked for callouts (`LayoutInput.callout`):
+	 * Only when the layout was asked for callouts (`LayoutInput.callout`),
+	 * which `render` does for every hand with a seat to act on some step:
 	 * the room kept for the to-act callout beside the seat, towards the
 	 * centre of the table, and the arrangement that has room there. It
 	 * touches no other part's room, but may touch another seat's callout
