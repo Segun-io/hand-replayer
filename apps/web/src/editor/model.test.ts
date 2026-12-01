@@ -1601,28 +1601,39 @@ describe("the smaller findings of the review", () => {
 		}
 	});
 
-	test("R3, R4: the usual posts are accepted by the engine for short stacks, and never leave the hand stuck", () => {
-		const flop = ["2c", "3d", "4h"] as const;
-		let stuck = 0;
-		let checked = 0;
-		for (const size of [2, 3, 4, 6])
+	// One test for each table size, so that none of them runs long on a busy
+	// machine (issue #139); together they check the same 1,620 hands.
+	test.each([
+		{ size: 2, hands: 72 },
+		{ size: 3, hands: 324 },
+		{ size: 4, hands: 576 },
+		{ size: 6, hands: 648 },
+	])(
+		"R3, R4: the usual posts are accepted by the engine for short stacks, and never leave the hand stuck: $size seats",
+		({ size, hands }) => {
+			const flop = ["2c", "3d", "4h"] as const;
+			let stuck = 0;
+			let checked = 0;
 			for (let button = 1; button <= size; button += size > 4 ? 2 : 1)
 				for (const anteType of ["none", "bb", "each"] as const)
-					for (const straddle of size > 2 ? ["", "200"] : [""])
+					for (const straddle of size > 2 ? ["", "200"] : [""]) {
+						// The table, built once for every short stack on it: a draft
+						// is never changed in place, so each hand below is the same
+						// draft as one built from scratch (issue #139).
+						let table = setGame(newDraft(), "tournament");
+						table = setTableSize(table, size);
+						table = setStackUnit(table, "chips");
+						table = setField(table, "sb", "50");
+						table = setField(table, "bb", "100");
+						table = setField(table, "anteType", anteType);
+						table = setField(table, "ante", "100");
+						table = setField(table, "straddle", straddle);
+						table = setButton(table, button);
+						for (const s of table.seats)
+							table = setSeat(table, s.seat, { stack: "10000" });
 						for (let seat = 1; seat <= size; seat++)
 							for (const stack of ["30", "70", "100", "150", "250", "450"]) {
-								let d = setGame(newDraft(), "tournament");
-								d = setTableSize(d, size);
-								d = setStackUnit(d, "chips");
-								d = setField(d, "sb", "50");
-								d = setField(d, "bb", "100");
-								d = setField(d, "anteType", anteType);
-								d = setField(d, "ante", "100");
-								d = setField(d, "straddle", straddle);
-								d = setButton(d, button);
-								for (const s of d.seats)
-									d = setSeat(d, s.seat, { stack: "10000" });
-								d = setSeat(d, seat, { stack });
+								let d = setSeat(table, seat, { stack });
 								// A second short stack beside it.
 								d = setSeat(d, (seat % size) + 1, { stack: "70" });
 								const c = compile(d);
@@ -1644,9 +1655,12 @@ describe("the smaller findings of the review", () => {
 								const dealt = compile(setStreet(d, "flop", [...flop]));
 								expect(dealt.problems, name).toEqual([]);
 							}
-		expect(checked).toBeGreaterThan(1500);
-		expect(stuck).toBeGreaterThan(0);
-	});
+					}
+			expect(checked).toBe(hands);
+			// Heads-up there is no straddle, so no hand that can't be.
+			expect(stuck > 0).toBe(size > 2);
+		},
+	);
 
 	test("R4: an ante that takes the straddler's whole stack is a problem at the straddle", () => {
 		// The review's hand: stacks 30, 70, 10,000 and 10,000, the button on
