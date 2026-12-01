@@ -170,6 +170,10 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 	const [overlay, setOverlay] = useState(initial.overlay ?? false);
 	const [turn, setTurn] = useState(initial.turn ?? false);
 	const [playing, setPlaying] = useState(false);
+	// Where Play last set the clock going from, kept through a pause and
+	// dropped by a seek or the end of the hand, as the page's clock does
+	// (`Clock.played` in `apps/web/src/replayer/use-playback.ts`).
+	const [playedFrom, setPlayedFrom] = useState<number>();
 	const [fontsReady, setFontsReady] = useState(false);
 	const [fontError, setFontError] = useState<string | null>(null);
 	const [liveSize, setLiveSize] = useState({ width: 0, height: 0 });
@@ -191,13 +195,16 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 	const t = Math.min(time, timeline.duration);
 	const step = stepAt(timeline, t);
 	const frame = timeline.frames[step];
-	// While Play runs, the to-act bar waits for the hand-off as on the page.
+	// In a hold Play carried the clock into from before the step settled,
+	// the to-act bar waits for the hand-off, as on the page; a pause leaves
+	// it where it is. The speed here is always 1×.
+	const intoHold = playedFrom !== undefined && playedFrom < frame.settled;
 	const scene = useMemo(
 		() =>
 			sceneAt(
 				timeline,
 				t,
-				playing
+				intoHold
 					? {
 							speed: 1,
 							reduced: window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -205,7 +212,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 						}
 					: undefined,
 			),
-		[timeline, t, playing],
+		[timeline, t, intoHold],
 	);
 	const overlayData = useMemo(() => {
 		const data = overlay ? overlayFor(timeline, step, scene, units) : undefined;
@@ -304,7 +311,10 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 				() =>
 					setTime((now) => {
 						const next = frames[stepAt(timeline, now) + 1];
-						if (!next) setPlaying(false);
+						if (!next) {
+							setPlaying(false);
+							setPlayedFrom(undefined);
+						}
 						return next ? next.settled : now;
 					}),
 				1000,
@@ -318,7 +328,10 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 			setTime((before) => {
 				// As the replay plays: a step with a note holds until it can be read.
 				const next = Math.min(advance(timeline, before, delta, 1), duration);
-				if (next >= duration) setPlaying(false);
+				if (next >= duration) {
+					setPlaying(false);
+					setPlayedFrom(undefined);
+				}
 				return next;
 			});
 			handle = requestAnimationFrame(tick);
@@ -328,6 +341,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 
 	const goTo = (target: number) => {
 		setPlaying(false);
+		setPlayedFrom(undefined);
 		setTime(settledAt(target));
 	};
 	const actor = scene.seats.find((s) => s.tag?.fresh);
@@ -366,6 +380,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 						onChange={(id) => {
 							setFixtureId(id);
 							setPlaying(false);
+							setPlayedFrom(undefined);
 							setTime(0);
 						}}
 					/>
@@ -473,7 +488,10 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 						<Button
 							className={`${button} min-w-20 px-4`}
 							onClick={() => {
-								if (!playing && t >= timeline.duration) setTime(0);
+								if (!playing && t >= timeline.duration) {
+									setTime(0);
+									setPlayedFrom(0);
+								} else if (!playing) setPlayedFrom((from) => from ?? t);
 								setPlaying(!playing);
 							}}
 						>
@@ -513,6 +531,7 @@ export default function TableLab({ initial }: { initial: TableLabSearch }) {
 						aria-valuetext={`Step ${step + 1} of ${timeline.frames.length}`}
 						onChange={(event) => {
 							setPlaying(false);
+							setPlayedFrom(undefined);
 							setTime(Number(event.target.value));
 						}}
 						onKeyDown={(event) => {
