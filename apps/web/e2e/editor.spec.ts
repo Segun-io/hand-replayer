@@ -2228,6 +2228,7 @@ test("a save whose answer is lost on the way back counts as saved once the page 
 	const path = await saveNewHand(page);
 	const publicId = path.slice("/h/".length);
 	const socket = await throughSocket(page);
+	expect(await savedContent(page, publicId)).toMatch(/^[0-9a-f]{64}$/);
 
 	// Saved, but the answer never comes. Nothing is touched since: once the
 	// page sees its own record stored, it goes on as a save does.
@@ -2237,6 +2238,9 @@ test("a save whose answer is lost on the way back counts as saved once the page 
 	await page.getByRole("button", { name: "Save changes" }).click();
 	await page.waitForURL(new RegExp(`${path}$`));
 	expect(await storedNames(page, publicId)).toContain("Mine");
+	// The hand is another record now: it keeps no content key, so pasting
+	// the first record again never offers this hand (#178's review, R1).
+	expect(await savedContent(page, publicId)).toBeUndefined();
 
 	// The same, with more work on the page before it sees the save: the page
 	// stays with the work, says the save went through, and the next save goes
@@ -2285,6 +2289,7 @@ test("a second “Save changes” after a save whose answer was lost, before the
 	const path = await saveNewHand(page);
 	const publicId = path.slice("/h/".length);
 	const socket = await throughSocket(page);
+	expect(await savedContent(page, publicId)).toMatch(/^[0-9a-f]{64}$/);
 
 	await openSaved(page, path);
 	await seatName(page, 2).fill("Mine");
@@ -2308,10 +2313,23 @@ test("a second “Save changes” after a save whose answer was lost, before the
 	socket.release();
 	expect(await storedNames(page, publicId)).toContain("Mine");
 	expect(await storedAt(page, publicId)).toBe(at);
+	expect(await savedContent(page, publicId)).toBeUndefined();
 	expect(
 		(await alerts()).filter((text) => text.includes("somewhere else")),
 	).toEqual([]);
 });
+
+/**
+ * The content key this browser keeps for a saved hand (issue #164), if any:
+ * a hand saved from a record has one, and loses it once it is edited.
+ */
+const savedContent = (page: Page, publicId: string) =>
+	page.evaluate((id) => {
+		const all = JSON.parse(
+			localStorage.getItem("hand-replayer.savedHands") ?? "{}",
+		) as Record<string, { content?: string }>;
+		return all[id]?.content;
+	}, publicId);
 
 /**
  * Loses the answer to a save of "Mine", then presses "Save changes" again

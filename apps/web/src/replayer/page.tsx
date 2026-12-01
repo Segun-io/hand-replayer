@@ -3,6 +3,7 @@ import { Button } from "@hand-replayer/ui/components/button";
 import { MenuItem, MenuSeparator } from "@hand-replayer/ui/components/menu";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { handOption } from "./hand-text";
 import {
 	type ImportProgress,
 	type ImportResult,
@@ -26,6 +27,12 @@ interface Loaded {
 	id: number;
 	hands: HandRecord[];
 	problems: number;
+	/**
+	 * The hands of this paste saved in this visit, by their place in the
+	 * list, with their public ids (issue #164): kept with the paste, not in
+	 * the save button, so a hand picked again is shared, not saved twice.
+	 */
+	saved: ReadonlyMap<number, string>;
 }
 
 /** How long a paste is read for before the browser gets a turn, in ms. */
@@ -140,6 +147,7 @@ export default function ReplayerPage() {
 				id: (before?.id ?? 0) + 1,
 				hands: imported.hands,
 				problems: imported.errors.length,
+				saved: new Map(),
 			}));
 			setIndex(0);
 			openReplay();
@@ -154,6 +162,7 @@ export default function ReplayerPage() {
 				hands={loaded.hands}
 				index={index}
 				onPick={setIndex}
+				saved={loaded.saved}
 				problems={loaded.problems}
 				onReview={openPaste}
 				moreItems={
@@ -165,7 +174,7 @@ export default function ReplayerPage() {
 						</MenuItem>
 					</>
 				}
-				actions={
+				actions={(anonymize) => (
 					<>
 						{/* Below 768px New hand is in "More actions" (docs/design/
 						    replayer.md, "Top bar"). */}
@@ -177,13 +186,30 @@ export default function ReplayerPage() {
 						>
 							New hand
 						</Button>
-						{/* A new hand picked from the list is a new hand to save. */}
+						{/* Its dialog belongs to the hand on screen. */}
 						<SaveShareButton
 							key={`${loaded.id}:${index}`}
 							record={loaded.hands[index]}
+							saved={loaded.saved.get(index) ?? null}
+							onSaved={(publicId) => {
+								const { id } = loaded;
+								setLoaded((now) =>
+									now?.id === id
+										? { ...now, saved: new Map(now.saved).set(index, publicId) }
+										: now,
+								);
+							}}
+							which={
+								loaded.hands.length > 1
+									? {
+											place: `${(index + 1).toLocaleString("en-US")} of ${loaded.hands.length.toLocaleString("en-US")}`,
+											option: handOption(loaded.hands[index], index, anonymize),
+										}
+									: undefined
+							}
 						/>
 					</>
-				}
+				)}
 			/>
 		);
 	return (
