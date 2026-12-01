@@ -114,7 +114,7 @@ test("the start screen has no list of saved hands with no backend, also in a bro
 	await expect(page.getByText("Saved hands")).toHaveCount(0);
 	await expect(page.getByText("$0.50/$1.00 cash game")).toHaveCount(0);
 	expect(await main.locator("h1, h2").allTextContents()).toEqual([
-		"Two ways to start",
+		"Start a hand",
 		"Replay a hand history",
 		"Build a hand",
 	]);
