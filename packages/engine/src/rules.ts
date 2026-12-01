@@ -35,6 +35,37 @@ export type LegalAction =
 	| { type: "fold" | "check" }
 	| { type: "call" | "bet" | "raise"; min: number; max: number };
 const streets: Street[] = ["preflop", "flop", "turn", "river"];
+/**
+ * A copy of a state that shares no object or array with it, so the states a
+ * replay returns don't change as it goes on. Written out field by field: the
+ * engine copies the state after every action and street, and
+ * `structuredClone` was more than half the time of checking a record (issue
+ * #139). Every field is named, so a new required field of a state, a player
+ * or a pot fails the type check here until it is copied, and `rules.test.ts`
+ * checks that no two states a replay returns share an object or array.
+ */
+function copyState(s: State): State {
+	return {
+		players: s.players.map((p) => ({
+			seat: p.seat,
+			stack: p.stack,
+			bet: p.bet,
+			contributed: p.contributed,
+			folded: p.folded,
+			allIn: p.allIn,
+		})),
+		pots: s.pots.map((p) => ({ amount: p.amount, eligible: [...p.eligible] })),
+		street: s.street,
+		board: [...s.board],
+		toAct: s.toAct,
+		buttonSeat: s.buttonSeat,
+		bb: s.bb,
+		currentBet: s.currentBet,
+		minRaise: s.minRaise,
+		actedAt: { ...s.actedAt },
+		pending: [...s.pending],
+	};
+}
 function clockwise(seats: number[], after: number): number[] {
 	return [...seats]
 		.sort((a, b) => a - b)
@@ -286,7 +317,7 @@ function run(record: HandRecord): State[] {
 				s.pots[0].amount += deadMoney;
 			else s.pots.unshift({ amount: deadMoney, eligible });
 		}
-		states.push(structuredClone(s));
+		states.push(copyState(s));
 	};
 	const pay = (p: PlayerState, n: number, live: boolean) => {
 		p.stack -= n;

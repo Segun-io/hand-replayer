@@ -396,8 +396,12 @@ describe("tableChip", () => {
 });
 
 describe("payout, over made-up endings", () => {
-	// About 1 s on a developer's Mac; CI's runner is several times slower, so
-	// this has its own limit and not vitest's 5 s.
+	// The 20,000 endings are checked in plain code and the wrong ones listed,
+	// with one expect at the end: an expect for each check, about 13 for each
+	// ending, was most of the test's time (issue #139). That makes it about
+	// 0.3 s on a developer's Mac, against 1.5 s before; CI's runner, running
+	// other packages' tests beside it, is several times slower, so it keeps its
+	// own limit and not vitest's 5 s.
 	it("pays a hand from no site as awardPots does, and every pot exactly once, over 20,000 made-up endings", {
 		timeout: 60_000,
 	}, () => {
@@ -407,6 +411,11 @@ describe("payout, over made-up endings", () => {
 			seed = (seed * 1103515245 + 12345) % 2147483648;
 			return Math.floor((seed / 2147483648) * below);
 		};
+		/** Equal as toEqual reads two awards: the same seats, the same amounts. */
+		const same = (a: Record<number, number>, b: Record<number, number>) =>
+			Object.keys(a).length === Object.keys(b).length &&
+			Object.entries(a).every(([seat, n]) => b[Number(seat)] === n);
+		const wrong: string[] = [];
 		let odd = 0;
 		let toSecond = 0;
 		let raked = 0;
@@ -430,34 +439,50 @@ describe("payout, over made-up endings", () => {
 				rake,
 				...(site && from(site, "2026-01-01T00:00:00Z")),
 			});
+			const fail = (what: string) =>
+				wrong.push(`ending ${n} (${site ?? "no site"}): ${what}`);
 			// No site: exactly awardPots, on one board or two.
 			if (!site) {
-				expect(payout(record, state, { rank }).awards).toEqual(
-					awardPots(state, { rank, rake }),
-				);
-				expect(payout(record, state, { rank, secondRank }).awards).toEqual(
-					awardPots(state, { rank, secondRank, rake }),
-				);
+				if (
+					!same(
+						payout(record, state, { rank }).awards,
+						awardPots(state, { rank, rake }),
+					)
+				)
+					fail("one board: not awardPots's awards");
+				if (
+					!same(
+						payout(record, state, { rank, secondRank }).awards,
+						awardPots(state, { rank, secondRank, rake }),
+					)
+				)
+					fail("two boards: not awardPots's awards");
 			}
 			const paid = payout(record, state, { rank, secondRank });
 			// The runs add up to the awards, each run pays out exactly its share
 			// of the pots, and every pot is paid out once, less its rake.
 			for (const seat of seats)
-				expect(paid.runs[0][seat] + paid.runs[1][seat]).toBe(paid.awards[seat]);
+				if (paid.runs[0][seat] + paid.runs[1][seat] !== paid.awards[seat])
+					fail(`seat ${seat}'s runs don't add up to its award`);
 			for (const [run, pays] of paid.runs.entries())
-				expect(sum(Object.values(pays))).toBe(
-					sum(paid.pots.map((p) => p.shares[run])),
-				);
+				if (
+					sum(Object.values(pays)) !== sum(paid.pots.map((p) => p.shares[run]))
+				)
+					fail(`run ${run} doesn't pay out its shares of the pots`);
 			for (const [k, pot] of paid.pots.entries()) {
-				expect(sum(pot.shares) + pot.rake).toBe(pots[k].amount);
+				if (sum(pot.shares) + pot.rake !== pots[k].amount)
+					fail(`pot ${k} isn't paid out once, less its rake`);
 				const diff = pot.shares[0] - pot.shares[1];
-				expect([-1, 0, 1]).toContain(diff);
+				if (![-1, 0, 1].includes(diff))
+					fail(`pot ${k}'s runs differ by ${diff}`);
 				odd += Math.abs(diff);
 				if (diff < 0) toSecond++;
 			}
-			expect(sum(Object.values(paid.awards)) + rake).toBe(total);
+			if (sum(Object.values(paid.awards)) + rake !== total)
+				fail("the awards and the rake aren't the pots");
 			if (rake) raked++;
 		}
+		expect(wrong.slice(0, 10)).toEqual([]);
 		// The endings do include odd pots, odd chips on the second run, and
 		// raked hands.
 		expect(odd).toBeGreaterThan(1000);

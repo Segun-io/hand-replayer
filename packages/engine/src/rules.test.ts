@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import pins from "./fingerprint.pins.json";
+import { parseGGPoker } from "./ggpoker";
+import multiwayAllIn from "./ggpoker/fixtures/multiway_allin.txt?raw";
+import ggRunItTwice from "./ggpoker/fixtures/run_it_twice.txt?raw";
+import sidePotRake from "./ggpoker/fixtures/side_pot_rake.txt?raw";
 import {
 	type Action,
 	awardPots,
@@ -11,6 +15,8 @@ import {
 } from "./index";
 import { parsePokerStars } from "./pokerstars";
 import allInSittingOut from "./pokerstars/fixtures/ante_allin_sitting_out_folds.txt?raw";
+import sidePots3Way from "./pokerstars/fixtures/side_pots_3way_allin.txt?raw";
+import uncalledBet from "./pokerstars/fixtures/uncalled_bet.txt?raw";
 
 const post = (
 	seat: number,
@@ -1462,5 +1468,59 @@ describe("a folded player's chips stay in the pot for the players still in (#47)
 			{ amount: 3, eligible: [2, 3, 4] },
 			{ amount: 4, eligible: [2, 3] },
 		]);
+	});
+});
+
+describe("the states a replay returns (#139)", () => {
+	const records = [
+		...[allInSittingOut, sidePots3Way, uncalledBet].map(
+			(text) => parsePokerStars(text).hands[0],
+		),
+		...[multiwayAllIn, ggRunItTwice, sidePotRake].map(
+			(text) => parseGGPoker(text).hands[0],
+		),
+	];
+
+	it("share no object or array, so a later action changes no earlier state", () => {
+		// The engine copies its state field by field after every step instead
+		// of with structuredClone; a field it forgot to copy would be shared.
+		for (const record of records) {
+			const states = replay(record);
+			expect(states.length).toBeGreaterThan(5);
+			const owner = new Map<object, number>();
+			const walk = (value: unknown, state: number) => {
+				if (typeof value !== "object" || value === null) return;
+				expect(owner.get(value) ?? state).toBe(state);
+				owner.set(value, state);
+				for (const inner of Object.values(value)) walk(inner, state);
+			};
+			for (const [i, state] of states.entries()) walk(state, i);
+		}
+	});
+
+	it("are each the state a shorter replay of the same hand ends on", () => {
+		// Cut the hand after each action, with the board up to that action's
+		// street: that replay's last state is the full replay's state there,
+		// which nothing after it has changed.
+		const order = ["preflop", "flop", "turn", "river"];
+		for (const [r, record] of records.entries()) {
+			const states = replay(record);
+			for (let n = 1; n <= record.actions.length; n++) {
+				const reached = order.indexOf(record.actions[n - 1].street);
+				const { flop, turn, river } = record.board;
+				const cut = replay({
+					...record,
+					actions: record.actions.slice(0, n),
+					board: {
+						...(reached >= 1 ? { flop } : {}),
+						...(reached >= 2 ? { turn } : {}),
+						...(reached >= 3 ? { river } : {}),
+					},
+				});
+				expect(states[cut.length - 1], `hand ${r}, ${n} actions`).toEqual(
+					cut.at(-1),
+				);
+			}
+		}
 	});
 });
