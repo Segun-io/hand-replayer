@@ -10,6 +10,7 @@ import {
 	type ReactNode,
 	useEffect,
 	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -481,6 +482,16 @@ export function NoteField(props: {
 	// The field's text when an input was last measured, so that the end of a
 	// composition already measured isn't measured again.
 	const settled = useRef(note);
+	// The note may be written by the other editor of it too (the action
+	// editor's field and the preview's note dialog, issue #154): what it was
+	// written to there is the field's text as measured, or a composition
+	// that ends with the text this field last measured would be taken for
+	// one already measured and lost (review of #154, R1). A change this field
+	// made itself leaves the note as it measured it, so this changes nothing
+	// for it.
+	useLayoutEffect(() => {
+		settled.current = note;
+	}, [note]);
 	// The selection the browser said, just before, that an input of this type
 	// was made at, kept for the rest of that task, and the selection a
 	// composition started at, kept until the task after its end: where the
