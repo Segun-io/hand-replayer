@@ -215,3 +215,83 @@ for (const [name, viewport] of [
 		).toBeLessThanOrEqual(viewport.width);
 	});
 }
+
+// While Play holds the bar on the player who just acted (issue #166), the
+// canvas's label, the callout's figures in it and the players table name
+// that player too, and after the hand-off the next player. Under reduced
+// motion the bar stays on the player who acted for the whole step, so the
+// test can read the page while Play stands on the raise.
+test.describe("with reduced motion, while Play holds the bar on the player who acted", () => {
+	test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+	test("the label and the players table name whom the bar is on, before and after the hand-off", async ({
+		page,
+	}) => {
+		const held = sceneAt(timeline, raise.settled, {
+			speed: 0.5,
+			reduced: true,
+		});
+		const actor = held.seats.find((s) => s.toAct);
+		const actorFigures = turnAt(turnStats(timeline), held);
+		if (!actor || !actorFigures || actor.seat === toAct.seat)
+			throw new Error("The bar doesn't wait on the raise");
+		const toCall = (f: typeof figures) =>
+			turnCells(f, mtt, "chips")
+				.flat()
+				.find((c) => c.id === "to-call")?.value;
+		const players = page
+			.getByRole("complementary")
+			.getByRole("region", { name: "Players" });
+		const marked = () =>
+			expect.poll(() =>
+				players
+					.locator("tr[data-seat]")
+					.filter({ hasText: "to act" })
+					.evaluateAll((rows) => rows.map((r) => r.getAttribute("data-seat"))),
+			);
+
+		const box = await openPaste(page);
+		await box.fill(text);
+		await page.getByRole("button", { name: "Replay hand" }).click();
+		await statsButton(page).click();
+		await page
+			.getByRole("slider", { name: "Step" })
+			.fill(String(raise.step - 1));
+		await expect(table(page)).toHaveAttribute(
+			"data-step",
+			String(raise.step - 1),
+		);
+		// At half speed the raise stands for over 3 s.
+		await page.getByLabel("Speed").selectOption("0.5");
+		await page.getByRole("button", { name: "Play", exact: true }).click();
+		await expect(table(page)).toHaveAttribute("data-step", String(raise.step));
+		await page.getByRole("button", { name: "Pause" }).click();
+		await expect(table(page)).toHaveAttribute("data-step", String(raise.step));
+		await expect(table(page)).toHaveAttribute(
+			"data-turn-seat",
+			String(actor.seat),
+		);
+		await expect(table(page)).toHaveAccessibleName(
+			new RegExp(
+				` To act: ${actor.name}, ${actor.position.replace("+", "\\+")}\\. Effective [\\d,]+, SPR [\\d.]+, to call ${toCall(actorFigures)}, `,
+			),
+		);
+		await marked().toEqual([String(actor.seat)]);
+
+		// Put on the raise settled, the bar has moved on, and so have the
+		// label and the table.
+		await page.getByRole("button", { name: "Step back" }).click();
+		await page.getByRole("button", { name: "Step forward" }).click();
+		await expect(table(page)).toHaveAttribute("data-step", String(raise.step));
+		await expect(table(page)).toHaveAttribute(
+			"data-turn-seat",
+			String(toAct.seat),
+		);
+		await expect(table(page)).toHaveAccessibleName(
+			new RegExp(
+				` To act: ${toAct.name}, UTG\\+1\\. Effective [\\d,]+, SPR [\\d.]+, to call ${toCall(figures)}, `,
+			),
+		);
+		await marked().toEqual([String(toAct.seat)]);
+	});
+});

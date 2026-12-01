@@ -409,10 +409,13 @@ function Replay(props: {
 		() => sceneAt(timeline, t, played),
 		[timeline, t, played],
 	);
-	// The page's numbers are those of the step standing still.
+	// The page's numbers are those of the step standing still. Who is to
+	// act is whom the bar is on: the player who acted, until the hand-off
+	// (`played` is set only until then), so the canvas's label, the callout's
+	// figures in it and the players table agree with the bar (issue #166).
 	const settled = useMemo(
-		() => sceneAt(timeline, timeline.frames[step].settled),
-		[timeline, step],
+		() => sceneAt(timeline, timeline.frames[step].settled, played),
+		[timeline, step, played],
 	);
 	const equity = useEquity(timeline, step);
 	// The table of players shows the step's equity from the moment the
